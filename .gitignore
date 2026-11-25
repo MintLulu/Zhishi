@@ -1,0 +1,42 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+.metadata
+android/local.properties
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# Java / IDE
+target/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Local data and secrets
+.env
+.env.*
+!.env.example
+.envrc.local
+
+# Spring Boot machine-local profiles and overrides
+/server/**/application-local.yml
+/server/**/application-local.yaml
+/server/**/application-local.properties
+/server/**/application-*-local.yml
+/server/**/application-*-local.yaml
+/server/**/application-*-local.properties
+/server/**/application*.local.yml
+/server/**/application*.local.yaml
+/server/**/application*.local.properties
+
+*.log
+server/data/
+.DS_Store

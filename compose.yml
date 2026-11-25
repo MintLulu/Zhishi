@@ -1,0 +1,20 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: zhishi
+      MYSQL_USER: zhishi
+      MYSQL_PASSWORD: zhishi-local-only
+      MYSQL_ROOT_PASSWORD: root-local-only
+    ports:
+      - "3306:3306"
+    volumes:
+      - zhishi-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot-local-only"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  zhishi-mysql:
