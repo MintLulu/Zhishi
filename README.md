@@ -35,6 +35,9 @@ cd admin-web && npm install && npm run dev
 # Student app
 cd student-app && flutter pub get && flutter run
 ```
+## 关于开发文档
+开发文档一律写在`/docs`目录下
+
 
 ## Git 与 GitHub 协作
 
