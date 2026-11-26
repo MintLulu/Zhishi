@@ -1,0 +1,445 @@
+openapi: 3.0.3
+info:
+  title: 智识有方 API
+  version: 1.0.0-draft
+  description: |
+    F1 注册/登录/入班、F2 材料/版本/知识点/个人关键词、
+    F3 复述/自评/薄弱点。团队评审稿，未确认事项见 API接口约定.md。
+servers:
+  - url: http://localhost:8080/api/v1
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Classes
+  - name: Materials
+  - name: Versions
+  - name: KnowledgePoints
+  - name: Keywords
+  - name: Recitations
+  - name: Assessments
+  - name: WeakPoints
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      security: []
+      summary: 服务健康检查
+      responses:
+        '200':
+          description: 正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: 学生注册
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account, displayName, password]
+              properties:
+                account: { type: string, maxLength: 254 }
+                displayName: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, minLength: 8, maxLength: 128, format: password }
+      responses:
+        '201': { description: 注册成功，返回 TokenPair }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: 登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account, password]
+              properties:
+                account: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: 登录成功，返回 TokenPair }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: 刷新令牌
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200': { description: 返回轮换后的 TokenPair }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: 退出当前会话
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /users/me:
+    get:
+      tags: [Users]
+      summary: 获取当前用户
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /classes/mine:
+    get:
+      tags: [Classes]
+      summary: 获取本人班级
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /classes/join:
+    post:
+      tags: [Classes]
+      summary: 使用班级码入班
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [joinCode]
+              properties:
+                joinCode: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /materials:
+    get:
+      tags: [Materials]
+      summary: 分页查询有权访问的材料
+      parameters:
+        - in: query
+          name: classId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Materials]
+      summary: 创建材料及首个版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [classId, sourceType, visibility, title, content, parseMode]
+              properties:
+                classId: { type: string, format: uuid }
+                sourceType: { type: string, enum: [STUDENT_PERSONAL, TEACHER_CLASS] }
+                visibility: { type: string, enum: [OWNER_AND_TEACHERS, CLASS] }
+                title: { type: string, maxLength: 160 }
+                content: { type: string, minLength: 1 }
+                parseMode: { type: string, enum: [AUTO, MANUAL] }
+      responses:
+        '201': { description: 创建成功 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /materials/{materialId}:
+    parameters:
+      - $ref: '#/components/parameters/MaterialId'
+    get:
+      tags: [Materials]
+      summary: 获取材料详情
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Materials]
+      summary: 修改材料级元数据
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /materials/{materialId}/versions:
+    parameters:
+      - $ref: '#/components/parameters/MaterialId'
+    get:
+      tags: [Versions]
+      summary: 获取材料版本列表
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Versions]
+      summary: 创建不可变材料新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, content, parseMode]
+              properties:
+                title: { type: string, maxLength: 160 }
+                content: { type: string, minLength: 1 }
+                parseMode: { type: string, enum: [AUTO, MANUAL] }
+      responses:
+        '201': { description: 新版本创建成功 }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /material-versions/{versionId}:
+    parameters:
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [Versions]
+      summary: 获取指定版本快照
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /material-versions/{versionId}/knowledge-points:
+    parameters:
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [KnowledgePoints]
+      summary: 获取版本知识点
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      tags: [KnowledgePoints]
+      summary: 保存或确认知识点集合
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [pointText, positionNo]
+                    properties:
+                      id: { type: string, format: uuid }
+                      pointText: { type: string, maxLength: 500 }
+                      positionNo: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /material-versions/{versionId}/my-keywords:
+    parameters:
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [Keywords]
+      summary: 获取当前用户私有关键词
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      tags: [Keywords]
+      summary: 整体替换当前用户关键词
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [terms]
+              properties:
+                terms:
+                  type: array
+                  items: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /recitations:
+    post:
+      tags: [Recitations]
+      summary: 创建复述草稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [versionId, mode, body]
+              properties:
+                versionId: { type: string, format: uuid }
+                mode: { type: string, enum: [HINT, CHALLENGE] }
+                body: { type: string }
+      responses:
+        '201': { description: 草稿创建成功 }
+  /recitations/{recitationId}:
+    parameters:
+      - $ref: '#/components/parameters/RecitationId'
+    get:
+      tags: [Recitations]
+      summary: 获取本人复述与自评
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    patch:
+      tags: [Recitations]
+      summary: 保存复述草稿（revision 乐观锁）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, body]
+              properties:
+                revision: { type: integer, minimum: 1 }
+                body: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /recitations/{recitationId}/assessments:
+    parameters:
+      - $ref: '#/components/parameters/RecitationId'
+    get:
+      tags: [Assessments]
+      summary: 获取本次复述自评
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      tags: [Assessments]
+      summary: 整体保存知识点自评
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [knowledgePointId, result]
+                    properties:
+                      knowledgePointId: { type: string, format: uuid }
+                      result: { type: string, enum: [MASTERED, MISSED, UNSURE] }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /recitations/{recitationId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/RecitationId'
+    post:
+      tags: [Recitations]
+      summary: 完成复述（要求所有知识点均已自评）
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessError' }
+  /weak-points:
+    get:
+      tags: [WeakPoints]
+      summary: 查询本人当前薄弱点
+      parameters:
+        - in: query
+          name: classId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    MaterialId:
+      in: path
+      name: materialId
+      required: true
+      schema: { type: string, format: uuid }
+    VersionId:
+      in: path
+      name: versionId
+      required: true
+      schema: { type: string, format: uuid }
+    RecitationId:
+      in: path
+      name: recitationId
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Success:
+      description: 统一成功响应
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: 无权访问
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: 资源不存在或不可见
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: 状态或并发冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    BusinessError:
+      description: 业务规则不满足
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    ApiResponse:
+      type: object
+      required: [code, message, data, requestId]
+      properties:
+        code: { type: string, example: OK }
+        message: { type: string, example: success }
+        data: {}
+        requestId: { type: string }
+    ApiError:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string }
+        data: { nullable: true }
+        requestId: { type: string }
