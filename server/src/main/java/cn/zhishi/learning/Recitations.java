@@ -88,7 +88,11 @@ public class Recitations {
         String reviewId=optionalId(input,"reviewId");
         if (reviewId!=null) {
             db.row("SELECT id FROM reviews WHERE id=? AND owner_id=? AND version_id=? AND state='PENDING' FOR UPDATE",reviewId,owner,versionId);
-            var draft=reviews.currentPractice(reviewId);
+            var draft=db.find("""
+                SELECT id,body AS text FROM recitation
+                WHERE review_id=? AND user_id=? AND state='DRAFT' AND deleted=FALSE
+                ORDER BY updated_at DESC,id DESC LIMIT 1 FOR UPDATE
+                """,reviewId,owner);
             if (draft.isPresent()) {
                 if (!body.isEmpty() && !body.equals(draft.get().get("text"))) throw revision();
                 return detail((String)draft.get().get("id"));
