@@ -53,6 +53,9 @@ public class AuthService {
     public Map<String, Object> login(Map<String, Object> input) {
         String account = Tokens.accountNorm(text(input, "account", 254, true));
         String password = raw(input, "password");
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
+            throw validation("password","UTF-8 编码最多 72 字节");
+        }
         var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=? FOR UPDATE", account);
         boolean matches = passwords.matches(password, row.map(r -> "" + r.get("password_hash")).orElse(dummy));
         if (!matches || row.isEmpty() || !"ACTIVE".equals(row.get().get("status"))) {
@@ -65,8 +68,8 @@ public class AuthService {
     public Map<String, Object> refresh(Map<String, Object> input) {
         String refresh = raw(input, "refreshToken");
         var row = db.find("""
-            SELECT id,user_id FROM auth_session
-            WHERE refresh_digest=? AND revoked=FALSE AND refresh_expires>CURRENT_TIMESTAMP(3) FOR UPDATE
+            SELECT s.id,s.user_id FROM auth_session s JOIN app_user u ON u.id=s.user_id
+            WHERE s.refresh_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.refresh_expires>CURRENT_TIMESTAMP(3) FOR UPDATE
             """, Tokens.sha256(refresh));
         if (row.isEmpty()) throw unauthenticated("TOKEN_EXPIRED", "刷新令牌无效或已过期");
         db.run("UPDATE auth_session SET revoked=TRUE WHERE id=?", row.get().get("id"));
@@ -94,9 +97,22 @@ public class AuthService {
         return db.find("""
             SELECT u.id,u.role,u.status FROM app_user u
             JOIN auth_session s ON s.user_id=u.id
-            WHERE s.access_digest=? AND s.revoked=FALSE AND s.access_expires>CURRENT_TIMESTAMP(3)
+            WHERE s.access_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.access_expires>CURRENT_TIMESTAMP(3)
             """, Tokens.sha256(accessToken)).map(row ->
             new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status")));
+    }
+
+    @Transactional
+    public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
+        var user=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
+        String old=raw(input,"oldPassword");
+        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,(String)user.get("password_hash"))) {
+            throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+        }
+        String password=password(Map.of("password",raw(input,"newPassword")));
+        db.run("UPDATE app_user SET password_hash=? WHERE id=?",passwords.encode(password),userId);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
+        return issue(userId);
     }
 
     private Map<String, Object> issue(String userId) {
@@ -128,7 +144,7 @@ public class AuthService {
 
     private static String password(Map<String, Object> input) {
         String value = raw(input, "password");
-        if (value.length() < 8 || value.length() > 128) throw validation("password", "长度必须为 8 至 128 个字符");
+        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，UTF-8 编码最多 72 字节");
         return value;
     }
 

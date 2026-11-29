@@ -73,7 +73,27 @@ public class ApiSupport {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<?> conflict(DataIntegrityViolationException e) {
-        return problem(conflict("ACCOUNT_EXISTS", "账号已存在或当前状态不允许此操作"));
+        return problem(conflict("CONFLICT", "数据冲突或状态不允许此操作"));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<?> upload() { return problem(new ApiProblem(413, "UPLOAD_TOO_LARGE", "图片不得超过 5 MB")); }
+
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+        org.springframework.web.bind.ServletRequestBindingException.class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    ResponseEntity<?> malformed(Exception error) { return problem(new ApiProblem(400,"VALIDATION_ERROR","请求格式无效")); }
+
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    ResponseEntity<?> missing(Exception error) { return problem(notFound()); }
+
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException.class)
+    ResponseEntity<?> locked(Exception error) { return problem(conflict("CONFLICT","数据正在更新，请重试")); }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<?> unsupported(org.springframework.web.HttpRequestMethodNotSupportedException e) {
+        return ResponseEntity.status(405).headers(e.getHeaders()).body(error(405,"METHOD_NOT_ALLOWED","请求方法不受支持",List.of()));
     }
 
     @ExceptionHandler(Exception.class)
