@@ -265,6 +265,14 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
   /recitations:
+    get:
+      tags: [Recitations]
+      summary: 查询本人的复述与草稿
+      parameters:
+        - { in: query, name: classId, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Recitations]
       summary: 创建复述草稿
@@ -282,6 +290,14 @@ paths:
       responses:
         '201': { description: 草稿创建成功 }
   /recitations/{recitationId}:
+    delete:
+      tags: [Recitations]
+      summary: 删除本人的复述并撤回其公开副本
+      parameters:
+        - $ref: '#/components/parameters/RecitationId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFound' }
     parameters:
       - $ref: '#/components/parameters/RecitationId'
     get:
@@ -361,6 +377,531 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         '200': { $ref: '#/components/responses/Success' }
+  /profile:
+    get:
+      tags: [V3 扩展]
+      responses: &v3Responses
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /auth/password:
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /overview:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /overview/activity:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /overview/courses:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /settings:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /settings/sessions:
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /settings/export:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/classes:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/classes/{classId}/members:
+    parameters:
+      - { in: path, name: classId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/classes/{classId}/materials:
+    parameters:
+      - { in: path, name: classId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/classes/{classId}/knowledge-point-progress:
+    parameters:
+      - { in: path, name: classId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      parameters:
+      - { in: query, name: versionId, required: true, schema: { type: string, format: uuid } }
+      responses: *v3Responses
+  /admin/stats:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/activity:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/users:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/users/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/audit:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/materials:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/materials/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/materials/{id}/versions:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/materials/{id}/archive:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /materials/{materialId}/archive:
+    parameters:
+      - { in: path, name: materialId, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /materials/{materialId}/keywords:
+    parameters:
+      - { in: path, name: materialId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/courses:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/courses/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/courses/{id}/archive:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/courses/{id}/chapters:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/archive:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/import:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/materials/{material}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: material, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/notes:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/notes/{item}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: item, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/cards:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /library/chapters/{id}/cards/{item}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: item, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/draft:
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/{recitationId}/evaluate:
+    parameters:
+      - { in: path, name: recitationId, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/{recitationId}/insight:
+    parameters:
+      - { in: path, name: recitationId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/{recitationId}/follow-up:
+    parameters:
+      - { in: path, name: recitationId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/{recitationId}/follow-up/{key}:
+    parameters:
+      - { in: path, name: recitationId, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: key, required: true, schema: { type: string } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /recitations/{recitationId}/agent:
+    parameters:
+      - { in: path, name: recitationId, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/note:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/practice-draft:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/preferences:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/batch:
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/history:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/comparison:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /studies:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /studies/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /studies/{id}/events:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /studies/{id}/summary:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /learning-plan:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /learning-plan/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /learning-plan/assignments:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/classroom:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/assignments:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/assignments/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/eligibility:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/{id}/comments:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/{id}/likes:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/{id}/bookmark:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /posts/{id}/reports:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /images:
+    post:
+      tags: [V3 扩展]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses: *v3Responses
+  /images/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses:
+        '200':
+          description: 已授权 PNG 或 JPEG 图片
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notices:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /notices/{id}/read:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/posts:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/posts/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/posts/{id}/hide:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/comments/{id}/hide:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/reports:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/reports/{id}/resolve:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/announcements:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/announcements/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /admin/settings:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+    put:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /ai:
+    get:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /ai/recitations/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [V3 扩展]
+      responses: *v3Responses
+  /reviews/{id}/trajectory:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [V3 扩展]
+      summary: 查询本人的复习轨迹
+      responses: *v3Responses
+  /posts/courses:
+    get:
+      tags: [V3 扩展]
+      summary: 查询班级圈子的课程筛选项
+      responses: *v3Responses
 components:
   securitySchemes:
     bearerAuth:

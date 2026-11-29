@@ -68,3 +68,7 @@ cd student-app && flutter pub get && flutter run
 不提交本机环境配置、构建产物、依赖缓存、日志、IDE 私有配置、数据库备份或签名密钥。保留脱敏的 `.env.example`、依赖锁文件、源码和测试。新增工具或模块时，同一 PR 补充对应忽略规则。
 
 提交前检查 `git status --short`、`git diff --cached` 和 `git check-ignore -v -- <path>`。若密钥误入 Git 历史，立即撤销/轮换并通知维护者；删除文件或更新 .gitignore 不能消除历史泄露。
+
+## V3.0 集成版本
+
+部署、三端启动及测试见 [V3.0 集成运行说明](docs/V3集成运行.md)。
