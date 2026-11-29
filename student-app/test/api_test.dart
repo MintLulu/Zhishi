@@ -1,0 +1,77 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zhishi_student/api.dart';
+
+http.Response response(int status, Object? data, {String code = 'OK'}) =>
+    http.Response(
+      jsonEncode({'code': code, 'message': code, 'data': data}),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  test('expired access token is refreshed once for concurrent requests', () async {
+    var refreshes = 0;
+    final api = Api(client: MockClient((request) async {
+      if (request.url.path.endsWith('/auth/login')) {
+        return response(200, {
+          'accessToken': 'old',
+          'refreshToken': 'initial',
+          'user': {'id': 'student', 'displayName': '学生', 'role': 'STUDENT'},
+        });
+      }
+      if (request.url.path.endsWith('/auth/refresh')) {
+        refreshes++;
+        expect(jsonDecode(request.body), {'refreshToken': 'initial'});
+        return response(200, {'accessToken': 'new', 'refreshToken': 'rotated'});
+      }
+      if (request.headers['authorization'] == 'Bearer new') {
+        return response(200, {'id': 'student'});
+      }
+      return response(401, null, code: 'UNAUTHENTICATED');
+    }));
+    await api.saveBase(Uri.parse('https://student.example/api/v1'));
+    await api.signIn(account: 'student', password: 'password');
+
+    final responses = await Future.wait([
+      api.call('/users/me'),
+      api.call('/users/me'),
+    ]);
+
+    expect(responses, [{'id': 'student'}, {'id': 'student'}]);
+    expect(refreshes, 1);
+  });
+
+  test('changing the API origin clears tokens before sending another request', () async {
+    final api = Api(client: MockClient((request) async {
+      if (request.url.path.endsWith('/auth/login')) {
+        return response(200, {
+          'accessToken': 'secret',
+          'refreshToken': 'refresh',
+          'user': {'id': 'student', 'displayName': '学生', 'role': 'STUDENT'},
+        });
+      }
+      expect(request.headers['authorization'], isNull);
+      return response(200, {'id': 'student'});
+    }));
+    await api.saveBase(Uri.parse('https://first.example/api/v1'));
+    await api.signIn(account: 'student', password: 'password');
+
+    await api.saveBase(Uri.parse('https://second.example/api/v1'));
+    await api.call('/users/me');
+
+    expect(api.hasSession, isFalse);
+  });
+}
