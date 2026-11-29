@@ -33,7 +33,7 @@ jobs:
       - run: npm --prefix ${{ matrix.app }} ci
       - run: npm --prefix ${{ matrix.app }} run build
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       mysql:
