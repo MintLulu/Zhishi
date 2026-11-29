@@ -378,7 +378,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   <div v-if="loading && !record" class="panel empty">正在载入…</div>
   <div v-else-if="!record" class="split-layout">
     <section class="panel">
-      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
+      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
       <div class="material-filters">
         <label>搜索材料<input v-model="materialFilter" type="search" placeholder="输入材料标题" /></label>
         <label>课程分类<select v-model="category"><option value="">全部课程</option><option v-for="item in categories" :key="item" :value="item">{{ item }}</option></select></label>
