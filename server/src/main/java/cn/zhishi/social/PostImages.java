@@ -1,0 +1,60 @@
+package cn.zhishi.social;
+
+import static cn.zhishi.core.Api.*;
+import cn.zhishi.common.Store;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class PostImages {
+    private static final int MAX_BYTES=5*1024*1024;
+    private static final int MAX_PIXELS=12_000_000;
+    private static final Set<String> FORMATS=Set.of("png","jpeg");
+    private final Store db;
+
+    record Content(String mime,byte[] bytes) {}
+
+    public PostImages(Store db) { this.db=db; }
+
+    static Content read(MultipartFile file) {
+        if (file.isEmpty() || file.getSize()>MAX_BYTES) throw bad("图片大小无效");
+        try (var input=file.getInputStream(); var stream=new MemoryCacheImageInputStream(input)) {
+            var readers=ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw bad("请上传 PNG 或 JPEG 图片");
+            var reader=readers.next();
+            try {
+                reader.setInput(stream,true,true);
+                String format=reader.getFormatName().toLowerCase(Locale.ROOT);
+                if (!FORMATS.contains(format) || (long)reader.getWidth(0)*reader.getHeight(0)>MAX_PIXELS)
+                    throw bad("图片格式或分辨率超出限制");
+                var copy=new ByteArrayOutputStream();
+                if (!ImageIO.write(reader.read(0),format,copy)) throw bad("图片无法转换");
+                if (copy.size()>MAX_BYTES) throw bad("图片处理后超过 5 MB");
+                return new Content("image/"+format,copy.toByteArray());
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException ex) {
+            throw bad("图片无法读取");
+        }
+    }
+
+    @Transactional
+    public Map<String,Object> save(String owner,Content image) {
+        db.row("SELECT id FROM app_user WHERE id=? AND status='ACTIVE' FOR UPDATE",owner);
+        db.run("DELETE FROM images WHERE owner_id=? AND post_id IS NULL AND created<CURRENT_TIMESTAMP - INTERVAL 1 DAY",owner);
+        if (db.count("SELECT COUNT(*) FROM images WHERE owner_id=?",owner)>=150)
+            throw conflict("账号图片容量已用完");
+        String id=uuid();
+        db.run("INSERT INTO images(id,owner_id,mime,data) VALUES(?,?,?,?)",id,owner,image.mime(),image.bytes());
+        return Map.of("id",id);
+    }
+}

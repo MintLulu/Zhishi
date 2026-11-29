@@ -1,0 +1,205 @@
+package cn.zhishi.learning;
+
+import static cn.zhishi.account.Security.viewer;
+import static cn.zhishi.core.Api.*;
+import cn.zhishi.common.Store;
+import java.util.*;
+import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/library")
+public class Library {
+    private static final String COURSE = "SELECT id,title,description,archived FROM library_courses";
+    private static final String CHAPTER = "SELECT id,title,archived FROM library_chapters";
+    private final Store db;
+    private final Materials materials;
+    public Library(Store db,Materials materials) { this.db=db; this.materials=materials; }
+
+    @GetMapping("/courses")
+    public Object courses(@RequestParam(defaultValue="false") boolean archived) {
+        return db.list("""
+            SELECT c.id,c.title,c.description,c.archived,COUNT(DISTINCT m.id) AS totalMaterials,
+                   COUNT(DISTINCT CASE WHEN r.id IS NOT NULL THEN m.id END) AS practicedMaterials
+            FROM library_courses c
+            LEFT JOIN library_chapters ch ON ch.course_id=c.id AND ch.archived=FALSE
+            LEFT JOIN library_materials lm ON lm.chapter_id=ch.id
+            LEFT JOIN materials m ON m.id=lm.material_id AND m.archived=FALSE AND m.cohort=?
+              AND (m.owner_id IS NULL OR m.owner_id=c.owner_id)
+            LEFT JOIN material_versions v ON v.material_id=m.id
+            LEFT JOIN recitations r ON r.version_id=v.id AND r.owner_id=c.owner_id AND r.state='COMPLETE'
+            WHERE c.owner_id=? AND c.archived=?
+            GROUP BY c.id,c.title,c.description,c.archived,c.created
+            ORDER BY c.created DESC,c.id
+            """,viewer().cohort(),viewer().id(),archived);
+    }
+    @PostMapping("/courses") @Transactional
+    public Object createCourse(@RequestBody Map<String,Object> input) {
+        String id=uuid();
+        db.run("INSERT INTO library_courses(id,owner_id,title,description) VALUES(?,?,?,?)",
+            id,viewer().id(),str(input,"title",80,true),str(input,"description",400,false));
+        return course(id,false,false);
+    }
+    @GetMapping("/courses/{id}") @Transactional(readOnly=true)
+    public Object details(@PathVariable String id) {
+        var course=course(id,false,false);
+        var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created,id",id);
+        var selected=db.list("""
+            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version,lm.source FROM library_materials lm
+            JOIN library_chapters ch ON lm.chapter_id=ch.id
+            JOIN materials m ON m.id=lm.material_id
+            JOIN material_versions v ON v.id=m.current_version
+            WHERE ch.course_id=? AND m.archived=FALSE AND m.cohort=?
+              AND (m.owner_id IS NULL OR m.owner_id=?)
+            ORDER BY lm.created DESC,lm.material_id
+            """,id,viewer().cohort(),viewer().id());
+        var notes=db.list("""
+            SELECT n.id,n.chapter_id AS chapterId,n.title,n.body,n.updated FROM library_notes n
+            JOIN library_chapters ch ON ch.id=n.chapter_id WHERE ch.course_id=? ORDER BY n.updated DESC,n.id
+            """,id);
+        var cards=db.list("""
+            SELECT c.id,c.chapter_id AS chapterId,c.question,c.answer,c.updated FROM library_cards c
+            JOIN library_chapters ch ON ch.id=c.chapter_id WHERE ch.course_id=? ORDER BY c.updated DESC,c.id
+            """,id);
+        var materialsByChapter=byChapter(selected);
+        var notesByChapter=byChapter(notes);
+        var cardsByChapter=byChapter(cards);
+        chapters.forEach(ch -> {
+            String key=(String)ch.get("id");
+            ch.put("materials",materialsByChapter.getOrDefault(key,List.of()));
+            ch.put("notes",notesByChapter.getOrDefault(key,List.of()));
+            ch.put("cards",cardsByChapter.getOrDefault(key,List.of()));
+        });
+        course.put("chapters",chapters);
+        return course;
+    }
+    private Map<String,List<Map<String,Object>>> byChapter(List<Map<String,Object>> rows) {
+        return rows.stream().collect(Collectors.groupingBy(row -> (String)row.remove("chapterId")));
+    }
+    @PutMapping("/courses/{id}") @Transactional
+    public Object updateCourse(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        course(id,true,false);
+        db.run("UPDATE library_courses SET title=?,description=? WHERE id=?",
+            str(input,"title",80,true),str(input,"description",400,false),id);
+        return course(id,false,false);
+    }
+    @PutMapping("/courses/{id}/archive") @Transactional
+    public Object archiveCourse(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        course(id,true,false);
+        db.run("UPDATE library_courses SET archived=? WHERE id=?",archived(input),id);
+        return course(id,false,false);
+    }
+    @PostMapping("/courses/{id}/chapters") @Transactional
+    public Object addChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        course(id,true,true);
+        String chapter=uuid();
+        db.run("INSERT INTO library_chapters(id,course_id,title) VALUES(?,?,?)",chapter,id,str(input,"title",120,true));
+        return db.row(CHAPTER+" WHERE id=?",chapter);
+    }
+    @PutMapping("/chapters/{id}") @Transactional
+    public Object updateChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        chapter(id,true);
+        db.run("UPDATE library_chapters SET title=? WHERE id=?",str(input,"title",120,true),id);
+        return db.row(CHAPTER+" WHERE id=?",id);
+    }
+    @PutMapping("/chapters/{id}/archive") @Transactional
+    public Object archiveChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        chapter(id,false);
+        db.run("UPDATE library_chapters SET archived=? WHERE id=?",archived(input),id);
+        return db.row(CHAPTER+" WHERE id=?",id);
+    }
+    @PostMapping("/chapters/{id}/import") @Transactional
+    public Object importMaterial(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String request=input.containsKey("requestId")?identifier(input,"requestId"):null;
+        if(request!=null) db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
+        var chapter=chapter(id,true);
+        if(request!=null) {
+            var prior=db.find("SELECT chapter_id,material_id FROM library_imports WHERE owner_id=? AND request_id=?",
+                viewer().id(),request);
+            if(prior.isPresent()) {
+                if(!id.equals(prior.get().get("chapter_id"))) throw conflict("请新建一个导入操作");
+                return materials.detail((String)prior.get().get("material_id"));
+            }
+        }
+        var fields=new HashMap<>(input);
+        fields.put("course",chapter.get("courseTitle"));
+        var material=materials.create(fields);
+        db.run("INSERT INTO library_materials(chapter_id,material_id,source) VALUES(?,?,?)",
+            id,material.get("id"),str(input,"source",120,false));
+        if(request!=null) db.run("INSERT INTO library_imports(owner_id,request_id,chapter_id,material_id) VALUES(?,?,?,?)",
+            viewer().id(),request,id,material.get("id"));
+        return material;
+    }
+    @PutMapping("/chapters/{id}/materials/{material}") @Transactional
+    public Object attach(@PathVariable String id,@PathVariable String material) {
+        chapter(id,true);
+        db.row("""
+            SELECT id FROM material WHERE id=? AND class_id=? AND state='ACTIVE' AND (visibility='CLASS' OR uploader_id=?) FOR UPDATE
+            """,material,viewer().cohort(),viewer().id());
+        db.run("INSERT IGNORE INTO library_materials(chapter_id,material_id) VALUES(?,?)",id,material);
+        return ok();
+    }
+    @DeleteMapping("/chapters/{id}/materials/{material}") @Transactional
+    public Object detach(@PathVariable String id,@PathVariable String material) {
+        chapter(id,true);
+        db.run("DELETE FROM library_materials WHERE chapter_id=? AND material_id=?",id,material);
+        return ok();
+    }
+    @PostMapping("/chapters/{id}/notes") @Transactional
+    public Object addNote(@PathVariable String id,@RequestBody Map<String,Object> input) { return note(id,null,input); }
+    @PutMapping("/chapters/{id}/notes/{item}") @Transactional
+    public Object editNote(@PathVariable String id,@PathVariable String item,@RequestBody Map<String,Object> input) {return note(id,item,input);}
+    @DeleteMapping("/chapters/{id}/notes/{item}") @Transactional
+    public Object removeNote(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"library_notes"); }
+    @PostMapping("/chapters/{id}/cards") @Transactional
+    public Object addCard(@PathVariable String id,@RequestBody Map<String,Object> input) { return card(id,null,input); }
+    @PutMapping("/chapters/{id}/cards/{item}") @Transactional
+    public Object editCard(@PathVariable String id,@PathVariable String item,@RequestBody Map<String,Object> input) {return card(id,item,input);}
+    @DeleteMapping("/chapters/{id}/cards/{item}") @Transactional
+    public Object removeCard(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"library_cards"); }
+
+    private Object note(String chapter,String item,Map<String,Object> input) {
+        chapter(chapter,true);
+        String title=str(input,"title",120,true), body=str(input,"body",12000,true);
+        if(item==null) {
+            item=uuid();
+            db.run("INSERT INTO library_notes(id,chapter_id,title,body) VALUES(?,?,?,?)",item,chapter,title,body);
+        } else {
+            db.row("SELECT id FROM library_notes WHERE id=? AND chapter_id=? FOR UPDATE",item,chapter);
+            db.run("UPDATE library_notes SET title=?,body=? WHERE id=?",title,body,item);
+        }
+        return db.row("SELECT id,title,body,updated FROM library_notes WHERE id=? AND chapter_id=?",item,chapter);
+    }
+    private Object card(String chapter,String item,Map<String,Object> input) {
+        chapter(chapter,true);
+        String question=str(input,"question",400,true), answer=str(input,"answer",4000,true);
+        if(item==null) {
+            item=uuid();
+            db.run("INSERT INTO library_cards(id,chapter_id,question,answer) VALUES(?,?,?,?)",item,chapter,question,answer);
+        } else {
+            db.row("SELECT id FROM library_cards WHERE id=? AND chapter_id=? FOR UPDATE",item,chapter);
+            db.run("UPDATE library_cards SET question=?,answer=? WHERE id=?",question,answer,item);
+        }
+        return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,chapter);
+    }
+    private Object deleteItem(String chapter,String item,String table) {
+        chapter(chapter,true);
+        db.run("DELETE FROM "+table+" WHERE id=? AND chapter_id=?",item,chapter);
+        return ok();
+    }
+    private Map<String,Object> course(String id,boolean lock,boolean active) {
+        return db.row(COURSE+" WHERE id=? AND owner_id=?"+(active?" AND archived=FALSE":"")+(lock?" FOR UPDATE":""),
+            id,viewer().id());
+    }
+    private Map<String,Object> chapter(String id,boolean active) {
+        return db.row("""
+            SELECT ch.id,ch.title,c.title AS courseTitle FROM library_chapters ch JOIN library_courses c ON c.id=ch.course_id
+            WHERE ch.id=? AND c.owner_id=? AND c.archived=FALSE
+            """+(active?" AND ch.archived=FALSE":"")+" FOR UPDATE",id,viewer().id());
+    }
+    private boolean archived(Map<String,Object> input) {
+        if(input.get("archived") instanceof Boolean value) return value;
+        throw bad("请选择归档状态");
+    }
+}

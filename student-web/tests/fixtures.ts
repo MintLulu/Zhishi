@@ -1,0 +1,70 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+
+type TokenPair = { accessToken: string }
+type Class = { id: string; name: string }
+type Membership = { class: Class }
+type Scope = { classId: string; headers: Record<string, string> }
+
+function fixture(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error('请配置 Playwright 测试环境变量 ' + name)
+  return value
+}
+export async function api<T = unknown>(request: APIRequestContext, path: string, method = 'GET', data?: object, headers?: Record<string,string>): Promise<T> {
+  const response = await request.fetch('/api/v1' + path, { method, data, headers })
+  expect(response.ok(), path + ' HTTP ' + response.status()).toBe(true)
+  const result = await response.json()
+  expect(result.code).toBe('OK')
+  return result.data
+}
+export async function joinClass(page: Page) {
+  await page.getByLabel('班级码', {exact: true}).fill(fixture('TEST_CLASS_JOIN_CODE'))
+  const response = page.waitForResponse(result => result.url().endsWith('/api/v1/classes/join') && result.request().method() === 'POST')
+  await page.getByRole('button', {name: '加入班级', exact: true}).click()
+  const joined = await response
+  expect(joined.ok()).toBe(true)
+  const {data} = (await joined.json()) as {data: Membership}
+  await expect(page.getByRole('navigation', {name: '学习导航'})).toBeVisible()
+  return data.class
+}
+function bearer(token: string) { return { Authorization: 'Bearer ' + token } }
+function scoped(token: string, classId: string): Scope {
+  return { classId, headers: {...bearer(token), 'X-Class-Id': classId} }
+}
+export async function registerStudent(request: APIRequestContext, account: string, password: string, displayName: string) {
+  const tokens = await api<TokenPair>(request, '/auth/register', 'POST', {account, displayName, password})
+  const membership = await api<Membership>(request, '/classes/join', 'POST', {joinCode: fixture('TEST_CLASS_JOIN_CODE')}, bearer(tokens.accessToken))
+  return scoped(tokens.accessToken, membership.class.id)
+}
+export async function studentHeaders(request: APIRequestContext, account: string, password: string) {
+  const tokens = await api<TokenPair>(request, '/auth/login', 'POST', {account, password})
+  const memberships = await api<Membership[]>(request, '/classes/mine', 'GET', undefined, bearer(tokens.accessToken))
+  return scoped(tokens.accessToken, memberships[0].class.id)
+}
+export async function adminHeaders(request: APIRequestContext) {
+  const tokens = await api<TokenPair>(request, '/auth/login', 'POST', {account: fixture('TEST_ADMIN_ACCOUNT'), password: fixture('TEST_ADMIN_PASSWORD')})
+  const classes = await api<Class[]>(request, '/admin/classes', 'GET', undefined, bearer(tokens.accessToken))
+  return scoped(tokens.accessToken, classes[0].id)
+}
+export async function adminLogin(page: Page, classId?: string) {
+  await page.goto(process.env.TEST_ADMIN_WEB_URL || 'http://127.0.0.1:5174/admin/')
+  await page.getByLabel('账号',{exact:true}).fill(fixture('TEST_ADMIN_ACCOUNT'))
+  await page.getByLabel('密码',{exact:true}).fill(fixture('TEST_ADMIN_PASSWORD'))
+  await page.getByRole('button',{name:'登录',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'数据概览'})).toBeVisible()
+  if (classId) await page.getByLabel('当前班级', {exact: true}).selectOption(classId)
+}
+export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {
+  return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
+    classId: scope.classId, sourceType: options.teacher ? 'TEACHER_CLASS' : 'STUDENT_PERSONAL',
+    visibility: options.teacher ? 'CLASS' : 'OWNER_AND_TEACHERS', title: options.title,
+    course: options.course, content:'班级验收材料正文', parseMode:'MANUAL', points: options.points || ['知识点定义'],
+  }, scope.headers)
+}
+export async function completeRecitation(request: APIRequestContext, headers: Scope['headers'], versionId: string, body: string) {
+  const {id} = await api<{id:string}>(request, '/recitations', 'POST', {versionId, mode:'HINT', body}, headers)
+  const {items: points} = await api<{items:{id:string}[]}>(request, '/material-versions/'+versionId+'/knowledge-points', 'GET', undefined, headers)
+  await api(request, '/recitations/'+id+'/assessments', 'PUT', {items:points.map(point=>({knowledgePointId:point.id,result:'MASTERED'}))}, headers)
+  await api(request, '/recitations/'+id+'/complete', 'POST', undefined, headers)
+  return id
+}

@@ -1,0 +1,232 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import 'element-plus/dist/index.css'
+import { BookOpen, MessageSquare, Search, Users } from 'lucide-vue-next'
+import { api, dateLabel, message, session, type Page } from '../api/client'
+import type { ClassActivity, Material, Post } from '../types'
+import Dialog from '../components/Dialog.vue'
+import Media from '../components/Media.vue'
+import ActivityChart from '../components/ActivityChart.vue'
+import AdminSocial from '../components/AdminSocial.vue'
+import AdminClassroom from '../components/AdminClassroom.vue'
+import ClassRecords from '../components/ClassRecords.vue'
+defineProps<{error?:string}>()
+const tabs = [
+  { id: 'stats', label: '数据概览' },
+  { id: 'materials', label: '材料管理' },
+  { id: 'progress', label: '知识点掌握' },
+  { id: 'members', label: '班级成员' },
+  { id: 'users', label: '用户管理' },
+  { id: 'posts', label: '内容管理' },
+  { id: 'reports', label: '举报治理' },
+  { id: 'class', label: '班级运营' },
+  { id: 'classroom', label: '班级与任务' },
+  { id: 'audit', label: '操作审计' },
+]
+const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
+const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报', ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
+type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
+type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
+const tab=ref('stats')
+const stats=ref<Record<string,number>>({})
+const activity=ref<ClassActivity>()
+const period=ref(7)
+const users=ref<Student[]>([])
+const materials=ref<Material[]>([])
+const posts=ref<Post[]>([])
+const audit=ref<Audit[]>([])
+const filter=ref('')
+const courseFilter=ref('')
+const fault=ref('')
+const modalError=ref('')
+const notice=ref('')
+const loading=ref(false)
+const busy=ref(false)
+const versionList=ref<Material[]>()
+const editing=ref<Material | null>()
+const draft=ref({title:'',course:'',content:'',points:''})
+const post=ref<Post>()
+const confirmation=ref<{label:string; path:string; method:string; data?:object}>()
+const reason=ref('')
+const categories=computed(()=>[...new Set(materials.value.map(row=>row.course || '未分类'))].sort((a,b)=>a.localeCompare(b,'zh-CN')))
+const shownMaterials=computed(()=>materials.value.filter(row=>!courseFilter.value || (row.course||'未分类')===courseFilter.value))
+const metrics=computed(()=>[
+  {key:'posts',label:'成果',unit:'条',values:activity.value?.days.map(day=>day.posts)||[]},
+  {key:'comments',label:'评论',unit:'条',values:activity.value?.days.map(day=>day.comments)||[]},
+  {key:'registrations',label:'注册',unit:'人',values:activity.value?.days.map(day=>day.registrations)||[]},
+])
+let loadVersion=0
+async function load(next=tab.value) {
+  const version=++loadVersion
+  tab.value=next
+  loading.value=true;fault.value=''
+  try {
+    switch(next) {
+      case 'stats': {
+        const [totals,trend]=await Promise.all([
+          api<Record<string,number>>('/admin/stats'),api<ClassActivity>('/admin/activity?days='+period.value),
+        ])
+        if(version===loadVersion){stats.value=totals;activity.value=trend}
+        break
+      }
+      case 'users': {
+        const result=await api<Student[]>('/admin/users?q='+encodeURIComponent(filter.value))
+        if(version===loadVersion)users.value=result
+        break
+      }
+      case 'materials': {
+        const result=await classMaterials()
+        if(version===loadVersion)materials.value=result
+        break
+      }
+      case 'posts': {
+        const result=await api<Post[]>('/admin/posts')
+        if(version===loadVersion)posts.value=result
+        break
+      }
+      case 'audit': {
+        const result=await api<Audit[]>('/admin/audit')
+        if(version===loadVersion)audit.value=result
+        break
+      }
+    }
+  } catch(e){if(version===loadVersion)fault.value=message(e)}
+  finally{if(version===loadVersion)loading.value=false}
+}
+function confirm(label:string,path:string,method='POST',data?:object) { confirmation.value={label,path,method,data};reason.value='';modalError.value='' }
+async function act(work:()=>Promise<void>) {
+  busy.value=true;modalError.value=''
+  try{await work()}
+  catch(e){modalError.value=message(e)}
+  finally{busy.value=false}
+}
+async function perform() {
+  if(!confirmation.value)return
+  const current=confirmation.value
+  await act(async()=>{
+    await api(current.path,current.method,{...current.data,reason:reason.value})
+    confirmation.value=undefined
+    notice.value='操作已保存至审计记录'
+    if(post.value)post.value=await api('/admin/posts/'+post.value.id)
+    await load()
+  })
+}
+function edit(material:Material|null) {
+  editing.value=material;modalError.value=''
+  draft.value={title:material?.title||'',course:material?.course==='未分类'?'':material?.course||'',
+    content:material?.content||'',points:material?.points.join('\n')||''}
+}
+async function saveMaterial() {
+  await act(async()=>{
+    const current = editing.value
+    const path = current ? '/materials/' + current.id + '/versions' : '/materials'
+    await api(path, 'POST', {
+      ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
+      title: draft.value.title, course: draft.value.course, content: draft.value.content,
+      parseMode: 'MANUAL', expectedVersionId: current?.versionId,
+      points: draft.value.points.split('\n').map(value => value.trim()).filter(Boolean),
+    })
+    editing.value=undefined;notice.value='材料版本已保存';await load()
+  })
+}
+async function classMaterials() {
+  const rows: Material[] = []
+  for (let page = 1; ; page++) {
+    const result = await api<Material[] | Page<Material>>('/admin/classes/' + session.classId + '/materials?page=' + page + '&size=100')
+    if (Array.isArray(result)) return result
+    rows.push(...result.items)
+    if (!result.items.length || rows.length >= result.total) return rows
+  }
+}
+async function versions(id:string) {
+  try{versionList.value=await api('/materials/'+id+'/versions')}
+  catch(e){fault.value=message(e)}
+}
+async function archive(row:Material) {
+  if(!window.confirm(row.archived?'恢复这份材料？':'归档这份材料？'))return
+  try{await api('/admin/materials/'+row.id+'/archive','PUT',{archived:!row.archived});notice.value='材料状态已更新';await load()}
+  catch(e){fault.value=message(e)}
+}
+async function open(id:string) {
+  try{post.value=await api('/admin/posts/'+id)}
+  catch(e){fault.value=message(e)}
+}
+onMounted(()=>load())
+</script>
+
+<template>
+  <main class="admin-workspace">
+    <section class="heading">
+      <div><p class="eyebrow">课程空间 / {{ session.classes.find(item => item.id === session.classId)?.name }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
+      <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
+    </section>
+    <nav class="tabs" aria-label="管理模块">
+      <button v-for="item in tabs" :key="item.id" :class="{selected:tab===item.id}" :aria-current="tab===item.id?'page':undefined" @click="load(item.id)">{{ item.label }}</button>
+    </nav>
+    <div class="admin-content">
+        <p v-if="error||fault" class="error" role="alert">{{ error||fault }} <button class="link" @click="load()">重试</button></p>
+        <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+        <p v-if="loading" class="panel empty">正在加载…</p>
+        <div v-else-if="tab==='stats'">
+          <div class="quick-grid metric-grid admin-metrics">
+            <button v-for="(label,key) in labels" :key="key" class="quick-card" @click="load(key==='materials'?'materials':key==='posts'||key==='comments'?'posts':'users')">
+              <span class="motion-icon" :class="key==='posts'||key==='comments'?'cyan':'blue'"><component :is="key==='materials'?BookOpen:key==='posts'||key==='comments'?MessageSquare:Users" :size="20" /></span>
+              <strong>{{ stats[key] ?? '—' }}</strong><small>{{ label }}</small>
+            </button>
+          </div>
+          <div v-if="activity" class="admin-dashboard-grid">
+            <div class="dashboard-trend"><label class="inline-field">统计区间<select v-model.number="period" @change="load()"><option :value="7">最近 7 天</option><option :value="14">最近 14 天</option></select></label>
+              <ActivityChart title="班级公开活动" :days="activity.days.map(day=>day.day)" :metrics="metrics" />
+            </div>
+            <section class="panel"><div class="section-head"><h2>开放材料分布</h2><button class="link" @click="courseFilter='';load('materials')">管理材料</button></div>
+              <p v-if="!activity.courses.length" class="empty">暂无开放材料。</p>
+              <button v-for="item in activity.courses" :key="item.course" class="course-distribution" @click="courseFilter=item.course;load('materials')">
+                <span>{{ item.course }}</span><strong>{{ item.count }} 份</strong>
+                <span class="course-track" aria-hidden="true"><i :style="{width:item.count/Math.max(1,stats.materials)*100+'%'}"></i></span>
+              </button>
+            </section>
+          </div>
+        </div>
+        <AdminSocial v-else-if="tab==='reports'||tab==='class'" :key="tab" :view="tab" @open-post="open" />
+        <AdminClassroom v-else-if="tab==='classroom'" />
+        <ClassRecords v-else-if="tab==='members'||tab==='progress'" :key="tab" :view="tab" />
+        <section v-else class="panel table-panel">
+          <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
+          <label v-if="tab==='materials'" class="inline-field">课程筛选<select v-model="courseFilter"><option value="">全部课程</option><option v-for="course in categories" :key="course">{{ course }}</option></select></label>
+          <ElTable v-if="tab==='users'" :data="users" empty-text="未找到符合条件的账号" stripe>
+            <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
+            <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
+            <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="115"><template #default="{row}"><ElButton v-if="session.user?.role==='ADMIN'" link :type="row.enabled?'danger':'primary'" @click="confirm(row.enabled?'停用账号':'恢复账号','/admin/users/'+row.id,'PUT',{enabled:!row.enabled})">{{ row.enabled?'停用':'恢复' }}</ElButton></template></ElTableColumn>
+          </ElTable>
+          <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
+            <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="90"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="220"><template #default="{row}"><ElButton type="primary" link @click="edit(row)">编辑</ElButton><ElButton type="primary" link @click="versions(row.id)">版本历史</ElButton><ElButton type="warning" link @click="archive(row)">{{ row.archived?'恢复':'归档' }}</ElButton></template></ElTableColumn>
+          </ElTable>
+          <ElTable v-else-if="tab==='posts'" :data="posts" empty-text="暂无可管理的分享" stripe>
+            <ElTableColumn prop="author" label="发布者" min-width="112" /><ElTableColumn prop="text" label="公开文案" min-width="215" show-overflow-tooltip /><ElTableColumn prop="commentCount" label="评论" min-width="75" />
+            <ElTableColumn label="状态" min-width="95"><template #default="{row}"><ElTag :type="row.state==='VISIBLE'?'success':'warning'">{{ row.state==='VISIBLE'?'可见':'已下架' }}</ElTag></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="135"><template #default="{row}"><ElButton link type="primary" @click="open(row.id)">查看</ElButton><ElButton v-if="row.state==='VISIBLE'" link type="danger" @click="confirm('下架成果','/admin/posts/'+row.id+'/hide')">下架</ElButton></template></ElTableColumn>
+          </ElTable>
+          <ElTable v-else :data="audit" empty-text="暂无审计记录" stripe>
+            <ElTableColumn prop="actor" label="管理员" min-width="115" /><ElTableColumn label="操作" min-width="135"><template #default="{row}">{{ actions[row.action] || row.action }}</template></ElTableColumn>
+            <ElTableColumn prop="target" label="对象编号" min-width="145" show-overflow-tooltip /><ElTableColumn prop="reason" label="原因" min-width="160" /><ElTableColumn label="时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
+          </ElTable>
+        </section>
+    </div>
+  </main>
+  <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
+    <form @submit.prevent="saveMaterial"><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存版本</button></form>
+  </Dialog>
+  <Dialog v-if="versionList" title="材料版本历史" @close="versionList=undefined"><details v-for="item in versionList" :key="item.versionId"><summary>V{{ item.version }} · {{ item.title }} · {{ item.course || '未分类' }}</summary><p class="pre">{{ item.content }}</p><ul><li v-for="point in item.points" :key="point">{{ point }}</li></ul></details></Dialog>
+  <Dialog v-if="post && !confirmation" title="公开成果详情" @close="post=undefined">
+    <div class="section-head"><strong>{{ post.author }}</strong><span class="pill">{{ post.state==='VISIBLE'?'可见':'已下架' }}</span></div><p class="pre">{{ post.text }}</p>
+    <div v-if="post.images.length" class="post-images"><Media v-for="id in post.images" :key="id" :id="id" /></div>
+    <div class="section-head subhead"><h2>公开评论</h2></div><p v-if="!post.comments?.length" class="muted">暂无评论。</p>
+    <div v-for="entry in post.comments" :key="entry.id" class="comment"><div class="section-head"><strong>{{ entry.author }}</strong><button v-if="entry.state==='VISIBLE'" class="link danger" @click="confirm('下架评论','/admin/comments/'+entry.id+'/hide')">下架评论</button><span v-else class="pill amber">已下架</span></div><p class="pre">{{ entry.text }}</p></div>
+  </Dialog>
+  <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation=undefined">
+    <form @submit.prevent="perform"><label>操作原因<textarea v-model.trim="reason" required maxlength="500" rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="danger-button" :disabled="busy||!reason">确认{{ confirmation.label }}</button></form>
+  </Dialog>
+</template>

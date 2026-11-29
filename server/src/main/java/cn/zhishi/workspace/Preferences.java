@@ -1,0 +1,63 @@
+package cn.zhishi.workspace;
+
+import static cn.zhishi.account.Security.*;
+import static cn.zhishi.core.Api.*;
+import cn.zhishi.common.Store;
+import java.util.*;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/settings")
+public class Preferences {
+    private final Store db;
+    public Preferences(Store db){this.db=db;}
+    public record Settings(String theme,String fontSize,String avatar,int focusGoal,int reviewGoal,boolean reminders){}
+    @GetMapping public Settings get() {
+        return db.find("""
+            SELECT theme,font_size,avatar,focus_goal,review_goal,reminders FROM learner_preferences WHERE owner_id=?
+            """,viewer().id()).map(row->new Settings((String)row.get("theme"),(String)row.get("font_size"),
+            (String)row.get("avatar"),((Number)row.get("focus_goal")).intValue(),((Number)row.get("review_goal")).intValue(),
+            Boolean.TRUE.equals(row.get("reminders")))).orElse(new Settings("SYSTEM","NORMAL","INITIAL",25,3,true));
+    }
+    @PutMapping @Transactional
+    public Settings update(@RequestBody Map<String,Object> input) {
+        String theme=choice(input,"theme","SYSTEM","LIGHT","DARK");
+        String font=choice(input,"fontSize","NORMAL","LARGE");
+        String avatar=choice(input,"avatar","INITIAL","BOOK","STAR","LEAF");
+        int focus=integer(input,"focusGoal",1,240);
+        int review=integer(input,"reviewGoal",1,100);
+        if(!(input.get("reminders") instanceof Boolean reminders)) throw bad("提醒选项无效");
+        db.run("""
+            INSERT INTO learner_preferences(owner_id,theme,font_size,avatar,focus_goal,review_goal,reminders)
+            VALUES(?,?,?,?,?,?,?) AS incoming
+            ON DUPLICATE KEY UPDATE theme=incoming.theme,font_size=incoming.font_size,avatar=incoming.avatar,
+              focus_goal=incoming.focus_goal,review_goal=incoming.review_goal,reminders=incoming.reminders
+            """,viewer().id(),theme,font,avatar,focus,review,reminders);
+        return get();
+    }
+    @DeleteMapping("/sessions") @Transactional
+    public Object revokeOtherSessions(@RequestHeader("Authorization") String auth) {
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
+        return Map.of("revoked",db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND access_digest<>? AND revoked=FALSE",viewer().id(),digest(auth.substring(7))));
+    }
+    @GetMapping("/export") @Transactional(readOnly=true)
+    public Object export() {
+        String owner=viewer().id();
+        return Map.of("settings",get(),
+            "plan",db.list("SELECT id,parent_id,title,notes,priority,due,completed_at FROM learning_tasks WHERE owner_id=?",owner),
+            "recitations",db.list("SELECT id,text,version_id,ratings,state FROM recitations WHERE owner_id=? AND state<>'DELETED'",owner),
+            "studies",db.list("SELECT id,mode,goal,confirmed_ms,summary,ended_at FROM studies WHERE owner_id=? AND state<>'DELETED'",owner),
+            "reviews",db.list("SELECT version_id,point_idx,rating,due,state,note FROM reviews WHERE owner_id=?",owner),
+            "keywords",db.list("SELECT version_id AS versionId,term FROM student_keyword WHERE user_id=? ORDER BY version_id,created_at,id",owner),
+            "courses",db.list("SELECT id,title,description,archived FROM library_courses WHERE owner_id=?",owner),
+            "notes",db.list("""
+                SELECT n.id,n.title,n.body,n.chapter_id FROM library_notes n JOIN library_chapters h ON h.id=n.chapter_id
+                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?
+                """,owner),
+            "cards",db.list("""
+                SELECT n.id,n.question,n.answer,n.chapter_id FROM library_cards n JOIN library_chapters h ON h.id=n.chapter_id
+                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?
+                """,owner));
+    }
+}
