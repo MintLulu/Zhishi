@@ -6,6 +6,7 @@ import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.util.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import static cn.zhishi.account.Security.viewer;
@@ -59,7 +60,7 @@ public class Recitations {
 
     @PostMapping("/recitations")
     @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> create(@RequestBody Map<String,Object> input) {
         return createDraft(input.containsKey("id")?identifier(input,"id"):uuid(),input,
             input.containsKey("body")?str(input,"body",160000,false):"");
@@ -106,7 +107,7 @@ public class Recitations {
     }
 
     @PutMapping("/recitations/draft")
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> legacySave(@RequestBody Map<String,Object> input) {
         String id=identifier(input,"id");
         if (db.find("SELECT id FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE",id,viewer().id()).isPresent()) {
