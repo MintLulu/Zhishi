@@ -10,20 +10,23 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; }
 button { font: inherit; cursor: pointer; }
 .shell { min-height: 100vh; }
-.topbar { height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; background: #fff; border-bottom: 1px solid #e4e9e5; }
+.shell > .topbar { min-height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; background: #fff; border-bottom: 1px solid #e4e9e5; }
 .identity, .account { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650; }
 .mark { display: grid; place-items: center; width: 28px; height: 28px; color: white; background: #28755d; border-radius: 6px; }
 .role { color: #68766f; font-size: 12px; font-weight: 450; }
-main { max-width: 1120px; margin: 0 auto; padding: 38px 32px; }
+.shell main { max-width: 1120px; margin: 0 auto; padding: 38px 32px; }
 .heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 .eyebrow { margin: 0 0 8px; color: #718078; font-size: 12px; }
-h1 { margin: 0; font-size: 25px; font-weight: 680; }
-.primary { border: 0; border-radius: 6px; padding: 10px 14px; color: #fff; background: #28755d; font-size: 13px; }
-.tabs { display: flex; gap: 22px; margin-top: 26px; border-bottom: 1px solid #dfe6e0; }
+ .heading h1 { margin: 0; font-size: 25px; font-weight: 680; }
+.shell .primary, .dialog .primary { border: 0; border-radius: 6px; padding: 10px 14px; color: #fff; background: #28755d; font-size: 13px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 26px; border-bottom: 1px solid #dfe6e0; }
 .tabs button { padding: 12px 2px; border: 0; border-bottom: 2px solid transparent; color: #67746d; background: none; font-size: 13px; }
 .tabs button.selected { border-color: #28755d; color: #1e624d; font-weight: 650; }
-.workspace { min-height: 310px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 20px; background: #fff; border: 1px solid #e3e9e4; border-radius: 6px; text-align: center; }
-.empty-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 8px; color: #28755d; background: #eaf4ee; font-size: 15px; font-weight: 700; }
-h2 { margin: 15px 0 5px; font-size: 16px; }
-.workspace p { margin: 0; color: #718078; font-size: 13px; }
-@media (max-width: 600px) { .topbar { padding: 0 16px; } main { padding: 28px 16px; } .role { display: none; } }
+@media (max-width: 600px) { .topbar { padding: 0 16px; } .shell main { padding: 28px 16px; } .role { display: none; } }
+
+.admin-content { margin-top:20px; min-width:0; }
+.admin-workspace { --el-color-primary:#28755d; }
+.account select { width:auto; max-width:min(33vw,17rem); }
+.login-page { display:grid; place-items:center; }
+.login-page .auth-form { width:min(100%,28rem); }
+.login-page .auth-form h1 { margin:.6rem 0; }

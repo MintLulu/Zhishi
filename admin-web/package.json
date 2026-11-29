@@ -4,12 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "vue": "3.5.14"
+    "vue": "3.5.14",
+    "element-plus": "2.9.11",
+    "lucide-vue-next": "0.468.0"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "5.2.4",
