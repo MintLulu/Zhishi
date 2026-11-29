@@ -71,11 +71,20 @@ await api('/recitations/' + recitation.id, {
 });
 await api('/recitations/' + recitation.id + '/complete', { token, method: 'POST', status: 409 });
 await api('/material-versions/' + versionId + '/knowledge-points',{token,method:'PUT',status:409,body:{items:[]}});
+const assessed = await api('/recitations/' + recitation.id + '/evaluate', {token,method:'POST'});
+assert.equal(assessed.stage,'ASSESS');
+assert.equal((await api('/recitations/' + recitation.id,{token})).stage,'ASSESS');
+await api('/recitations/' + recitation.id, {token,method:'PATCH',status:409,body:{revision:assessed.revision,body:'forbidden'}});
+await api('/recitations/draft', {token,method:'PUT',status:409,body:{id:recitation.id,revision:assessed.revision,text:'forbidden'}});
+assert.equal((await api('/recitations/' + recitation.id + '/evaluate',{token,method:'POST'})).revision,assessed.revision);
 await api('/recitations/' + recitation.id + '/assessments', {
   token, method: 'PUT', body: { items: [{ knowledgePointId: point.id, result: 'MISSED' }] }
 });
 const completed = await api('/recitations/' + recitation.id + '/complete', { token, method: 'POST' });
 assert.equal(completed.state, 'COMPLETED');
+assert.equal((await api('/recitations/' + recitation.id + '/complete',{token,method:'POST'})).state,'COMPLETED');
+await api('/recitations/' + recitation.id,{token,method:'PATCH',status:409,body:{revision:completed.revision,body:'forbidden'}});
+await api('/recitations/draft',{token,method:'PUT',status:409,body:{id:recitation.id,revision:completed.revision,text:'forbidden'}});
 const weaknesses = await api('/weak-points?classId=' + classId, { token });
 assert.equal(weaknesses.items.find(item => item.knowledgePointId === point.id)?.latestResult, 'MISSED');
 await api('/reviews', { token });

@@ -22,6 +22,7 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.89.10}
       DB_URL: jdbc:mysql://mysql:3306/zhishi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=DISABLED
       DB_USER: zhishi
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
@@ -33,6 +34,9 @@ services:
       AI_KEY: ${AI_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
   web:
+    networks:
+      default:
+        ipv4_address: 172.30.89.10
     build:
       context: .
       dockerfile: deploy/Dockerfile.web
@@ -42,3 +46,9 @@ services:
       - "127.0.0.1:${WEB_PORT:-8088}:80"
 volumes:
   zhishi-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.89.0/24

@@ -12,13 +12,16 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
+    private final java.util.Set<String> trustedProxies;
     private final int maxAttempts;
     private final Map<String,Integer> counts=new HashMap<>();
     private long minute=-1;
 
-    public AuthAttemptLimit(@Value("${app.auth-attempts-per-minute:60}") int maxAttempts) {
+    public AuthAttemptLimit(@Value("${app.auth-attempts-per-minute:60}") int maxAttempts, @Value("${app.trusted-proxies:}") String proxies) {
         if (maxAttempts<1) throw new IllegalArgumentException("auth-attempts-per-minute must be positive");
         this.maxAttempts=maxAttempts;
+        this.trustedProxies=java.util.Arrays.stream(proxies.split(",")).map(String::strip)
+            .filter(value->!value.isBlank()).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     @Override
@@ -29,9 +32,23 @@ public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) {
         if (!"POST".equals(request.getMethod())) return true;
-        if (allow(request.getRemoteAddr()+":"+request.getRequestURI())) return true;
+        if (allow(clientAddress(request)+":"+request.getRequestURI())) return true;
         response.setHeader("Retry-After","60");
         throw new ApiSupport.ApiProblem(429,"TOO_MANY_REQUESTS","请求次数过多，请稍后再试");
+    }
+
+    private String clientAddress(HttpServletRequest request) {
+        String peer=request.getRemoteAddr();
+        if (!trustedProxies.contains(peer)) return peer;
+        String chain=request.getHeader("X-Forwarded-For");
+        if (chain==null || chain.length()>2048) return peer;
+        String[] hops=chain.split(",");
+        for (int index=hops.length-1;index>=0;index--) {
+            String hop=hops[index].strip();
+            if (!hop.matches("[0-9a-fA-F:.]{2,45}")) return peer;
+            if (!trustedProxies.contains(hop)) return hop;
+        }
+        return peer;
     }
 
     private synchronized boolean allow(String source) {

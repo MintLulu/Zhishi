@@ -47,11 +47,27 @@ public class PostImages {
         }
     }
 
+    /**
+     * Call inside the caller's transaction. Withdrawn public copies are disposable.
+     * Hidden copies and any previously moderated/reported copies remain audit evidence.
+     */
+    public static void cleanWithdrawn(Store db,String owner) {
+        db.run("""
+            DELETE i FROM images i JOIN posts p ON p.id=i.post_id
+            WHERE i.owner_id=? AND p.owner_id=i.owner_id AND p.state='WITHDRAWN'
+              AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.target=p.id AND a.action='POST_HIDE')
+              AND NOT EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
+            """,owner);
+    }
     @Transactional
     public Map<String,Object> save(String owner,Content image) {
         db.row("SELECT id FROM app_user WHERE id=? AND status='ACTIVE' FOR UPDATE",owner);
+        cleanWithdrawn(db,owner);
         db.run("DELETE FROM images WHERE owner_id=? AND post_id IS NULL AND created<CURRENT_TIMESTAMP - INTERVAL 1 DAY",owner);
-        if (db.count("SELECT COUNT(*) FROM images WHERE owner_id=?",owner)>=150)
+        if (db.count("""
+            SELECT COUNT(*) FROM images i LEFT JOIN posts p ON p.id=i.post_id
+            WHERE i.owner_id=? AND (i.post_id IS NULL OR p.state='VISIBLE')
+            """,owner)>=150)
             throw conflict("账号图片容量已用完");
         String id=uuid();
         db.run("INSERT INTO images(id,owner_id,mime,data) VALUES(?,?,?,?)",id,owner,image.mime(),image.bytes());

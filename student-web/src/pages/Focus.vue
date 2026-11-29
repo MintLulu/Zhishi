@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AlarmClock, CirclePause, Clock3, Focus, Maximize, Play, Square, Timer } from 'lucide-vue-next'
-import { api, dateLabel, message, newId, session } from '../api'
+import { api, keepalive, dateLabel, message, newId, session } from '../api'
 import type { Study } from '../types'
 import Dialog from '../components/Dialog.vue'
 import { preferences } from '../workspace'
@@ -166,9 +166,8 @@ function pageHide() {
   const current=item.value
   if(current?.state!=='RUNNING') return
   localInterrupted.value=true
-  void fetch('/api/v1/studies/'+current.id+'/events',{
-    method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.token},
-    body:JSON.stringify({seq:current.seq+1,action:'INTERRUPT',reason:'离开学习页面'}),
+  void keepalive('/studies/'+current.id+'/events','POST',{
+    seq:current.seq+1,action:'INTERRUPT',reason:'离开学习页面',
   }).catch(()=>{})
 }
 async function control(action:string) {

@@ -194,8 +194,9 @@ public class Studies {
     private void retract(String id) {
         db.run("""
             UPDATE posts SET state='WITHDRAWN'
-            WHERE kind='STUDY' AND record_id=? AND owner_id=? AND state IN ('VISIBLE','HIDDEN')
+            WHERE kind='STUDY' AND record_id=? AND owner_id=? AND state='VISIBLE'
             """,id,viewer().id());
+        cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
     }
 
     private Map<String,Object> row(String id,boolean lock) {

@@ -172,7 +172,8 @@ public class Circle {
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
         db.row("SELECT id FROM posts WHERE id=? AND owner_id=? FOR UPDATE",id,viewer().id());
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE id=? AND state IN ('VISIBLE','HIDDEN')",id);
+        db.run("UPDATE posts SET state='WITHDRAWN' WHERE id=? AND state='VISIBLE'",id);
+        PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
     private void own(String id) {
@@ -192,7 +193,11 @@ public class Circle {
             db.run("UPDATE images SET post_id=? WHERE id=?",post,image);
         }
         for(var old:db.list("SELECT id FROM images WHERE post_id=?",post)) {
-            if(!images.contains(old.get("id"))) db.run("DELETE FROM images WHERE id=?",old.get("id"));
+            if(!images.contains(old.get("id"))) {
+                if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=?",post)>0)
+                    throw conflict("成果已有举报，图片保留供审核，暂不可移除");
+                db.run("DELETE FROM images WHERE id=?",old.get("id"));
+            }
         }
     }
     private Map<String,Object> view(Map<String,Object> row) {
@@ -305,7 +310,19 @@ public class Circle {
             SELECT i.mime,i.data FROM images i LEFT JOIN posts p ON p.id=i.post_id
             WHERE i.id=? AND (
                 (i.post_id IS NULL AND i.owner_id=?)
-                OR (p.owner_id=i.owner_id AND p.cohort=? AND (p.state='VISIBLE' OR (p.state='HIDDEN' AND ?='ADMIN')))
+                OR (
+                    p.owner_id=i.owner_id AND p.cohort=?
+                    AND (
+                        p.state='VISIBLE'
+                        OR (? IN ('ADMIN','TEACHER') AND (
+                            p.state='HIDDEN'
+                            OR (p.state='WITHDRAWN' AND (
+                                EXISTS (SELECT 1 FROM audit a WHERE a.target=p.id AND a.action='POST_HIDE')
+                                OR EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
+                            ))
+                        ))
+                    )
+                )
             )
             """,id,viewer().id(),viewer().cohort(),viewer().role());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

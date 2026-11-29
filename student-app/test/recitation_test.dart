@@ -121,11 +121,17 @@ void main() {
 
   testWidgets('completion requires explicit self-assessment of the version points', (tester) async {
     var completed = false;
+    var assessing = false;
     final submitted = <Map<String, dynamic>>[];
     final api = Api(
       baseUrl: Uri.parse('https://student.example/api/v1'),
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/evaluate')) {
+          expect(jsonDecode(request.body), {'revision': 1});
+          assessing = true;
+        }
         if (request.url.path.endsWith('/knowledge-points')) {
+          expect(assessing, isTrue);
           return envelope({'items': [
             {'id': 'point', 'pointText': '缓存的作用', 'positionNo': 1, 'origin': 'MANUAL'},
           ]});
@@ -147,6 +153,7 @@ void main() {
           'versionId': 'version',
           'mode': 'CHALLENGE',
           'state': completed ? 'COMPLETED' : 'DRAFT',
+          'stage': completed ? 'COMPLETE' : assessing ? 'ASSESS' : 'DRAFT',
           'revision': 1,
           'body': '我的复述',
         });
@@ -175,4 +182,43 @@ void main() {
     expect(find.text('复述已完成'), findsOneWidget);
     expect(completed, isTrue);
   });
-}
+  for (final stage in ['ASSESS', 'COMPLETE']) {
+    testWidgets('restores $stage without a body editor or another evaluate request', (tester) async {
+      final requests = <String>[];
+      final api = Api(
+        baseUrl: Uri.parse('https://student.example/api/v1'),
+        client: MockClient((request) async {
+          requests.add(' ');
+          if (request.url.path.endsWith('/knowledge-points')) {
+            return envelope({'items': [
+              {'id': 'point', 'pointText': '缓存的作用', 'positionNo': 1, 'origin': 'MANUAL'},
+            ]});
+          }
+          if (request.url.path.endsWith('/assessments')) {
+            return envelope({'items': [
+              {'knowledgePointId': 'point', 'result': 'MISSED'},
+            ]});
+          }
+          return envelope({
+            'id': 'draft', 'versionId': 'version', 'mode': 'CHALLENGE',
+            'state': stage == 'COMPLETE' ? 'COMPLETED' : 'DRAFT',
+            'stage': stage, 'revision': 3, 'body': '冻结的正文',
+          });
+        }),
+      );
+      Future<void> open() => tester.pumpWidget(MaterialApp(home: RecitationPage(
+        learning: LearningApi(api), recitationId: 'draft',
+      )));
+      await open();
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text(stage == 'COMPLETE' ? '复述已完成' : '已自评 1 / 1 项'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open();
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text(stage == 'COMPLETE' ? '复述已完成' : '已自评 1 / 1 项'), findsOneWidget);
+      expect(requests.where((request) => request.startsWith('PATCH ') || request.endsWith('/evaluate')), isEmpty);
+      if (stage == 'COMPLETE') expect(find.text('完成复述'), findsNothing);
+    });
+  }}

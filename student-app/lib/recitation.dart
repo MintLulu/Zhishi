@@ -133,9 +133,9 @@ class _RecitationPageState extends State<RecitationPage> {
     body: QueryView(
       future: _record,
       retry: () => setState(() { _record = _load(); }),
-      builder: (record) => record.isDraft
+      builder: (record) => record.canEditBody
           ? _DraftEditor(learning: widget.learning, draft: record, onCompleted: _onCompleted)
-          : _AssessmentForm(learning: widget.learning, record: record),
+          : _AssessmentForm(learning: widget.learning, record: record, onCompleted: _onCompleted),
     ),
   );
 }
@@ -247,7 +247,7 @@ class _DraftEditorState extends State<_DraftEditor> {
     try {
       final current = await widget.learning.recitation(_draft.id);
       if (!mounted) return;
-      if (!current.isDraft) {
+      if (!current.canEditBody) {
         widget.onCompleted(current);
         return;
       }
@@ -275,13 +275,10 @@ class _DraftEditorState extends State<_DraftEditor> {
     });
     try {
       if (!await _save() || !mounted) return;
-      final completed = await Navigator.push<Recitation>(context, MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('按知识点自评')),
-          body: _AssessmentForm(learning: widget.learning, record: _draft),
-        ),
-      ));
-      if (completed != null && mounted) widget.onCompleted(completed);
+      final assessing = await widget.learning.startAssessment(_draft);
+      if (mounted) widget.onCompleted(assessing);
+    } catch (error) {
+      if (mounted) setState(() => _error = errorText(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -372,10 +369,11 @@ class _DraftEditorState extends State<_DraftEditor> {
 }
 
 class _AssessmentForm extends StatefulWidget {
-  const _AssessmentForm({required this.learning, required this.record});
+  const _AssessmentForm({required this.learning, required this.record, required this.onCompleted});
 
   final LearningApi learning;
   final Recitation record;
+  final ValueChanged<Recitation> onCompleted;
 
   @override
   State<_AssessmentForm> createState() => _AssessmentFormState();
@@ -419,7 +417,7 @@ class _AssessmentFormState extends State<_AssessmentForm> {
       }
       if (complete) {
         final record = await widget.learning.complete(widget.record.id);
-        if (mounted) Navigator.pop(context, record);
+        if (mounted) widget.onCompleted(record);
       } else if (mounted) {
         notice(context, '自评已保存');
       }

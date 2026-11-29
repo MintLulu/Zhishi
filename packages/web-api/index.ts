@@ -187,6 +187,14 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return decode<T>(await request(path, method, data))
   }
 
+  async function keepalive(path: string, method: string, data: unknown): Promise<void> {
+    const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' })
+    if (state.token) headers.set('Authorization', 'Bearer ' + state.token)
+    if (state.classId) headers.set('X-Class-Id', state.classId)
+    await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
+      method, headers, body: JSON.stringify(data), keepalive: true,
+    })
+  }
   async function blob(path: string): Promise<Blob> {
     return (await request(path, 'GET', undefined, '*/*')).blob()
   }
@@ -220,7 +228,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, blob, media, setUser, signIn, signOut, logout, loadClasses, selectClass, joinClass }
+  return { api, keepalive, blob, media, setUser, signIn, signOut, logout, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }

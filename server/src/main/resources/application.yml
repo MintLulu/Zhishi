@@ -1,4 +1,5 @@
 server:
+  forward-headers-strategy: NONE
   port: ${PORT:8080}
 
 spring:
@@ -34,3 +35,4 @@ app:
   ai-key: ${AI_KEY:}
   ai-model: ${AI_MODEL:}
   auth-attempts-per-minute: ${AUTH_ATTEMPTS_PER_MINUTE:60}
+  trusted-proxies: ${TRUSTED_PROXIES:}

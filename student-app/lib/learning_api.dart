@@ -131,6 +131,7 @@ class Recitation {
       versionId = json['versionId'] as String,
       mode = RecitationMode.fromWire(json['mode']),
       state = json['state'] as String,
+      stage = json['stage'] as String? ?? (json['state'] == 'ASSESS' ? 'ASSESS' : json['state'] == 'COMPLETE' || json['state'] == 'COMPLETED' ? 'COMPLETE' : 'DRAFT'),
       revision = json['revision'] as int,
       body = json['body'] as String;
 
@@ -138,10 +139,12 @@ class Recitation {
   final String versionId;
   final RecitationMode mode;
   final String state;
+  final String stage;
   final int revision;
   final String body;
 
-  bool get isDraft => state == 'DRAFT';
+  bool get isDraft => state == 'DRAFT' || state == 'ASSESS';
+  bool get canEditBody => isDraft && stage == 'DRAFT';
 }
 
 class RecitationSummary {
@@ -318,6 +321,13 @@ class LearningApi {
         '/recitations/${draft.id}',
         method: 'PATCH',
         body: {'revision': draft.revision, 'body': body},
+      ) as Json);
+
+  Future<Recitation> startAssessment(Recitation draft) async =>
+      Recitation.fromJson(await _api.call(
+        '/recitations/${draft.id}/evaluate',
+        method: 'POST',
+        body: {'revision': draft.revision},
       ) as Json);
 
   Future<Map<String, Assessment>> assessments(String id) async => {

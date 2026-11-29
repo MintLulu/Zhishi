@@ -7,7 +7,7 @@ services:
       MYSQL_PASSWORD: zhishi-local-only
       MYSQL_ROOT_PASSWORD: root-local-only
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - zhishi-mysql:/var/lib/mysql
     healthcheck:

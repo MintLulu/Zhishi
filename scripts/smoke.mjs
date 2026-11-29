@@ -90,7 +90,9 @@ await call('/admin/posts/' + share.id + '/hide','POST',{reason:'验收治理'},a
 await call('/posts/' + share.id,'GET',undefined,b,404)
 await imageStatus(image.id,b,404)
 await call('/recitations/'+key,'DELETE',undefined,a)
-await imageStatus(image.id,admin,404)
+// Moderated image evidence survives owner source deletion for authorized reviewers.
+await imageStatus(image.id,admin,200)
+await imageStatus(image.id,a,404)
 const afterDeletion=await call('/reviews/'+tasks[0].id+'/comparison','GET',undefined,a)
 assert.equal(afterDeletion.initial,null)
 assert.equal(afterDeletion.latest.id,practice)

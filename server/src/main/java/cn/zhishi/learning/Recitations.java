@@ -124,7 +124,7 @@ public class Recitations {
         var row=lock(id);
         String body=str(input,"body",160000,false);
         int revision=integer(input,"revision",1,Integer.MAX_VALUE-1);
-        if (!"DRAFT".equals(row.get("state")) || revision!=((Number)row.get("revision")).intValue()) throw revision();
+        if (!"DRAFT".equals(row.get("state")) || Boolean.TRUE.equals(row.get("assessment_started")) || revision!=((Number)row.get("revision")).intValue()) throw revision();
         db.run("UPDATE recitation SET body=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",body,id);
         return detail(id);
     }
@@ -217,7 +217,8 @@ public class Recitations {
     public Object delete(@PathVariable String id) {
         lock(id);
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND state IN ('VISIBLE','HIDDEN')",id);
+        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND state='VISIBLE'",id);
+        cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
 
