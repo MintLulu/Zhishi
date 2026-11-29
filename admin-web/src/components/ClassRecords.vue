@@ -80,8 +80,8 @@ onMounted(load)
 <template>
   <section class="panel table-panel class-records">
     <div v-if="view==='progress'" class="actions">
-      <label>班级材料<select v-model="materialId" @change="selectMaterial"><option value="">请选择材料</option><option v-for="item in materials" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
-      <label>材料版本<select v-model="versionId" :disabled="!versions.length" @change="selectVersion"><option value="">请选择版本</option><option v-for="item in versions" :key="item.versionId" :value="item.versionId">V{{ item.version }} · {{ item.title }}</option></select></label>
+      <label>班级材料<select aria-label="班级材料" v-model="materialId" @change="selectMaterial"><option value="">请选择材料</option><option v-for="item in materials" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
+      <label>材料版本<select aria-label="材料版本" v-model="versionId" :disabled="!versions.length" @change="selectVersion"><option value="">请选择版本</option><option v-for="item in versions" :key="item.versionId" :value="item.versionId">V{{ item.version }} · {{ item.title }}</option></select></label>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
     <p v-else-if="loading" role="status" class="empty">正在加载…</p>

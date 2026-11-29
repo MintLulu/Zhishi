@@ -49,7 +49,7 @@ test('学生闭环 · 版本、挑战、自评、改日、成果图片与评论'
   await page.getByRole('button',{name:'已掌握',exact:true}).last().click()
   await page.getByRole('button',{name:'提交自评'}).click()
   await page.getByRole('link',{name:'查看复习计划'}).click()
-  await expect(page.getByText('第一点定义',{exact:true})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'第一点定义',exact:true})).toBeVisible()
   await page.getByRole('button',{name:'调整计划'}).click()
   await page.getByLabel('复习日期').fill('2025-01-01')
   await page.getByRole('button',{name:'保存计划'}).click()
