@@ -40,3 +40,9 @@ target/
 *.log
 server/data/
 .DS_Store
+
+.runtime/
+playwright-report/
+test-results/
+*.sql.gz
+*.dump

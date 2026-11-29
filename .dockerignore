@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/dist
+**/target
+**/.runtime
+**/.dart_tool
+**/build
+**/test-results
+**/playwright-report
+**/*.log
+**/.env
+**/.env.*
+**/*.sql.gz
+**/*.zip
+!**/.env.example

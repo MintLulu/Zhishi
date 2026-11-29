@@ -1,0 +1,243 @@
+export type User = {
+  id: string
+  account: string
+  displayName: string
+  name: string
+  username: string
+  role: 'STUDENT' | 'TEACHER' | 'ADMIN'
+  status: string
+}
+export type UserProfile = Omit<User, 'name' | 'username'> & Partial<Pick<User, 'name' | 'username'>>
+export type Session = {
+  accessToken: string
+  refreshToken: string
+  tokenType: string
+  expiresIn: number
+  user: UserProfile
+}
+export type Classroom = { id: string; name: string }
+export type Membership = { membershipId: string; class: Classroom; memberRole: string; state: string; joinedAt: string }
+export type Page<T> = { items: T[]; page: number; size: number; total: number }
+
+type State = { token: string; refreshToken: string; user?: User; classId: string; classes: Classroom[] }
+type ErrorDetail = { field: string; reason: string }
+type Envelope = { code: string; message: string; data: unknown; details?: ErrorDetail[]; requestId?: string }
+
+const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
+const classIndependentPaths = new Set([
+  '/auth/logout', '/users/me', '/classes/mine', '/classes/join', '/admin/classes',
+])
+const errorLabels: Record<string, string> = {
+  INVALID_CREDENTIALS: '账号或密码错误',
+  TOKEN_EXPIRED: '登录已过期，请重新登录',
+  REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
+  VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',
+  ASSESSMENT_INCOMPLETE: '请完成此版本所有知识点的自评。',
+  NO_KNOWLEDGE_POINTS: '请先确认该版本的知识点。',
+}
+
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+    readonly details: ErrorDetail[] = [],
+    readonly requestId?: string,
+  ) {
+    super(message)
+    this.name = 'RequestError'
+  }
+}
+
+export function initialState(key: string): State {
+  return {
+    token: sessionStorage.getItem(key + '.access') || '',
+    refreshToken: sessionStorage.getItem(key + '.refresh') || '',
+    classId: sessionStorage.getItem(key + '.class') || '',
+    classes: [],
+  }
+}
+
+export function createClient(state: State, storageKey: string, baseUrl = '') {
+  let refreshPending: Promise<void> | undefined
+  let sessionGeneration = 0
+
+  function setUser(user: UserProfile) {
+    state.user = { ...user, name: user.displayName ?? user.name ?? '', username: user.account ?? user.username ?? '' }
+    return state.user
+  }
+
+  function persistTokens(tokens: Session) {
+    state.token = tokens.accessToken
+    state.refreshToken = tokens.refreshToken
+    sessionStorage.setItem(storageKey + '.access', state.token)
+    sessionStorage.setItem(storageKey + '.refresh', state.refreshToken)
+    setUser(tokens.user)
+  }
+
+  function signIn(tokens: Session) {
+    sessionGeneration++
+    if (state.user && state.user.id !== tokens.user.id) {
+      state.classes = []
+      selectClass('')
+    }
+    persistTokens(tokens)
+  }
+
+  function signOut() {
+    sessionGeneration++
+    state.token = ''
+    state.refreshToken = ''
+    state.user = undefined
+    state.classes = []
+    state.classId = ''
+    for (const field of ['access', 'refresh', 'class']) sessionStorage.removeItem(storageKey + '.' + field)
+  }
+
+  function selectClass(id: string) {
+    if (id && !state.classes.some(item => item.id === id)) return
+    state.classId = id
+    if (id) sessionStorage.setItem(storageKey + '.class', id)
+    else sessionStorage.removeItem(storageKey + '.class')
+  }
+
+  async function send(path: string, method: string, data: unknown, token: string, classId: string, accept: string) {
+    const headers = new Headers({ Accept: accept })
+    if (token) headers.set('Authorization', 'Bearer ' + token)
+    if (classId) headers.set('X-Class-Id', classId)
+    const form = data instanceof FormData
+    if (data !== undefined && !form) headers.set('Content-Type', 'application/json')
+    let response: Response
+    try {
+      response = await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
+        method,
+        headers,
+        body: form ? data : data === undefined ? undefined : JSON.stringify(data),
+        signal: AbortSignal.timeout(path.startsWith('/ai/') ? 20000 : 8000),
+      })
+    } catch (error) {
+      const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
+      throw new RequestError(0, timedOut ? '请求超时，请稍后重试' : '网络连接失败，请联网后重试')
+    }
+    return response
+  }
+
+  async function responseError(response: Response, body?: Partial<Envelope>) {
+    const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
+    return new RequestError(
+      response.status,
+      (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
+      error.code, error.details, error.requestId,
+    )
+  }
+
+  async function decode<T>(response: Response): Promise<T> {
+    if (response.status === 204) return undefined as T
+    const payload = await response.json()
+    if (payload && typeof payload === 'object' && 'code' in payload && 'data' in payload) {
+      const envelope = payload as Envelope
+      if (envelope.code !== 'OK') throw await responseError(response, envelope)
+      return envelope.data as T
+    }
+    return payload as T
+  }
+
+  async function refresh(oldToken: string) {
+    if (refreshPending) return refreshPending
+    if (oldToken !== state.token) return
+    const generation = sessionGeneration
+    const refreshToken = state.refreshToken
+    if (!refreshToken) {
+      signOut()
+      throw new RequestError(401, errorLabels.TOKEN_EXPIRED, 'TOKEN_EXPIRED')
+    }
+    refreshPending = (async () => {
+      try {
+        const response = await send('/auth/refresh', 'POST', { refreshToken }, '', '', 'application/json')
+        if (!response.ok) throw await responseError(response)
+        const tokens = await decode<Session>(response)
+        if (generation === sessionGeneration) persistTokens(tokens)
+      } catch (error) {
+        if (generation === sessionGeneration && error instanceof RequestError && (error.status === 401 || error.status === 403)) signOut()
+        throw error
+      }
+    })()
+    try { await refreshPending }
+    finally { refreshPending = undefined }
+  }
+
+  async function request(path: string, method: string, data?: unknown, accept = 'application/json') {
+    const publicRequest = publicPaths.has(path)
+    const token = publicRequest ? '' : state.token
+    const classId = publicRequest || classIndependentPaths.has(path) ? '' : state.classId
+    const generation = sessionGeneration
+    let response = await send(path, method, data, token, classId, accept)
+    if (response.status === 401 && token && generation === sessionGeneration) {
+      await refresh(token)
+      if (generation !== sessionGeneration) throw await responseError(response)
+      response = await send(path, method, data, state.token, classId, accept)
+      if (response.status === 401 && generation === sessionGeneration) signOut()
+    }
+    if (!response.ok) throw await responseError(response)
+    if (!publicRequest && generation !== sessionGeneration) throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
+    return response
+  }
+
+  async function api<T = any>(path: string, method = 'GET', data?: unknown): Promise<T> {
+    return decode<T>(await request(path, method, data))
+  }
+
+  async function keepalive(path: string, method: string, data: unknown): Promise<void> {
+    const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' })
+    if (state.token) headers.set('Authorization', 'Bearer ' + state.token)
+    if (state.classId) headers.set('X-Class-Id', state.classId)
+    await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
+      method, headers, body: JSON.stringify(data), keepalive: true,
+    })
+  }
+  async function blob(path: string): Promise<Blob> {
+    return (await request(path, 'GET', undefined, '*/*')).blob()
+  }
+
+  async function media(id: string) {
+    return URL.createObjectURL(await blob('/images/' + encodeURIComponent(id)))
+  }
+
+  async function logout() {
+    try {
+      if (state.token) await api('/auth/logout', 'POST')
+    } finally {
+      signOut()
+    }
+  }
+
+  async function loadClasses(admin = false) {
+    const generation = sessionGeneration
+    const classes = admin
+      ? await api<Classroom[]>('/admin/classes')
+      : (await api<Membership[]>('/classes/mine')).map(item => item.class)
+    if (generation !== sessionGeneration) return
+    state.classes = classes
+    selectClass(classes.find(item => item.id === state.classId)?.id || classes[0]?.id || '')
+  }
+
+  async function joinClass(joinCode: string) {
+    const result = await api<Membership>('/classes/join', 'POST', { joinCode })
+    await loadClasses()
+    selectClass(result.class.id)
+    return result
+  }
+
+  return { api, keepalive, blob, media, setUser, signIn, signOut, logout, loadClasses, selectClass, joinClass }
+}
+
+export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }
+export function dateLabel(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.valueOf()) ? '' : new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(date)
+}
+export const newId = () => globalThis.crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (
+  Number(c) ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> Number(c) / 4
+).toString(16))

@@ -1,42 +1,44 @@
-# Zhishi
+# 智识有方 V3.0
 
-智识有方 V1 三端初始框架。
+智识有方以材料版本、复述、逐知识点自评和薄弱点巩固为学习主线。Flutter Android 学生端、Vue 学生 Web 和 Vue 管理 Web 共用 Spring Boot 服务及 `/api/v1` 契约，权限、事务与学习规则由服务端执行。
 
-## 技术栈
+## 项目结构
 
-- `student-app/`: Flutter / Dart 学生端。
-- `admin-web/`: Vue 3 + TypeScript + Vite 管理端。
-- `server/`: Java 25 + Spring Boot 3.5 + Spring Security + JDBC + Flyway + MySQL。
-- API 契约：[`docs/架构设计/API接口约定.md`](docs/架构设计/API接口约定.md)。
-- OpenAPI：[`docs/架构设计/openapi.yaml`](docs/架构设计/openapi.yaml)。
-- 开发规范：[`docs/开发规范.md`](docs/开发规范.md)。
+| 目录 | 内容 |
+| --- | --- |
+| `server/` | Java 25、Spring Boot 3.5、Spring Security、JDBC、Flyway、MySQL 8 |
+| `student-app/` | Flutter Android 学生端，认证、入班、材料版本、关键词、复述、自评与薄弱点 |
+| `student-web/` | Vue 3、TypeScript、Vite 学生 Web，包含全部 Web 学习工作台 |
+| `admin-web/` | Vue 管理端，班级成员、材料、掌握情况、任务、公告、内容审核及审计 |
+| `packages/web-api/` | 两个 Web 客户端共享的请求、认证、错误和类型入口 |
+| `scripts/` | 契约、业务回归、迁移及负载验证 |
+| `deploy/` | 两个 Web、服务端的镜像构建及 Nginx 代理 |
+| `docs/` | 接口、架构、团队规范和运行文档 |
 
-## 启动前置条件
+学生 Web 支持材料学习、历史版本、提示与挑战复述、自评、薄弱点、复习日程与成长轨迹、私人知识库、学习报告、学习计划、专注计时、班级圈子、通知及图片。AI 建议由服务端按配置启用，不参与自动写入自评。自动知识点解析未接入提供方时保存材料并返回失败状态，可由学生手动补齐知识点。
 
-- Flutter stable SDK（含 Dart）及 Android SDK；能够运行 `flutter doctor`。
-- JDK 25、Maven 3.9+、MySQL 8.0。
-- Node.js 22+、npm。
+## 环境与本地启动
 
-Android 开发需通过 Android Studio 安装 Android SDK Platform、Build Tools、Command-line Tools、Platform Tools 和 Emulator，并完成 `flutter doctor --android-licenses`。
+需要 JDK 25、Maven 3.9+、MySQL 8.0、Node.js 22+ 和 npm。Android 需 Flutter stable、Android SDK、接受 SDK 许可证及可用设备。Windows 上 Android 工程和 Flutter SDK 使用纯英文路径，详见 `student-app/README.md`。
 
-配置服务端数据库环境变量后，运行 Flyway 迁移再启动客户端。API 默认 `http://localhost:8080/api/v1`；Android 模拟器访问宿主机时通常使用 `10.0.2.2`，真机则配置开发电脑局域网地址。
+1. 复制 `.env.example` 为本地 `.env`，填写数据库口令。运行 `docker compose up -d mysql` 启动开发 MySQL，默认只监听本机 `127.0.0.1:3306`。
+2. 将 `DB_URL`、`DB_USER`、`DB_PASSWORD` 等变量加载到服务端进程环境。Maven 直接启动不会自动读取根目录 `.env`。执行 `mvn -f server/pom.xml verify`，再执行 `mvn -f server/pom.xml spring-boot:run`。
+3. 分别执行 `npm --prefix student-web ci`、`npm --prefix admin-web ci` 安装依赖。运行 `npm --prefix student-web run dev` 和 `npm --prefix admin-web run dev`。学生入口为 `http://127.0.0.1:5173`，管理入口为 `http://127.0.0.1:5174/admin/`。
+4. 在 `student-app/` 执行 `flutter pub get`、`flutter analyze`、`flutter test`。模拟器使用 `flutter run --dart-define=ZHISHI_API_BASE_URL=http://10.0.2.2:8080/api/v1`。真机配置可达的 API 地址。
+5. 新数据库需有可加入班级及管理账号。仅在隔离演示环境显式配置 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT` 和 `DEMO_ADMIN_PASSWORD` 创建演示数据。
 
-当前仓库是待扩展的源码骨架：服务端仅有健康检查，安全配置默认拒绝尚未实现认证的业务路由；没有完整业务页面、真实知识点解析器或生产部署配置。文档中的接口是团队评审契约草案，不代表接口已经实现。
+Flyway 启动时校验原有历史并应用新迁移。V1/V2 保持团队原始内容，V3 起延续增量迁移。对现有库升级前先备份并验证恢复，旧 V3 数据导入须另行授权。
 
-## 本地命令
+## 构建、测试和部署
 
-```sh
-# Server
-cd server && mvn spring-boot:run
+- 服务端构建及单测用 `mvn -f server/pom.xml verify`。
+- 两个 Web 分别用 `npm --prefix student-web run build` 和 `npm --prefix admin-web run build`，包含 TypeScript 检查。
+- API 测试用 `node scripts/test-integration.mjs` 和 `node scripts/test-regression.mjs`。仅对隔离库运行，测试创建虚构账号和学习记录。
+- 浏览器测试在 `student-web/` 运行 `npm run test:e2e`，需先提供测试账号、班级和服务端地址。测试配置同时启动两个开发 Web 服务。
+- CI 构建服务端和两个 Web，并用临时 MySQL 服务运行真实 HTTP 与 Chrome 浏览器回归。
+- 同源部署执行 `docker compose -f compose.release.yml up --build -d`，学生页面位于 `/`，管理页面位于 `/admin/`，API 位于 `/api/v1`。
 
-# Admin web
-cd admin-web && npm install && npm run dev
-
-# Student app
-cd student-app && flutter pub get && flutter run
-```
-## 关于开发文档
-开发文档一律写在`/docs`目录下
+完整环境变量、验证方法及生产部署说明见 [V3 集成运行](docs/V3集成运行.md)。机器可读接口见 [OpenAPI](docs/架构设计/openapi.yaml)，核心约定见 [API 接口约定](docs/架构设计/API接口约定.md)，开发职责与规范见 [团队开发规范](docs/开发规范.md)。
 
 
 ## Git 与 GitHub 协作

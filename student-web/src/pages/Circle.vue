@@ -1,0 +1,279 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Search, Users, X } from 'lucide-vue-next'
+import { api, dateLabel, message, newId } from '../api'
+import type { Recitation, Study } from '../types'
+import type { CircleComment, CircleNotice, CirclePost, CircleSettings } from '../circle-types'
+import Dialog from '../components/Dialog.vue'
+import Media from '../components/Media.vue'
+import CirclePostCard from '../components/CirclePostCard.vue'
+const props=defineProps<{route:string}>()
+const query=new URLSearchParams(props.route.split('?')[1])
+const posts=ref<CirclePost[]>([])
+const mode=ref<'class'|'mine'|'bookmarks'>('class')
+const tag=ref('')
+const date=ref('')
+const course=ref('')
+const courses=ref<string[]>([])
+const detail=ref<CirclePost>()
+const editing=ref<CirclePost | null>()
+const recordId=ref('')
+const records=ref<{key:string;label:string}[]>([])
+const caption=ref('')
+const sharedCourse=ref('')
+const resultCard=ref('')
+const tags=ref('')
+const images=ref<string[]>([])
+const comment=ref('')
+const replyTo=ref<CircleComment>()
+const focusedComment=ref(query.get('comment')||'')
+const markers=ref(new Set<string>())
+const settings=ref<CircleSettings>({likesEnabled:true,commentsEnabled:true,reportsEnabled:true})
+const inbox=ref<CircleNotice[]>([])
+const inboxOpen=ref(false)
+const inboxLoading=ref(false)
+const inboxError=ref('')
+const unread=computed(()=>inbox.value.filter(item=>!item.read).length)
+const reporting=ref<{postId:string;commentId?:string}>()
+const reportReason=ref('')
+const loading=ref(true)
+const busy=ref(false)
+const uploading=ref(false)
+const error=ref('')
+const notice=ref('')
+const modalError=ref('')
+const detailNotice=ref('')
+let requestId=newId()
+let commentId=newId()
+let feedRevision=0
+
+async function load() {
+  const revision=++feedRevision
+  loading.value=true;error.value=''
+  const search=new URLSearchParams({mine:String(mode.value==='mine'),bookmarked:String(mode.value==='bookmarks'),tag:tag.value.trim(),date:date.value,course:course.value.trim()})
+  try {const rows=await api<CirclePost[]>('/posts?'+search);if(revision===feedRevision)posts.value=rows}
+  catch(e) {if(revision===feedRevision)error.value=message(e)}
+  finally {if(revision===feedRevision)loading.value=false}
+}
+async function loadCourses(){try {courses.value=await api<string[]>('/posts/courses')}catch{}}
+async function compose(post?:CirclePost) {
+  modalError.value=''
+  try {
+    const link = query.get('recitation') ? 'RECITATION:'+query.get('recitation') : query.get('study') ? 'STUDY:'+query.get('study') : ''
+    if(!post) {
+      const [recitations,studies,ownPosts]=await Promise.all([api<Recitation[]>('/recitations'),api<Study[]>('/studies'),api<CirclePost[]>('/posts?mine=true')])
+      const matched=ownPosts.find(item=>item.kind+':'+item.recordId===link && item.state!=='WITHDRAWN')
+      if(matched?.state==='VISIBLE') { await compose(matched); return }
+      if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }
+      const published=new Set(ownPosts.filter(item=>item.state!=='WITHDRAWN').map(item=>item.kind+':'+item.recordId))
+      records.value=[
+        ...recitations.filter(row=>row.state==='COMPLETE').map(row=>({key:'RECITATION:'+row.id,label:row.title+' · '+dateLabel(row.updated)})),
+        ...studies.filter(row=>row.eligible).map(row=>({key:'STUDY:'+row.id,label:'自习 '+Math.floor(row.confirmedMs/1000)+' 秒 · '+dateLabel(row.updated)})),
+      ].filter(item=>!published.has(item.key))
+    }
+    requestId=newId()
+    recordId.value=records.value.some(row=>row.key===link)?link:''
+    caption.value=post?.text||''
+    sharedCourse.value=post?.course==='未分类'?'':post?.course||''
+    resultCard.value=post?.resultCard||''
+    tags.value=post?.tags.join('、')||''
+    images.value=post?[...post.images]:[]
+    editing.value=post||null
+  } catch(e) {error.value=message(e)}
+}
+async function act(work:()=>Promise<void>) {
+  busy.value=true;modalError.value=''
+  try {await work()}
+  catch(e) {modalError.value=message(e)}
+  finally {busy.value=false}
+}
+async function save() {
+  await act(async()=>{
+    const [kind,id]=recordId.value.split(':')
+    const body={id:requestId,kind,recordId:id,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
+      tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
+    const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
+    notice.value=editing.value?'成果已更新':'成果已发布'
+    editing.value=undefined
+    detail.value=undefined
+    await load()
+    await loadCourses()
+    if (row.state==='VISIBLE') await open(row.id)
+  })
+}
+async function upload(event:Event) {
+  const input=event.target as HTMLInputElement
+  const files=Array.from(input.files||[])
+  input.value=''
+  uploading.value=true;modalError.value=''
+  try {
+    for(const file of files.slice(0,4-images.value.length)){
+      const data=new FormData();data.set('file',file)
+      const response=await api<{id:string}>('/images','POST',data)
+      images.value.push(response.id)
+    }
+  } catch(e){modalError.value=message(e)}
+  finally{uploading.value=false}
+}
+async function open(id:string) {
+  try{
+    detail.value=await api('/posts/'+id);comment.value='';replyTo.value=undefined;modalError.value='';detailNotice.value='';commentId=newId()
+    if(focusedComment.value) {
+      await nextTick()
+      document.getElementById('circle-comment-'+focusedComment.value)?.scrollIntoView({block:'nearest'})
+    }
+  } catch(e){await load();error.value=message(e)}
+}
+async function sendComment() {
+  await act(async()=>{
+    detail.value=await api('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    comment.value='';replyTo.value=undefined;commentId=newId();await load()
+  })
+}
+function chooseReply(entry?:CircleComment) {
+  replyTo.value=entry
+  commentId=newId()
+  void nextTick(()=>document.getElementById('comment-input')?.focus())
+}
+async function mark(post:CirclePost,kind:'likes'|'bookmark') {
+  if(markers.value.has(post.id))return
+  markers.value.add(post.id)
+  error.value='';modalError.value=''
+  try {
+    const result=await api<Partial<CirclePost>>('/posts/'+post.id+'/'+kind,'PUT',{enabled:kind==='likes'?!post.liked:!post.saved})
+    if(detail.value?.id===post.id)Object.assign(detail.value,result)
+    for(const item of posts.value)if(item.id===post.id)Object.assign(item,result)
+    if(mode.value==='bookmarks' && kind==='bookmark' && !result.saved)posts.value=posts.value.filter(item=>item.id!==post.id)
+  } catch(e) { error.value=message(e);modalError.value=error.value }
+  finally {markers.value.delete(post.id)}
+}
+async function loadInbox() {
+  inboxLoading.value=true;inboxError.value=''
+  try {inbox.value=await api<CircleNotice[]>('/notices')}
+  catch(e) {inboxError.value=message(e)}
+  finally {inboxLoading.value=false}
+}
+async function read(item:CircleNotice) {
+  try {
+    if(!item.read){await api('/notices/'+item.id+'/read','PUT');item.read=true}
+    if(item.postId){inboxOpen.value=false;focusedComment.value=item.commentId||'';await open(item.postId)}
+  }catch(e){inboxError.value=message(e)}
+}
+function report(postId:string,commentId?:string) {
+  reporting.value={postId,commentId};reportReason.value='';modalError.value=''
+}
+async function sendReport() {
+  const target=reporting.value
+  if(!target)return
+  await act(async()=>{
+    await api('/posts/'+target.postId+'/reports','POST',{commentId:target.commentId,reason:reportReason.value})
+    reporting.value=undefined
+    detailNotice.value='举报已提交，可在通知中查看处理结果'
+  })
+}
+async function withdraw() {
+  if(!detail.value || !window.confirm('撤回这条成果？原分享及图片链接会立即失效。'))return
+  await act(async()=>{await api('/posts/'+detail.value?.id,'DELETE');detail.value=undefined;notice.value='成果已撤回';await load()})
+}
+onMounted(async()=>{
+  mode.value=query.get('mine')==='true'?'mine':query.get('bookmarked')==='true'?'bookmarks':'class'
+  void Promise.allSettled([loadCourses(),loadInbox(),api<CircleSettings>('/circle/settings').then(value=>settings.value=value)])
+  await load()
+  const post=query.get('post')
+  if(post)await open(post)
+  else if(query.has('recitation')||query.has('study'))await compose()
+})
+</script>
+
+<template>
+  <div class="page-title"><div><h1>学习圈子</h1><p>分享你选择公开的学习成果，与班级同学交流。</p></div><div class="actions">
+    <button class="secondary" @click="inboxOpen=true;loadInbox()"><Bell :size="17" /> 通知<span v-if="unread" class="notice-count">{{ unread }}</span></button>
+    <button class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
+  </div></div>
+  <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
+  <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <section class="panel circle-panel">
+    <div class="section-head"><div class="segments">
+      <button :class="{chosen:mode==='class'}" @click="mode='class';load()">班级成果</button><button :class="{chosen:mode==='mine'}" @click="mode='mine';load()">我的成果</button>
+      <button :class="{chosen:mode==='bookmarks'}" @click="mode='bookmarks';load()"><Bookmark :size="15" /> 我的收藏</button>
+    </div></div>
+    <form class="filters" @submit.prevent="load"><input v-model="course" list="circle-courses" maxlength="80" placeholder="按课程查找" aria-label="筛选课程" />
+      <datalist id="circle-courses"><option v-for="name in courses" :key="name" :value="name" /></datalist>
+      <input v-model="tag" placeholder="按标签查找" maxlength="24" aria-label="标签" /><input v-model="date" type="date" aria-label="发布日期" />
+      <button class="secondary"><Search :size="17" /> 搜索</button><button v-if="tag||date||course" type="button" class="link" @click="course='';tag='';date='';load()">清除筛选</button>
+    </form>
+    <p v-if="loading" class="empty">正在载入成果…</p>
+    <div v-else-if="!posts.length" class="empty"><Users :size="34" /><h3>{{ mode==='bookmarks'?'暂无符合条件的收藏':'暂无符合条件的成果' }}</h3><button v-if="mode!=='bookmarks'" class="link" @click="compose()">发布学习成果 <ArrowUpRight :size="16" /></button></div>
+    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id)"
+      @tag="tag=$event;load()" @course="course=$event;load()" @open="focusedComment='';open(post.id)" @like="mark(post,'likes')" @bookmark="mark(post,'bookmark')" />
+  </section>
+  <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
+    <form v-if="editing || records.length" @submit.prevent="save">
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
+      <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
+      <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
+      <label>标签<input v-model="tags" placeholder="使用逗号分隔，最多 8 个" /></label>
+      <div v-if="images.length" class="upload-grid"><div v-for="id in images" :key="id"><Media :id="id" /><button type="button" class="icon-button" aria-label="移除图片" @click="images=images.filter(image=>image!==id)"><X :size="16" /></button></div></div>
+      <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
+      <p v-if="modalError" class="error">{{ modalError }}</p>
+      <button class="primary" :disabled="busy||uploading">{{ editing?'保存修改':'确认发布' }}</button>
+    </form>
+    <div v-else class="empty"><BookOpen :size="30" /><p>完成一次复述及自评，或保存一条有效自习记录后即可发布。</p><a class="link" href="#recite">开始复述</a></div>
+  </Dialog>
+  <Dialog v-if="detail && editing===undefined && !reporting" title="成果详情" @close="detail=undefined">
+    <p v-if="detailNotice" class="notice" role="status">{{ detailNotice }}</p>
+    <div class="post-author"><span class="avatar">{{ detail.author[0] }}</span><div><strong>{{ detail.author }}</strong><small>{{ dateLabel(detail.created) }}</small></div></div>
+    <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
+    <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
+    <div class="actions">
+      <button class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
+      <template v-if="detail.mine"><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
+      <button v-else-if="settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
+    </div>
+    <div class="section-head subhead"><h2>评论</h2><span class="pill">{{ detail.commentCount }} 条</span></div>
+    <p v-if="!detail.comments?.length" class="muted">还没有评论。</p>
+    <div v-for="entry in detail.comments" :id="'circle-comment-'+entry.id" :key="entry.id" class="comment" :class="{highlight:focusedComment===entry.id}">
+      <strong>{{ entry.author }}</strong> <small class="muted">{{ dateLabel(entry.created) }}</small><small v-if="entry.replyAuthor" class="reply-label">回复 {{ entry.replyAuthor }}</small>
+      <p class="pre">{{ entry.text }}</p>
+      <div class="actions">
+        <button v-if="settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
+        <a v-if="detail.mine && !entry.mine" class="link" :href="'#plan?post='+detail.id+'&comment='+entry.id">纳入改进计划</a>
+        <button v-if="settings.reportsEnabled && !entry.mine" class="link danger" @click="report(detail.id,entry.id)">举报评论</button>
+      </div>
+    </div>
+    <form v-if="settings.commentsEnabled" @submit.prevent="sendComment">
+      <p v-if="replyTo" class="reply-compose">回复 {{ replyTo.author }} <button type="button" class="link" @click="chooseReply()">取消回复</button></p>
+      <label>添加评论<textarea id="comment-input" v-model="comment" rows="2" maxlength="1000" required></textarea></label>
+      <button class="primary" :disabled="busy||!comment.trim()">发送评论</button>
+    </form>
+    <p v-else class="muted">本班暂未开放评论。</p>
+    <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
+  </Dialog>
+  <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="reporting=undefined">
+    <form @submit.prevent="sendReport"><label>举报原因<textarea v-model.trim="reportReason" rows="4" maxlength="500" required></textarea></label>
+      <p class="muted">举报原因仅向负责本班内容的管理人员提供。</p>
+      <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reportReason">提交举报</button>
+    </form>
+  </Dialog>
+  <Dialog v-if="inboxOpen" title="班级通知" @close="inboxOpen=false">
+    <p v-if="inboxLoading" class="muted">正在载入通知…</p>
+    <p v-if="inboxError" class="error" role="alert">{{ inboxError }}</p>
+    <p v-if="!inboxLoading&&!inbox.length&&!inboxError" class="empty">暂无通知</p>
+    <article v-for="item in inbox" :key="item.id" class="circle-notice">
+      <div class="section-head"><strong>{{ item.title }} <span v-if="!item.read" class="pill blue">未读</span></strong><small class="muted">{{ dateLabel(item.created) }}</small></div>
+      <p v-if="item.body" class="pre">{{ item.body }}</p>
+      <button v-if="!item.read || item.postId" class="link" @click="read(item)">{{ item.postId?'查看讨论':'标为已读' }}</button>
+    </article>
+  </Dialog>
+</template>
+
+<style scoped>
+.notice-count{display:inline-grid;min-width:1.2rem;height:1.2rem;place-items:center;border-radius:20px;padding:0 4px;background:#0d777e;color:white;font-size:.73rem}
+.reply-label,.reply-compose{margin-inline-start:6px;color:#0e6975}
+.highlight{border-radius:9px;padding-inline:10px;background:#edf8f8}
+.circle-notice{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.circle-notice p{margin:6px 0}
+.detail-card{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border-radius:9px;background:#eaf7fa;overflow-wrap:anywhere}
+.detail-card small{color:#186a75}
+</style>
