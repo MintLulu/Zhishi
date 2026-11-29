@@ -4,6 +4,7 @@ import 'api.dart';
 import 'learning_api.dart';
 import 'materials.dart';
 import 'recitation.dart';
+import 'study.dart';
 import 'ui.dart';
 import 'weak_points.dart';
 
@@ -441,6 +442,7 @@ class _HomeScreenState extends State<HomeScreen> {
     body: SafeArea(
       child: switch (_tab) {
         3 => _classList(),
+        4 => StudySection(learning: widget.learning),
         _ => QueryView(
             future: _classes,
             retry: _retryClasses,
@@ -469,6 +471,7 @@ class _HomeScreenState extends State<HomeScreen> {
         NavigationDestination(icon: Icon(Icons.edit_note), label: '草稿'),
         NavigationDestination(icon: Icon(Icons.flag_outlined), label: '薄弱点'),
         NavigationDestination(icon: Icon(Icons.groups_outlined), label: '班级'),
+        NavigationDestination(icon: Icon(Icons.timer_outlined), label: '自习'),
       ],
     ),
   );
