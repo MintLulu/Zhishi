@@ -61,6 +61,44 @@ void main() {
     expect(find.text('入班失败。班级码无效'), findsOneWidget);
     expect(find.text('输入班级码'), findsOneWidget);
   });
+
+  testWidgets('study tab lists the timer against GET /studies', (tester) async {
+    var studies = 0;
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/auth/login')) {
+          return _response({
+            'accessToken': 'access',
+            'refreshToken': 'refresh',
+            'user': {'id': 'student', 'displayName': '学生甲', 'role': 'STUDENT'},
+          });
+        }
+        if (request.url.path.endsWith('/classes/mine')) {
+          return _response([]);
+        }
+        if (request.url.path.endsWith('/studies') && request.method == 'GET') {
+          studies++;
+          return _response([]);
+        }
+        fail('unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+
+    await tester.pumpWidget(ZhishiApp(api: api));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'student');
+    await tester.enterText(fields.at(1), 'password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('自习'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('开始自习'), findsOneWidget);
+    expect(studies, 1);
+  });
 }
 
 http.Response _response(
