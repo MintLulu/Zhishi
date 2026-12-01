@@ -146,6 +146,7 @@ public class Materials {
         editable(id);
         var previous=readable(id,false);
         if (input.containsKey("expectedVersionId") && input.containsKey("points")
+                && !"AUTO".equals(input.get("parseMode"))
                 && Objects.equals(input.get("title"),previous.get("title"))
                 && Objects.equals(input.get("content"),previous.get("content"))
                 && Objects.equals(input.getOrDefault("course",previous.get("course")),previous.get("course"))

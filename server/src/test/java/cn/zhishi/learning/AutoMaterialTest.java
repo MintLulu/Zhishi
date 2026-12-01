@@ -74,20 +74,38 @@ class AutoMaterialTest {
             assertEquals(422,problem.status);
         }
     }
+    @Test void autoReextractionDoesNotShortCircuitOnUnchangedBody() {
+        db.versionInserts=0;
+        materials.createVersion("material",Map.of(
+            "expectedVersionId",VERSION,"title","测试材料","course","未分类",
+            "content","# 缓存工作原理\n- 数据复用策略","parseMode","AUTO","points",List.of()));
+        assertEquals(1,db.versionInserts);
+        assertEquals("AUTO",db.mode);
+        assertEquals("AWAITING_CONFIRMATION",db.status);
+        assertEquals(2,db.points.size());
+    }
 
     private static class MemoryStore extends Store {
         String mode,status;
+        int versionInserts;
         final List<Map<String,Object>> points=new ArrayList<>();
         MemoryStore() { super(null,null); }
         @Override public Map<String,Object> row(String sql,Object...args) {
-            return Map.of("material_id","material","uploader_id","owner","class_id","class",
-                "source_type","STUDENT_PERSONAL");
+            return Map.ofEntries(
+                Map.entry("id","material"),Map.entry("material_id","material"),
+                Map.entry("uploader_id","owner"),Map.entry("ownerId","owner"),
+                Map.entry("class_id","class"),Map.entry("classId","class"),
+                Map.entry("source_type","STUDENT_PERSONAL"),Map.entry("sourceType","STUDENT_PERSONAL"),
+                Map.entry("visibility","OWNER_AND_TEACHERS"),
+                Map.entry("versionId",VERSION),Map.entry("versionNo",1),
+                Map.entry("title","测试材料"),Map.entry("course","未分类"),
+                Map.entry("content","# 缓存工作原理\n- 数据复用策略"),Map.entry("archived",false));
         }
         @Override public Optional<Map<String,Object>> find(String sql,Object...args) { return Optional.empty(); }
         @Override public long count(String sql,Object...args) { return 0; }
         @Override public List<Map<String,Object>> list(String sql,Object...args) { return List.copyOf(points); }
         @Override public int run(String sql,Object...args) {
-            if(sql.contains("INSERT INTO material_version")) {mode=(String)args[6];status=(String)args[7];}
+            if(sql.contains("INSERT INTO material_version")) {versionInserts++;mode=(String)args[6];status=(String)args[7];}
             if(sql.contains("DELETE FROM knowledge_point")) points.clear();
             if(sql.contains("INSERT INTO knowledge_point")) points.add(Map.of(
                 "id",args[0],"pointText",args[2],"positionNo",args[3],"origin",args[4]));

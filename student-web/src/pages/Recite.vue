@@ -318,7 +318,7 @@ function materialForm(item: Material | null) {
 async function saveMaterial() {
   await act(async () => {
     const editing = editMaterial.value
-    const points = pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
+    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
     if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
       ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
@@ -349,9 +349,10 @@ async function saveConfirmedPoints() {
     const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
     if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const existing = await knowledgePoints(item.versionId)
+    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
     await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
       items: lines.map((pointText, index) => ({
-        ...(existing.find(point => point.pointText === pointText) ? { id: existing.find(point => point.pointText === pointText)!.id } : {}),
+        ...(existingIds.has(pointText) ? { id: existingIds.get(pointText) } : {}),
         pointText, positionNo: index + 1,
       })),
     })
@@ -489,7 +490,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <button class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" :required="parseMode==='MANUAL'"></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
   </Dialog>
   <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
     <form @submit.prevent="saveConfirmedPoints">

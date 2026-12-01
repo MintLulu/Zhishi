@@ -1,5 +1,6 @@
 package cn.zhishi.material;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,10 +29,30 @@ class LocalKnowledgePointParserTest {
         assertEquals(1,parser.parse("# Cache basics\n- CACHE BASICS").points().size());
     }
     @Test void emptyAndGarbageFailWithoutInventingPoints() {
-        for(String text:new String[]{"", "  \n\t", "��� ??? ####", "a b c", "- 短"}) {
+        for(String text:new String[]{"", "  \n\t", "\uFFFD\uFFFD\uFFFD ??? ####", "a b c", "- 短"}) {
             var result=parser.parse(text);
             assertTrue(result.points().isEmpty(),text);
             assertEquals(ParseStatus.PROCESSING_FAILED.name(),result.status());
         }
+    }
+    @Test void linearTimeOnAdversarialInputs() {
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            assertTrue(parser.parse("- " + ";".repeat(80_000) + "x").points().isEmpty());
+            assertTrue(parser.parse("- " + "![".repeat(40_000)).points().isEmpty());
+            assertTrue(parser.parse("- " + "[!".repeat(40_000)).points().isEmpty());
+            assertTrue(parser.parse("- " + "[a".repeat(40_000)).points().size() <= 1);
+            assertTrue(parser.parse("\n" + " ".repeat(80_000) + "\n").points().isEmpty());
+        });
+    }
+    @Test void preservesDecimalsNegativesAndRejectsGarbagePrefixAfterTruncation() {
+        var numeric = parser.parse("3.14定义为圆周率。\n-10度是因为低温。");
+        assertEquals(java.util.List.of("3.14定义为圆周率", "-10度是因为低温"), numeric.points());
+        var truncatedGarbage = parser.parse("# " + "!".repeat(118) + "有效中文概念说明".repeat(5));
+        assertTrue(truncatedGarbage.points().isEmpty());
+        assertEquals(ParseStatus.PROCESSING_FAILED.name(), truncatedGarbage.status());
+    }
+    @Test void ignoresFencedCodeBlocks() {
+        var result = parser.parse("```java\n# code comment\n- inside fence\n```\n~~~\n# tilde comment\n~~~\n# 真实知识点标题");
+        assertEquals(java.util.List.of("真实知识点标题"), result.points());
     }
 }

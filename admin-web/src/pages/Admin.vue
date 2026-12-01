@@ -122,7 +122,7 @@ function edit(material:Material|null) {
 async function saveMaterial() {
   await act(async()=>{
     const current = editing.value
-    const points = draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
+    const points = draft.value.parseMode==='AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
     await api(path, 'POST', {
@@ -144,16 +144,17 @@ async function savePoints() {
     const lines=[...new Set(confirmPoints.value.split('\n').map(x=>x.trim()).filter(Boolean))]
     if(!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const {items:existing} = await api<{items:{id:string;pointText:string}[]}>('/material-versions/'+target.versionId+'/knowledge-points')
+    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
     await api('/material-versions/'+target.versionId+'/knowledge-points','PUT',{
       items: lines.map((pointText,index)=>({
-        ...(existing.find(point=>point.pointText===pointText) ? {id:existing.find(point=>point.pointText===pointText)!.id} : {}),
+        ...(existingIds.has(pointText) ? {id:existingIds.get(pointText)} : {}),
         pointText,positionNo:index+1,
       })),
     })
     editingPoints.value=undefined; notice.value='知识点已确认保存'; await load()
   })
 }
-const needsPoints=(row:Material)=>!row.points.length || row.parseStatus==='AWAITING_CONFIRMATION' || row.parseStatus==='AWAITING_POINTS' || row.parseStatus==='PROCESSING_FAILED'
+const needsPoints=(row:Material)=>!row.points.length || row.parseStatus!=='READY'
 async function classMaterials() {
   const rows: Material[] = []
   for (let page = 1; ; page++) {
@@ -241,7 +242,7 @@ onMounted(()=>load())
     </div>
   </main>
   <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
-    <form @submit.prevent="saveMaterial"><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label>知识点（每行一条）<textarea v-model="draft.points" :required="draft.parseMode==='MANUAL'" rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存版本</button></form>
+    <form @submit.prevent="saveMaterial"><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存版本</button></form>
   </Dialog>
   <Dialog v-if="editingPoints" title="维护本版本知识点" @close="editingPoints=undefined">
     <form @submit.prevent="savePoints">
