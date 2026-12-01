@@ -1614,8 +1614,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: object
-                      properties: *id002
+                      $ref: '#/components/schemas/RecitationSummary'
                   requestId:
                     type: string
                 required:
@@ -1662,6 +1661,8 @@ paths:
                 body:
                   type: string
                   maxLength: 160000
+                flow:
+                  $ref: '#/components/schemas/F3Flow'
                 reviewId: *id001
                 taskId: *id001
               required:
@@ -1712,7 +1713,7 @@ paths:
         '500':
           $ref: '#/components/responses/Error500'
       operationId: postrecitations
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: 同一客户端 UUID 重试时，versionId、mode 和 flow 须一致。仅本人资源，版本和班级权限由服务端校验。
       parameters:
       - name: X-Request-Id
         in: header
@@ -1736,6 +1737,12 @@ paths:
         in: path
         required: true
         schema: *id001
+      - name: flow
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/F3Flow'
+        description: 新版复述必须带 flow=F3_V02，历史复述可省略。
       - name: X-Request-Id
         in: header
         required: false
@@ -1872,16 +1879,28 @@ paths:
           application/json:
             schema:
               type: object
+              description: 新版复述必须带 flow=F3_V02。按当前阶段保存正文或补充，两者恰一项。
               properties:
+                flow:
+                  $ref: '#/components/schemas/F3Flow'
                 revision:
-                  type: integer
-                  minimum: 1
+                  $ref: '#/components/schemas/RecitationRevision'
                 body:
                   type: string
                   maxLength: 160000
-              required:
-              - revision
-              - body
+                  description: DRAFT 阶段的提示正文或尚未封存的独立段。
+                supplementBody:
+                  type: string
+                  maxLength: 160000
+                  description: SUPPLEMENT 阶段的补充段，可以为空。
+              required: [revision]
+              oneOf:
+              - required: [body]
+                not:
+                  required: [supplementBody]
+              - required: [flow, supplementBody]
+                not:
+                  required: [body]
       responses:
         '200':
           description: 请求成功。data 结构如下。
@@ -1970,14 +1989,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties:
-                      items:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/Assessment'
-                    required:
-                    - items
+                    $ref: '#/components/schemas/AssessmentCollection'
                   requestId:
                     type: string
                 required:
@@ -2029,27 +2041,8 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - items
-              properties:
-                items:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                    - knowledgePointId
-                    - result
-                    properties:
-                      knowledgePointId:
-                        type: string
-                        format: uuid
-                      result:
-                        type: string
-                        enum:
-                        - MASTERED
-                        - MISSED
-                        - UNSURE
+              $ref: '#/components/schemas/AssessmentCollection'
+        description: 新版仅在 ASSESS 阶段可写，必须提交当前 revision。整体替换允许部分自评，成功返回新 revision。
       responses:
         '200':
           description: 请求成功。data 结构如下。
@@ -2070,14 +2063,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties:
-                      items:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/Assessment'
-                    required:
-                    - items
+                    $ref: '#/components/schemas/AssessmentCollection'
                   requestId:
                     type: string
                 required:
@@ -2195,6 +2181,8 @@ paths:
             schema:
               type: object
               properties:
+                revision:
+                  $ref: '#/components/schemas/RecitationRevision'
                 keepReview: &id004
                   type: boolean
                 ratings:
@@ -2205,7 +2193,9 @@ paths:
                     - MASTERED
                     - MISSED
                     - UNSURE
-        description: 请求体可省略。ratings 仅兼容旧客户端；正式流程先保存 assessments，再原子完成。完成请求可幂等重放。
+              not:
+                required: [revision, ratings]
+        description: 新版 ASSESS 草稿必须提交保存 assessments 后返回的 revision，禁止 ratings。旧版可省略请求体或按旧格式提供 ratings。已完成请求可幂等重放。
   /weak-points:
     get:
       tags:
@@ -5736,7 +5726,7 @@ paths:
               required:
               - id
               - text
-        description: 兼容创建/更新。现有记录更新必须提供 revision；自评开始或完成后正文冻结。
+        description: 仅兼容旧版创建和更新。现有记录更新须提供 revision，开始自评后正文冻结。
   /recitations/{recitationId}/evaluate:
     post:
       tags:
@@ -5812,10 +5802,176 @@ paths:
             schema:
               type: object
               properties:
+                flow:
+                  $ref: '#/components/schemas/F3Flow'
                 revision:
-                  type: integer
-                  minimum: 1
-        description: 可选请求体。开始自评，返回 stage=ASSESS；之后正文冻结。
+                  $ref: '#/components/schemas/RecitationRevision'
+              anyOf:
+              - required: [flow, revision]
+              - not:
+                  required: [flow]
+        description: 新版必须提交 flow=F3_V02 和当前 revision。新版挑战须已封存，两段至少一段有有效文字。成功进入 ASSESS 并冻结正文。旧版可省略请求体。
+  /recitations/{recitationId}/seal-first:
+    parameters: &f3RecitationParameters
+    - name: recitationId
+      in: path
+      required: true
+      schema: *id001
+    - name: X-Request-Id
+      in: header
+      schema:
+        type: string
+        maxLength: 128
+    post:
+      tags: [Recitations]
+      summary: 封存独立复述
+      operationId: postrecitations_recitationId_seal_first
+      description: 本人新版挑战在 DRAFT 阶段可调用。封存首轮正文及本人当前关键词，进入 SUPPLEMENT。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, body, skipFirst]
+              properties:
+                revision:
+                  $ref: '#/components/schemas/RecitationRevision'
+                body:
+                  type: string
+                  maxLength: 160000
+                skipFirst:
+                  type: boolean
+                  description: 为 true 时正文须为空白，为 false 时正文须有有效文字。
+      responses:
+        '200':
+          description: 返回封存后的复述详情。
+          headers: &f3ResponseHeaders
+            X-Request-Id:
+              schema:
+                type: string
+              description: 请求标识
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/F3Success'
+                - properties:
+                    data:
+                      $ref: '#/components/schemas/Recitation'
+        '400': &f3Error400
+          $ref: '#/components/responses/Error400'
+        '401': &f3Error401
+          $ref: '#/components/responses/Error401'
+        '404': &f3Error404
+          $ref: '#/components/responses/Error404'
+        '409': &f3Error409
+          $ref: '#/components/responses/Error409'
+  /recitations/{recitationId}/challenge-keywords:
+    parameters: *f3RecitationParameters
+    get:
+      tags: [Recitations]
+      summary: 读取本次挑战封存的本人关键词
+      operationId: getrecitations_recitationId_challenge_keywords
+      description: 仅本人已封存的新版挑战可读取。返回封存时保存的关键词快照。
+      responses:
+        '200':
+          description: 返回关键词，允许空列表。
+          headers: *f3ResponseHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/F3Success'
+                - properties:
+                    data:
+                      type: object
+                      required: [terms]
+                      properties:
+                        terms:
+                          type: array
+                          items:
+                            type: string
+        '401': *f3Error401
+        '404': *f3Error404
+        '409': *f3Error409
+  /recitations/{recitationId}/preassessment:
+    parameters: *f3RecitationParameters
+    post:
+      tags: [Recitations]
+      summary: 生成逐知识点自评建议
+      operationId: postrecitations_recitationId_preassessment
+      description: 本人新版 ASSESS 草稿使用当前 revision。结果供学生采纳，接口只返回建议。调用前后校验状态与版本。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision:
+                  $ref: '#/components/schemas/RecitationRevision'
+      responses:
+        '200':
+          description: 返回可用的建议。模型不可用时 available 为 false，items 为空，并可继续手评。
+          headers: *f3ResponseHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/F3Success'
+                - properties:
+                    data:
+                      $ref: '#/components/schemas/F3Preassessment'
+        '400': *f3Error400
+        '401': *f3Error401
+        '404': *f3Error404
+        '409': *f3Error409
+  /recitations/{recitationId}/assessment-chat:
+    parameters: *f3RecitationParameters
+    post:
+      tags: [Recitations]
+      summary: 解释、重评或建议改动自评
+      operationId: postrecitations_recitationId_assessment_chat
+      description: 本人新版 ASSESS 草稿使用当前 revision。解释和追问只给提示，改动建议仅能指向学生授权的单个知识点。调用前后校验状态与版本。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, message, selections]
+              properties:
+                revision:
+                  $ref: '#/components/schemas/RecitationRevision'
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                selections:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/Assessment'
+                  description: 当前选择，知识点均须属于该版本，且不得重复。
+                targetKnowledgePointId: *id001
+      responses:
+        '200':
+          description: 返回当前版本的对话建议或可继续手评的提示。
+          headers: *f3ResponseHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/F3Success'
+                - properties:
+                    data:
+                      $ref: '#/components/schemas/F3AssessmentChat'
+        '400': *f3Error400
+        '401': *f3Error401
+        '404': *f3Error404
+        '409': *f3Error409
   /recitations/{recitationId}/insight:
     get:
       tags:
@@ -6110,7 +6266,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /recitations/{recitationId}/agent
       operationId: postrecitations_recitationId_agent
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 仅支持本人旧版复述。新版复述使用逐点预评与自评对话，调用旧入口返回 409。
       parameters:
       - name: recitationId
         in: path
@@ -9989,7 +10145,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /ai/recitations/{id}
       operationId: postai_recitations_id
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 仅支持本人旧版复述。新版复述使用逐点预评与自评对话，调用旧入口返回 409。
       parameters:
       - name: id
         in: path
@@ -10346,6 +10502,113 @@ components:
       required:
       - knowledgePointId
       - result
+    F3Flow:
+      type: string
+      enum: [F3_V02]
+    RecitationRevision:
+      type: integer
+      minimum: 1
+      maximum: 2147483646
+    RecitationSummary:
+      type: object
+      required: [id, mode, state, versionId]
+      properties:
+        id: *id001
+        mode:
+          type: string
+          enum: [HINT, CHALLENGE]
+        state:
+          type: string
+          enum: [DRAFT, ASSESS, COMPLETE]
+          description: 摘要沿用原投影。补充阶段在摘要中为 DRAFT，可读取详情确认实际 stage。
+        classId: *id001
+        versionId: *id001
+        title:
+          type: string
+        version:
+          type: integer
+        updated:
+          type: string
+        flow:
+          type: string
+          nullable: true
+          enum: [F3_V02, null]
+          description: 历史复述可省略或返回 null。
+    AssessmentCollection:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Assessment'
+        revision:
+          allOf:
+          - $ref: '#/components/schemas/RecitationRevision'
+          description: 新版自评请求与响应均须有版本。旧版使用 items。
+    F3Success:
+      type: object
+      required: [code, message, data, requestId]
+      properties:
+        code:
+          type: string
+          enum: [OK]
+        message:
+          type: string
+        data:
+          type: object
+        requestId:
+          type: string
+    F3Preassessment:
+      type: object
+      required: [available, revision, items]
+      properties:
+        available:
+          type: boolean
+        revision:
+          $ref: '#/components/schemas/RecitationRevision'
+        message:
+          type: string
+        items:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/Assessment'
+            - type: object
+              required: [reason, source, quote]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                source:
+                  type: string
+                  enum: [INDEPENDENT, SUPPLEMENT, HINT, NOT_FOUND]
+                quote:
+                  type: string
+                  description: 对应段落中的连续原文。MISSED 使用 NOT_FOUND 和空引文。
+    F3AssessmentChat:
+      type: object
+      required: [available, revision, message]
+      properties:
+        available:
+          type: boolean
+        revision:
+          $ref: '#/components/schemas/RecitationRevision'
+        kind:
+          type: string
+          enum: [EXPLAIN, CLARIFY, KEEP, CHANGE]
+          description: 对话可用时返回。
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        knowledgePointId: *id001
+        result:
+          type: string
+          enum: [MASTERED, MISSED, UNSURE]
+          description: 仅 CHANGE 返回，且同时返回 knowledgePointId。
     Recitation:
       type: object
       properties:
@@ -10364,16 +10627,20 @@ components:
           - COMPLETED
         stage:
           type: string
-          enum:
-          - DRAFT
-          - ASSESS
-          - COMPLETE
+          enum: [DRAFT, SUPPLEMENT, ASSESS, COMPLETE]
+        flow:
+          $ref: '#/components/schemas/F3Flow'
         revision:
           type: integer
           minimum: 1
         body:
           type: string
           maxLength: 160000
+          description: 单段复述正文，或新版挑战的独立段。
+        supplementBody:
+          type: string
+          maxLength: 160000
+          description: 仅新版挑战的详情返回，补充为空时返回空字符串。
         text:
           type: string
           maxLength: 160000

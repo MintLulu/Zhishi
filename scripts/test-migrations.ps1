@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [ValidateRange(1, 65535)]
     [int] $Port = 3306,
@@ -165,6 +165,11 @@ CALL assert_migration((
        AND JSON_UNQUOTE(JSON_EXTRACT(ratings,'$[1]')) = 'MISSED'
     FROM recitations WHERE id = 'schema-spec-record'
 ), 'Completed recitation fields or ordered ratings are incorrect');
+CALL assert_migration((
+    SELECT COUNT(*) = 2 FROM recitation
+    WHERE id IN ('schema-spec-record','schema-spec-draft')
+      AND f3_flow IS NULL AND NOT challenge_sealed AND supplement_body IS NULL
+), 'The F3 extension reclassified a legacy draft or history entry');
 CALL assert_migration((
     SELECT state = 'DRAFT' AND JSON_LENGTH(keywords) = 0 AND JSON_LENGTH(ratings) = 0
     FROM recitations WHERE id = 'schema-spec-draft'

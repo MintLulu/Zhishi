@@ -160,3 +160,32 @@ Future<bool> confirm(BuildContext context, {
     ],
   ),
 )) ?? false;
+
+enum UnsavedExit { discard, save }
+
+Future<UnsavedExit?> confirmUnsavedExit(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required bool canSave,
+}) => showDialog<UnsavedExit>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(title),
+    content: Text(message),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('继续编辑'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, UnsavedExit.discard),
+        child: const Text('不保存并离开'),
+      ),
+      FilledButton(
+        onPressed: canSave ? () => Navigator.pop(context, UnsavedExit.save) : null,
+        child: const Text('保存并离开'),
+      ),
+    ],
+  ),
+);

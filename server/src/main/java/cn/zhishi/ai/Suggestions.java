@@ -31,6 +31,7 @@ public class Suggestions {
     @PostMapping({"/ai/recitations/{id}","/recitations/{id}/agent"})
     public Object suggest(@PathVariable String id) {
         var record=recitations.detail(id);
+        if ("F3_V02".equals(record.get("flow"))) throw conflict("新版复述请使用逐点预评");
         if (!ready()) return Map.of("available",false,"message","AI 建议未启用，可继续自评");
         if ("DRAFT".equals(record.get("stage"))) throw conflict("请先结束复述");
         try {

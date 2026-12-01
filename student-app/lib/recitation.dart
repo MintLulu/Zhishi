@@ -1,8 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'learning_api.dart';
+import 'recitation_assessment.dart';
 import 'ui.dart';
 
 class DraftsSection extends StatefulWidget {
@@ -82,8 +82,8 @@ class _DraftsSectionState extends State<DraftsSection> {
                         leading: const Icon(Icons.edit_note),
                         title: Text(draft.title),
                         subtitle: Text([
-                          draft.mode.label,
-                          '版本 ' + draft.version.toString(),
+                          draft.displayMode,
+                          '版本 ${draft.version}',
                           if (draft.updatedAt != null) localDate(context, draft.updatedAt!),
                         ].join(' · ')),
                         onTap: () => _open(draft),
@@ -135,7 +135,7 @@ class _RecitationPageState extends State<RecitationPage> {
       retry: () => setState(() { _record = _load(); }),
       builder: (record) => record.canEditBody
           ? _DraftEditor(learning: widget.learning, draft: record, onCompleted: _onCompleted)
-          : _AssessmentForm(learning: widget.learning, record: record, onCompleted: _onCompleted),
+          : RecitationAssessment(learning: widget.learning, record: record, onCompleted: _onCompleted),
     ),
   );
 }
@@ -157,7 +157,7 @@ class _DraftEditor extends StatefulWidget {
 
 class _DraftEditorState extends State<_DraftEditor> {
   late Recitation _draft = widget.draft;
-  late final TextEditingController _body = TextEditingController(text: _draft.body);
+  late final TextEditingController _body = TextEditingController(text: _draft.editableBody);
   List<String>? _hints;
   int _revealed = 0;
   bool _gettingHint = false;
@@ -166,7 +166,13 @@ class _DraftEditorState extends State<_DraftEditor> {
   String? _error;
   String? _hintError;
 
-  bool get _dirty => _body.text != _draft.body;
+  bool get _dirty => _body.text != _draft.editableBody;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_draft.isSupplement) _loadChallengeKeywords();
+  }
 
   @override
   void dispose() {
@@ -194,26 +200,72 @@ class _DraftEditorState extends State<_DraftEditor> {
     }
   }
 
+  Future<void> _loadChallengeKeywords() async {
+    if (_gettingHint || !_draft.isSupplement) return;
+    setState(() {
+      _gettingHint = true;
+      _hintError = null;
+    });
+    try {
+      final terms = await widget.learning.challengeKeywords(_draft.id);
+      if (mounted) setState(() => _hints = terms);
+    } catch (error) {
+      if (mounted) setState(() => _hintError = '关键词加载失败。可重试或继续复述。${errorText(error)}');
+    } finally {
+      if (mounted) setState(() => _gettingHint = false);
+    }
+  }
+
+  void _showDraftError(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _conflict = error is ApiException && error.status == 409;
+      _error = _conflict
+          ? '服务器已有更新版本。你的编辑仍在下方，可先复制，或重新加载服务器草稿。'
+          : errorText(error);
+    });
+  }
+
   Future<bool> _save() async {
     if (!_dirty) return true;
+    final text = _body.text;
     try {
-      final saved = await widget.learning.saveDraft(_draft, _body.text);
-      if (mounted) {
-        setState(() {
-          _draft = saved;
-          if (_body.text != saved.body) _body.text = saved.body;
-        });
-      }
-      return mounted;
-    } catch (error) {
+      final saved = await widget.learning.saveDraft(_draft, text);
       if (!mounted) return false;
       setState(() {
-        _conflict = error is ApiException && error.status == 409;
-        _error = error is ApiException && error.code == 'REVISION_CONFLICT'
-            ? '服务器已有更新版本。你的编辑仍在下方，可先复制，或重新加载服务器草稿。'
-            : errorText(error);
+        _draft = saved;
+        if (_body.text == text && text != saved.editableBody) {
+          _body.text = saved.editableBody;
+        }
+        if (_dirty) _error = '正文有新的编辑，请再保存一次。';
       });
+      return !_dirty;
+    } catch (error) {
+      _showDraftError(error);
       return false;
+    }
+  }
+
+  Future<void> _sealFirst({required bool skipFirst}) async {
+    if (_busy || _conflict) return;
+    final text = _body.text;
+    if (skipFirst != text.trim().isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final sealed = await widget.learning.sealFirst(_draft, skipFirst ? '' : text, skipFirst: skipFirst);
+      if (!mounted) return;
+      setState(() {
+        _draft = sealed;
+        _body.text = sealed.editableBody;
+      });
+      _loadChallengeKeywords();
+    } catch (error) {
+      _showDraftError(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -251,11 +303,13 @@ class _DraftEditorState extends State<_DraftEditor> {
         widget.onCompleted(current);
         return;
       }
+      final enteredSupplement = !_draft.isSupplement && current.isSupplement;
       setState(() {
         _draft = current;
-        _body.text = current.body;
+        _body.text = current.editableBody;
         _conflict = false;
       });
+      if (enteredSupplement) _loadChallengeKeywords();
     } catch (error) {
       if (mounted) setState(() => _error = errorText(error));
     } finally {
@@ -265,8 +319,9 @@ class _DraftEditorState extends State<_DraftEditor> {
 
   Future<void> _continueToAssessment() async {
     if (_busy) return;
-    if (_body.text.trim().isEmpty) {
-      setState(() => _error = '请先写下你的复述。');
+    final hasIndependent = _draft.isSupplement && _draft.body.trim().isNotEmpty;
+    if (_body.text.trim().isEmpty && !hasIndependent) {
+      setState(() => _error = _draft.isSupplement ? '请至少填写一段复述。' : '请先写下你的复述。');
       return;
     }
     setState(() {
@@ -278,22 +333,29 @@ class _DraftEditorState extends State<_DraftEditor> {
       final assessing = await widget.learning.startAssessment(_draft);
       if (mounted) widget.onCompleted(assessing);
     } catch (error) {
-      if (mounted) setState(() => _error = errorText(error));
+      _showDraftError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _leaveWithoutSaving() async {
+  Future<void> _leave() async {
     if (_busy) return;
-    if (await confirm(
+    final choice = await confirmUnsavedExit(
       context,
       title: '离开复述',
-      message: '未保存的编辑将丢失，已保存草稿仍可恢复。',
-      action: '离开',
-    ) && mounted) {
-      Navigator.pop(context);
+      message: '还有未保存的编辑。',
+      canSave: !_conflict,
+    );
+    if (!mounted || choice == null) return;
+    if (choice == UnsavedExit.save) {
+      setState(() => _busy = true);
+      final saved = await _save();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (!saved) return;
     }
+    Navigator.pop(context);
   }
 
   @override
@@ -302,12 +364,12 @@ class _DraftEditorState extends State<_DraftEditor> {
     return PopScope(
       canPop: !_busy && !_dirty,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _leaveWithoutSaving();
+        if (!popped) _leave();
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(_draft.mode.label, style: Theme.of(context).textTheme.headlineSmall),
+          Text(_draft.title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           ErrorText(_error),
           if (_conflict)
@@ -338,13 +400,33 @@ class _DraftEditorState extends State<_DraftEditor> {
             ErrorText(_hintError),
             const SizedBox(height: 12),
           ],
+          if (_draft.isSupplement) ...[
+            Text('独立复述', style: Theme.of(context).textTheme.titleMedium),
+            SelectableText(_draft.body.isEmpty ? '首轮未填写' : _draft.body),
+            const SizedBox(height: 12),
+            if (_gettingHint) const Text('正在加载关键词…'),
+            if (hints != null && hints.isEmpty) const Text('此版本还没有个人关键词。'),
+            if (hints != null && hints.isNotEmpty)
+              Wrap(spacing: 6, children: [for (final term in hints) Chip(label: Text(term))]),
+            if (_hintError != null) ...[
+              ErrorText(_hintError),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: _loadChallengeKeywords, child: const Text('重试加载关键词')),
+              ),
+            ],
+            const SizedBox(height: 12),
+          ],
           TextField(
             controller: _body,
             enabled: !_busy,
             keyboardType: TextInputType.multiline,
             minLines: 8,
             maxLines: 18,
-            decoration: const InputDecoration(labelText: '我的复述', alignLabelWithHint: true),
+            decoration: InputDecoration(
+              labelText: _draft.isIndependent ? '独立复述' : _draft.isSupplement ? '后续补充' : '我的复述',
+              alignLabelWithHint: true,
+            ),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
@@ -356,168 +438,27 @@ class _DraftEditorState extends State<_DraftEditor> {
                 onPressed: _busy || _conflict || !_dirty ? null : _saveDraft,
                 child: const Text('保存草稿'),
               ),
-              FilledButton(
-                onPressed: _busy || _conflict ? null : _continueToAssessment,
-                child: const Text('进入自评'),
-              ),
+              if (_draft.isIndependent) ...[
+                FilledButton(
+                  onPressed: _busy || _conflict || _body.text.trim().isEmpty
+                      ? null : () => _sealFirst(skipFirst: false),
+                  child: const Text('完成首轮，看提示'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy || _conflict || _body.text.trim().isNotEmpty
+                      ? null : () => _sealFirst(skipFirst: true),
+                  child: const Text('暂时想不起来，看提示'),
+                ),
+              ] else
+                FilledButton(
+                  onPressed: _busy || _conflict ? null : _continueToAssessment,
+                  child: Text(_draft.isSupplement && _body.text.trim().isEmpty && _draft.body.trim().isNotEmpty
+                      ? '跳过补充，进入自评' : '进入自评'),
+                ),
             ],
           ),
         ],
       ),
     );
   }
-}
-
-class _AssessmentForm extends StatefulWidget {
-  const _AssessmentForm({required this.learning, required this.record, required this.onCompleted});
-
-  final LearningApi learning;
-  final Recitation record;
-  final ValueChanged<Recitation> onCompleted;
-
-  @override
-  State<_AssessmentForm> createState() => _AssessmentFormState();
-}
-
-class _AssessmentFormState extends State<_AssessmentForm> {
-  late Future<List<KnowledgePoint>> _points;
-  final _selected = <String, Assessment>{};
-  Map<String, Assessment> _saved = {};
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _points = _load();
-  }
-
-  Future<List<KnowledgePoint>> _load() async {
-    final points = await widget.learning.points(widget.record.versionId);
-    final assessments = await widget.learning.assessments(widget.record.id);
-    if (mounted) {
-      _saved = assessments;
-      _selected
-        ..clear()
-        ..addAll(assessments);
-    }
-    return points;
-  }
-
-  Future<void> _persist({required bool complete}) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      if (!mapEquals(_saved, _selected)) {
-        await widget.learning.saveAssessments(widget.record.id, _selected);
-        _saved = Map.of(_selected);
-      }
-      if (complete) {
-        final record = await widget.learning.complete(widget.record.id);
-        if (mounted) widget.onCompleted(record);
-      } else if (mounted) {
-        notice(context, '自评已保存');
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = errorText(error));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _leave() async {
-    if (_busy) return;
-    if (await confirm(
-      context,
-      title: '离开自评',
-      message: '未保存的选择将丢失，你可以从草稿继续自评。',
-      action: '离开',
-    ) && mounted) {
-      Navigator.pop(context);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => QueryView(
-    future: _points,
-    retry: () => setState(() { _points = _load(); }),
-    builder: (points) {
-      final draft = widget.record.isDraft;
-      final count = points.where((point) => _selected.containsKey(point.id)).length;
-      final changed = !mapEquals(_saved, _selected);
-      return PopScope(
-        canPop: !_busy && !changed,
-        onPopInvokedWithResult: (popped, _) {
-          if (!popped) _leave();
-        },
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              draft ? '已自评 $count / ${points.length} 项' : '复述已完成',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 12),
-            ExpansionTile(
-              initiallyExpanded: !draft,
-              tilePadding: EdgeInsets.zero,
-              title: const Text('我的复述'),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(widget.record.body),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            for (final point in points)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(point.text, style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 6),
-                    if (draft)
-                      DropdownButtonFormField<Assessment>(
-                        key: ValueKey(point.id),
-                        initialValue: _selected[point.id],
-                        decoration: const InputDecoration(labelText: '自评结果'),
-                        items: [
-                          for (final result in Assessment.values)
-                            DropdownMenuItem(value: result, child: Text(result.label)),
-                        ],
-                        onChanged: _busy ? null : (value) => setState(() => _selected[point.id] = value!),
-                      )
-                    else
-                      Text(_selected[point.id]?.label ?? '未自评'),
-                  ],
-                ),
-              ),
-            ErrorText(_error),
-            if (draft)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: _busy || !changed ? null : () => _persist(complete: false),
-                    child: const Text('保存自评'),
-                  ),
-                  FilledButton(
-                    onPressed: _busy || points.isEmpty || count != points.length
-                        ? null
-                        : () => _persist(complete: true),
-                    child: const Text('完成复述'),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      );
-    },
-  );
 }
