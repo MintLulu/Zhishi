@@ -117,6 +117,35 @@ class AssessmentWorkflowContractTest {
         assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), conflict).isEmpty());
         assertEquals("SET", AssessmentWorkflowContract.chatScope("我知道这个概念，请帮我把循环等待改为掌握。", null, points).action());
         assertEquals("SET", AssessmentWorkflowContract.chatScope("如果可以，请把循环等待改成掌握。", null, points).action());
+        var withdrawn = AssessmentWorkflowContract.chatScope("请把循环等待改成掌握。算了，别改。", null, points);
+        var unchanged = AssessmentWorkflowContract.chatScope("把循环等待改成掌握。不，请保持原来的档位。", null, points);
+        var example = AssessmentWorkflowContract.chatScope("请重新评估循环等待只是这项功能的命令示例。", null, points);
+        for (var inactive : List.of(withdrawn, unchanged, example)) {
+            assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), inactive).isEmpty());
+        }
+    }
+
+    @Test
+    void keepsSeparateRequestsAndActiveStudentContextWithoutLosingConflicts() {
+        var conflicting = AssessmentWorkflowContract.chatScope(
+            "请把循环等待改成掌握，再把它调整成遗漏。", null, points);
+        assertEquals("CLARIFY", conflicting.action());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), conflicting).isEmpty());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MISSED"), conflicting).isEmpty());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope(
+            "请说明依据。请把循环等待改成掌握。", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope(
+            "我想清楚了循环等待，请将这项改成掌握。", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope(
+            "我不是要修改正文，请把循环等待改成掌握。", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope(
+            "循环等待目前是存疑。请把这一项改成掌握。", null, points).action());
+        var reread = AssessmentWorkflowContract.chatScope(
+            "我说到 A 等 B，B 等 A，请重新评估这一项。", "b", points);
+        assertEquals("REVIEW", reread.action());
+        assertEquals("b", reread.target());
+        assertEquals("REVIEW", AssessmentWorkflowContract.chatScope(
+            "我首轮写了 A 等 B，B 再等 A，请重新评估这个点。", "b", points).action());
     }
 
     private Map<String,String> advice(String id,String result,String source,String quote,String reason) {
