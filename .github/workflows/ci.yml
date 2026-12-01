@@ -9,6 +9,7 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,6 +21,7 @@ jobs:
       - run: mvn -B -ntp -f server/pom.xml verify
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       matrix:
         app: [student-web, admin-web]
@@ -32,6 +34,21 @@ jobs:
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - run: npm --prefix ${{ matrix.app }} ci
       - run: npm --prefix ${{ matrix.app }} run build
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: student-app
+      - run: flutter analyze
+        working-directory: student-app
+      - run: flutter test
+        working-directory: student-app
   integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -60,6 +77,10 @@ jobs:
       TEST_OTHER_COHORT_URL: http://localhost:8080/api/v1
       TEST_ADMIN_ACCOUNT: ci-admin
       TEST_ADMIN_PASSWORD: Ci-Only-Admin-Password7!
+      TEST_TEACHER_ACCOUNT: ci-teacher
+      TEST_TEACHER_PASSWORD: Ci-Only-Teacher-Password7!
+      TEST_FOREIGN_TEACHER_ACCOUNT: ci-foreign-teacher
+      TEST_FOREIGN_TEACHER_PASSWORD: Ci-Only-Teacher-Password7!
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -75,7 +96,7 @@ jobs:
           cache-dependency-path: |
             student-web/package-lock.json
             admin-web/package-lock.json
-      - run: mvn -B -ntp -f server/pom.xml package
+      - run: mvn -B -ntp -f server/pom.xml package -DskipTests
       - name: Start isolated API
         shell: bash
         run: |
@@ -86,13 +107,28 @@ jobs:
           done
           cat "$RUNNER_TEMP/api.log"
           exit 1
-      - name: Prepare second isolated class
+      - name: Prepare second isolated class and QA teachers
         shell: bash
         run: |
           docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(UUID(),'CI Other Class',SHA2('CI-OTHER-CLASS-ONLY',256),'OPEN','ACTIVE')"
+          curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_TEACHER_ACCOUNT\",\"displayName\":\"CI Teacher\",\"password\":\"$TEST_TEACHER_PASSWORD\"}" > /dev/null
+          curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_FOREIGN_TEACHER_ACCOUNT\",\"displayName\":\"CI Foreign Teacher\",\"password\":\"$TEST_FOREIGN_TEACHER_PASSWORD\"}" > /dev/null
+          docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "
+            UPDATE app_user SET role='TEACHER' WHERE account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_FOREIGN_TEACHER_ACCOUNT');
+            INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
+            SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
+            FROM school_class c JOIN app_user u ON u.account_norm='$TEST_TEACHER_ACCOUNT'
+            WHERE c.class_code_hash=SHA2('$TEST_CLASS_JOIN_CODE',256);
+            INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
+            SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
+            FROM school_class c JOIN app_user u ON u.account_norm='$TEST_FOREIGN_TEACHER_ACCOUNT'
+            WHERE c.class_code_hash=SHA2('$TEST_OTHER_CLASS_JOIN_CODE',256);
+          "
       - run: node scripts/test-integration.mjs
       - run: node scripts/test-regression.mjs
+      - run: node scripts/test-image-lifecycle.mjs
       - run: npm --prefix student-web ci && npm --prefix admin-web ci
+      - run: node scripts/test-web-keepalive.mjs
       - run: npx playwright install --with-deps chrome
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome

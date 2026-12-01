@@ -17,7 +17,7 @@ public class Overview {
         String id=viewer().id();
         LocalDate today=LocalDate.now(zone);
         return Map.of(
-            "recitations",db.count("SELECT COUNT(*) FROM recitations WHERE owner_id=? AND state='COMPLETE'",id),
+            "recitations",db.count("SELECT COUNT(*) FROM recitation WHERE user_id=? AND state='COMPLETED' AND deleted=FALSE",id),
             "studies",db.count("SELECT COUNT(*) FROM studies WHERE owner_id=? AND state='ENDED'",id),
             "focusMs",db.count("SELECT COALESCE(SUM(confirmed_ms),0) FROM studies WHERE owner_id=? AND state='ENDED'",id),
             "due",db.count("SELECT COUNT(*) FROM reviews WHERE owner_id=? AND state='PENDING' AND due<=?",id,today),

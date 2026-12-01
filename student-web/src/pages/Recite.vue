@@ -33,6 +33,8 @@ const busy = ref(false)
 const syncing = ref(false)
 const loading = ref(true)
 const editMaterial = ref<Material | null>()
+const editingPoints = ref(false)
+const confirmPointsField = ref('')
 const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
@@ -57,6 +59,7 @@ type LocalDraft = { id:string; materialId:string; versionId:string; mode:string;
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<Recitation> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
+const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus === 'AWAITING_POINTS' || item.parseStatus === 'PROCESSING_FAILED')
 const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
@@ -313,10 +316,12 @@ function materialForm(item: Material | null) {
 async function saveMaterial() {
   await act(async () => {
     const editing = editMaterial.value
+    const points = pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
+    if (!points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
       ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
       parseMode: 'MANUAL',
-      title:titleField.value,course:course.value,content:contentField.value,points:pointsField.value.split('\n').map(x=>x.trim()).filter(Boolean),
+      title:titleField.value,course:course.value,content:contentField.value,points,
       expectedVersionId:editing?.versionId,
     })
     const item = editing ? await api<Material>('/materials/' + editing.id) : data
@@ -326,6 +331,31 @@ async function saveMaterial() {
     materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
     editMaterial.value = undefined
     await choose(item)
+  })
+}
+function openPointsEditor() {
+  const item = selected.value
+  if (!item) return
+  error.value = ''
+  confirmPointsField.value = item.points.join('\n')
+  editingPoints.value = true
+}
+async function saveConfirmedPoints() {
+  const item = selected.value
+  if (!item) return
+  await act(async () => {
+    const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
+    if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
+      items: lines.map((pointText, index) => ({ pointText, positionNo: index + 1 })),
+    })
+    const refreshed = await api<Material>('/materials/' + item.id)
+    const updated = refreshed.versionId === item.versionId
+      ? refreshed
+      : { ...item, ...(await api<Material>('/material-versions/' + item.versionId)), id: item.id }
+    materialList.value = materialList.value.map(row => row.id === refreshed.id ? refreshed : row)
+    editingPoints.value = false
+    await choose(updated)
   })
 }
 async function chooseVersion(version: Material) {
@@ -398,9 +428,13 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <div class="actions compact">
         <button class="secondary" @click="reading=true">阅读材料</button>
         <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
+        <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
         <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
+      <p v-if="needsPoints(selected)" class="muted" role="status">
+        {{ selected.parseStatus === 'PROCESSING_FAILED' ? '该版本自动提取知识点失败，请手动补充并确认知识点后再开始复述。' : '该版本尚未确认知识点，请先维护知识点。' }}
+      </p>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
       <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
@@ -450,6 +484,14 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
     <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+  </Dialog>
+  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
+    <form @submit.prevent="saveConfirmedPoints">
+      <p class="muted">每行一条知识点；若该版本已有复述记录，请改为“编辑材料”发布新版本。</p>
+      <label>知识点列表（每行一条）<textarea v-model="confirmPointsField" rows="5" required></textarea></label>
+      <p v-if="error" class="error">{{ error }}</p>
+      <button class="primary" :disabled="busy">确认并保存知识点</button>
+    </form>
   </Dialog>
   <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><p class="pre">{{ selected.content }}</p></Dialog>
   <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><p class="pre">{{ version.content }}</p><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>

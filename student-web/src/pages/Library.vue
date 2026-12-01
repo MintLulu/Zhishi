@@ -119,6 +119,7 @@ async function save() {
       }
       case 'import': {
         const points=value.points.split('\n').map(item=>item.trim()).filter(Boolean)
+        if(!points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
         await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,
           source:value.source,requestId:value.requestId})
         break

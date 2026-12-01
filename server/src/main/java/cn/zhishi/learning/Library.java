@@ -25,10 +25,10 @@ public class Library {
             FROM library_courses c
             LEFT JOIN library_chapters ch ON ch.course_id=c.id AND ch.archived=FALSE
             LEFT JOIN library_materials lm ON lm.chapter_id=ch.id
-            LEFT JOIN materials m ON m.id=lm.material_id AND m.archived=FALSE AND m.cohort=?
-              AND (m.owner_id IS NULL OR m.owner_id=c.owner_id)
-            LEFT JOIN material_versions v ON v.material_id=m.id
-            LEFT JOIN recitations r ON r.version_id=v.id AND r.owner_id=c.owner_id AND r.state='COMPLETE'
+            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND m.class_id=?
+              AND (m.visibility='CLASS' OR m.uploader_id=c.owner_id)
+            LEFT JOIN material_version v ON v.material_id=m.id
+            LEFT JOIN recitation r ON r.version_id=v.id AND r.user_id=c.owner_id AND r.state='COMPLETED' AND r.deleted=FALSE
             WHERE c.owner_id=? AND c.archived=?
             GROUP BY c.id,c.title,c.description,c.archived,c.created
             ORDER BY c.created DESC,c.id
@@ -47,12 +47,12 @@ public class Library {
         var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created,id",id)
             .stream().map(row->db.booleans(row,"archived")).toList();
         var selected=db.list("""
-            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version,lm.source FROM library_materials lm
+            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version_no AS version,lm.source FROM library_materials lm
             JOIN library_chapters ch ON lm.chapter_id=ch.id
-            JOIN materials m ON m.id=lm.material_id
-            JOIN material_versions v ON v.id=m.current_version
-            WHERE ch.course_id=? AND m.archived=FALSE AND m.cohort=?
-              AND (m.owner_id IS NULL OR m.owner_id=?)
+            JOIN material m ON m.id=lm.material_id
+            JOIN material_version v ON v.id=m.current_version_id
+            WHERE ch.course_id=? AND m.state='ACTIVE' AND m.class_id=?
+              AND (m.visibility='CLASS' OR m.uploader_id=?)
             ORDER BY lm.created DESC,lm.material_id
             """,id,viewer().cohort(),viewer().id());
         var notes=db.list("""

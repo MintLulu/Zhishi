@@ -30,30 +30,36 @@ public class Recitations {
         String classroom = classId == null || classId.isBlank() ? ClassScope.currentClass() : identifier(classId,"classId");
         scope.require(classroom);
         return db.list("""
-            SELECT r.id,r.mode,r.state,r.updated,v.title,v.version,m.class_id AS classId,v.id AS versionId
-            FROM recitations r JOIN material_versions v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-            WHERE r.owner_id=? AND r.state<>'DELETED' AND m.class_id=?
-            ORDER BY r.updated DESC LIMIT 250
+            SELECT r.id,r.mode,
+                   CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
+                   r.updated_at AS updated,v.title,v.version_no AS version,m.class_id AS classId,v.id AS versionId
+            FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
+            WHERE r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+            ORDER BY r.updated_at DESC LIMIT 250
             """,viewer().id(),classroom);
     }
 
     @GetMapping("/recitations/{id}")
     public Map<String,Object> detail(@PathVariable String id) {
-        var row=db.decode(db.row("""
-            SELECT r.id,r.mode,r.keywords,r.text,r.text AS body,r.ratings,r.state,r.revision,r.updated,
-                   r.review_id AS reviewId,r.task_id AS taskId, v.material_id AS materialId,v.id AS versionId,
-                   v.title,v.content,v.points,v.version, original.completed_at AS completedAt
-            FROM recitations r JOIN material_versions v ON r.version_id=v.id
-            JOIN recitation original ON original.id=r.id
-            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED'
-            """,id,viewer().id()),"ratings","points","keywords");
-        String stage=(String)row.get("state");
-        row.put("stage",stage);
-        row.put("state",stage.equals("COMPLETE")?"COMPLETED":"DRAFT");
+        var row=db.row("""
+            SELECT r.id,r.mode,r.keyword_snapshot AS keywords,r.body AS text,r.body,
+                   CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS stage,
+                   r.revision,r.updated_at AS updated,r.review_id AS reviewId,r.task_id AS taskId,
+                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,
+                   v.version_no AS version,r.completed_at AS completedAt
+            FROM recitation r JOIN material_version v ON r.version_id=v.id
+            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE
+            """,id,viewer().id());
+        String stage=(String)row.get("stage");
+        row.put("state","COMPLETE".equals(stage)?"COMPLETED":"DRAFT");
         if ("CHALLENGE".equals(row.get("mode"))) row.remove("keywords");
-        if (stage.equals("DRAFT")) {
-            row.remove("points");
+        else row.put("keywords",db.listJson(row.get("keywords")));
+        if ("DRAFT".equals(stage)) {
             row.remove("content");
+            row.put("ratings",List.of());
+        } else {
+            row.put("points",materials.pointRows((String)row.get("versionId")).stream().map(p->p.get("pointText")).toList());
+            row.put("ratings",assessmentRows(id).stream().map(a->a.get("result")).toList());
         }
         row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
         return row;
@@ -227,15 +233,19 @@ public class Recitations {
     public Object delete(@PathVariable String id) {
         lock(id);
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND state='VISIBLE'",id);
+        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND owner_id=? AND state='VISIBLE'",id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
 
     @GetMapping("/recitations/{id}/insight")
     public ExpressionAnalysis.Result insight(@PathVariable String id) {
-        var row=db.row("SELECT text,keywords,state,mode FROM recitations WHERE id=? AND owner_id=? AND state<>'DELETED'",id,viewer().id());
-        if ("DRAFT".equals(row.get("state"))) throw conflict("结束复述后可以查看表达体检");
+        var row=db.row("""
+            SELECT body AS text,keyword_snapshot AS keywords,state,assessment_started,mode
+            FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE
+            """,id,viewer().id());
+        if ("DRAFT".equals(row.get("state")) && !Store.bool(row.get("assessment_started")))
+            throw conflict("结束复述后可以查看表达体检");
         return analysis.analyze((String)row.get("text"),"CHALLENGE".equals(row.get("mode"))?List.of():db.listJson(row.get("keywords")));
     }
 

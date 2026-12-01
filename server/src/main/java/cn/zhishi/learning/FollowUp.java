@@ -35,19 +35,20 @@ public class FollowUp {
     }
 
     private List<Prompt> prompts(String id,boolean lock) {
-        if (lock) db.row("SELECT id FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE FOR UPDATE",id,viewer().id());
         var recitation=db.row("""
-            SELECT r.state,v.points FROM recitations r JOIN material_versions v ON v.id=r.version_id
-            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED'
-            """,id,viewer().id());
-        if("DRAFT".equals(recitation.get("state"))) throw conflict("结束复述后可开始追问训练");
+            SELECT version_id,state,assessment_started FROM recitation
+            WHERE id=? AND user_id=? AND deleted=FALSE
+            """+(lock?" FOR UPDATE":""),id,viewer().id());
+        if("DRAFT".equals(recitation.get("state")) && !Store.bool(recitation.get("assessment_started")))
+            throw conflict("结束复述后可开始追问训练");
         var answers=new HashMap<String,String>();
         db.list("SELECT prompt_key,answer FROM recitation_followups WHERE recitation_id=?",id)
             .forEach(row->answers.put((String)row.get("prompt_key"),(String)row.get("answer")));
         var prompts=new ArrayList<Prompt>();
         prompts.add(prompt("EXAMPLE","找一个新的具体例子。这个例子用了什么概念？",answers));
         prompts.add(prompt("LIMIT","这个方法在什么情况下不适用？为什么？",answers));
-        var points=db.listJson(recitation.get("points"));
+        var points=db.list("SELECT point_text FROM knowledge_point WHERE version_id=? ORDER BY position_no",
+            recitation.get("version_id")).stream().map(row->(String)row.get("point_text")).toList();
         for(int index=0;index<points.size();index++)
             prompts.add(prompt("P"+index,"怎样向别人解释「"+points.get(index)+"」？请说明一个作用或理由。",answers));
         return List.copyOf(prompts);

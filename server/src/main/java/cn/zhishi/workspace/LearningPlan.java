@@ -17,8 +17,8 @@ public class LearningPlan {
           t.completed_at AS completedAt,t.course_id AS courseId,c.title AS course,
           t.source_kind AS sourceKind,t.source_id AS sourceId,t.source_post AS sourcePost,
           (t.completed_at IS NOT NULL) AS done,
-          (SELECT r.id FROM recitations r WHERE r.owner_id=t.owner_id AND r.task_id=t.id AND r.state<>'DELETED'
-            ORDER BY r.updated DESC,r.id LIMIT 1) AS recitationId,
+          (SELECT r.id FROM recitation r WHERE r.user_id=t.owner_id AND r.task_id=t.id AND r.deleted=FALSE
+            ORDER BY r.updated_at DESC,r.id LIMIT 1) AS recitationId,
           (SELECT s.id FROM studies s WHERE s.owner_id=t.owner_id AND s.task_id=t.id AND s.state<>'DELETED'
             ORDER BY s.updated DESC,s.id LIMIT 1) AS studyId
         FROM learning_tasks t LEFT JOIN library_courses c ON c.id=t.course_id

@@ -45,6 +45,8 @@ const loading=ref(false)
 const busy=ref(false)
 const versionList=ref<Material[]>()
 const editing=ref<Material | null>()
+const editingPoints=ref<Material>()
+const confirmPoints=ref('')
 const draft=ref({title:'',course:'',content:'',points:''})
 const post=ref<Post>()
 const confirmation=ref<{label:string; path:string; method:string; data?:object}>()
@@ -120,16 +122,34 @@ function edit(material:Material|null) {
 async function saveMaterial() {
   await act(async()=>{
     const current = editing.value
+    const points = draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
+    if (!points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
     await api(path, 'POST', {
       ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
       title: draft.value.title, course: draft.value.course, content: draft.value.content,
       parseMode: 'MANUAL', expectedVersionId: current?.versionId,
-      points: draft.value.points.split('\n').map(value => value.trim()).filter(Boolean),
+      points,
     })
     editing.value=undefined;notice.value='材料版本已保存';await load()
   })
 }
+function openPoints(row:Material) {
+  editingPoints.value=row; modalError.value=''; confirmPoints.value=row.points.join('\n')
+}
+async function savePoints() {
+  if(!editingPoints.value) return
+  const target=editingPoints.value
+  await act(async()=>{
+    const lines=[...new Set(confirmPoints.value.split('\n').map(x=>x.trim()).filter(Boolean))]
+    if(!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    await api('/material-versions/'+target.versionId+'/knowledge-points','PUT',{
+      items: lines.map((pointText,index)=>({pointText,positionNo:index+1})),
+    })
+    editingPoints.value=undefined; notice.value='知识点已确认保存'; await load()
+  })
+}
+const needsPoints=(row:Material)=>!row.points.length || row.parseStatus==='AWAITING_POINTS' || row.parseStatus==='PROCESSING_FAILED'
 async function classMaterials() {
   const rows: Material[] = []
   for (let page = 1; ; page++) {
@@ -201,8 +221,8 @@ onMounted(()=>load())
             <ElTableColumn label="操作" min-width="115"><template #default="{row}"><ElButton v-if="session.user?.role==='ADMIN'" link :type="row.enabled?'danger':'primary'" @click="confirm(row.enabled?'停用账号':'恢复账号','/admin/users/'+row.id,'PUT',{enabled:!row.enabled})">{{ row.enabled?'停用':'恢复' }}</ElButton></template></ElTableColumn>
           </ElTable>
           <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
-            <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="90"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag></template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="220"><template #default="{row}"><ElButton type="primary" link @click="edit(row)">编辑</ElButton><ElButton type="primary" link @click="versions(row.id)">版本历史</ElButton><ElButton type="warning" link @click="archive(row)">{{ row.archived?'恢复':'归档' }}</ElButton></template></ElTableColumn>
+            <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="135"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag> <ElTag v-if="needsPoints(row)" type="warning">待补知识点</ElTag></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="260"><template #default="{row}"><ElButton type="primary" link @click="edit(row)">编辑</ElButton><ElButton type="primary" link @click="openPoints(row)">维护知识点</ElButton><ElButton type="primary" link @click="versions(row.id)">版本历史</ElButton><ElButton type="warning" link @click="archive(row)">{{ row.archived?'恢复':'归档' }}</ElButton></template></ElTableColumn>
           </ElTable>
           <ElTable v-else-if="tab==='posts'" :data="posts" empty-text="暂无可管理的分享" stripe>
             <ElTableColumn prop="author" label="发布者" min-width="112" /><ElTableColumn prop="text" label="公开文案" min-width="215" show-overflow-tooltip /><ElTableColumn prop="commentCount" label="评论" min-width="75" />
@@ -219,9 +239,17 @@ onMounted(()=>load())
   <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
     <form @submit.prevent="saveMaterial"><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存版本</button></form>
   </Dialog>
+  <Dialog v-if="editingPoints" title="维护本版本知识点" @close="editingPoints=undefined">
+    <form @submit.prevent="savePoints">
+      <p class="muted">每行一条知识点；若该版本已有学生复述记录，请通过“编辑”发布新版本。</p>
+      <label>知识点（每行一条）<textarea v-model="confirmPoints" required rows="5"></textarea></label>
+      <p v-if="modalError" class="error">{{ modalError }}</p>
+      <button class="primary" :disabled="busy">确认并保存知识点</button>
+    </form>
+  </Dialog>
   <Dialog v-if="versionList" title="材料版本历史" @close="versionList=undefined"><details v-for="item in versionList" :key="item.versionId"><summary>V{{ item.version }} · {{ item.title }} · {{ item.course || '未分类' }}</summary><p class="pre">{{ item.content }}</p><ul><li v-for="point in item.points" :key="point">{{ point }}</li></ul></details></Dialog>
   <Dialog v-if="post && !confirmation" title="公开成果详情" @close="post=undefined">
-    <div class="section-head"><strong>{{ post.author }}</strong><span class="pill">{{ post.state==='VISIBLE'?'可见':'已下架' }}</span></div><p class="pre">{{ post.text }}</p>
+    <div class="section-head"><strong>{{ post.author }}</strong><span class="pill">{{ post.state==='VISIBLE'?'可见':post.state==='HIDDEN'?'已下架':'已撤回（保留审核证据）' }}</span></div><p class="pre">{{ post.text }}</p>
     <div v-if="post.images.length" class="post-images"><Media v-for="id in post.images" :key="id" :id="id" /></div>
     <div class="section-head subhead"><h2>公开评论</h2></div><p v-if="!post.comments?.length" class="muted">暂无评论。</p>
     <div v-for="entry in post.comments" :key="entry.id" class="comment"><div class="section-head"><strong>{{ entry.author }}</strong><button v-if="entry.state==='VISIBLE'" class="link danger" @click="confirm('下架评论','/admin/comments/'+entry.id+'/hide')">下架评论</button><span v-else class="pill amber">已下架</span></div><p class="pre">{{ entry.text }}</p></div>

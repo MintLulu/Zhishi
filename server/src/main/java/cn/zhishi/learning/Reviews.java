@@ -15,9 +15,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/reviews")
 public class Reviews {
     private static final String SELECT = """
-        SELECT r.id,r.version_id AS versionId,v.material_id AS materialId,v.points,r.point_idx AS pointIndex,
-        v.title,v.version,r.rating,r.due,r.stage,r.state,r.note,r.priority,r.intervals
-        FROM reviews r JOIN material_versions v ON r.version_id=v.id
+        SELECT r.id,r.version_id AS versionId,v.material_id AS materialId,
+               COALESCE(kp.point_text,'') AS point,r.point_idx AS pointIndex,
+               v.title,v.version_no AS version,r.rating,r.due,r.stage,r.state,r.note,r.priority,r.intervals
+        FROM reviews r JOIN material_version v ON r.version_id=v.id
+        LEFT JOIN knowledge_point kp ON kp.version_id=r.version_id AND kp.position_no=r.point_idx+1
         """;
     private final Store db;
     private final ZoneId zone;
@@ -34,8 +36,8 @@ public class Reviews {
         check(id,false);
         return db.list("""
             SELECT r.id AS recitationId,h.action,h.rating,h.due,h.created
-            FROM review_history h LEFT JOIN recitations r
-            ON r.id=h.recitation_id AND r.owner_id=? AND r.state='COMPLETE'
+            FROM review_history h LEFT JOIN recitation r
+            ON r.id=h.recitation_id AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
             WHERE h.review_id=? ORDER BY h.created DESC,h.id DESC LIMIT 100
             """,viewer().id(),id);
     }
@@ -46,9 +48,9 @@ public class Reviews {
     }
     Optional<Map<String,Object>> currentPractice(String review) {
         return db.find("""
-            SELECT id,text FROM recitations
-            WHERE review_id=? AND owner_id=? AND state IN ('DRAFT','ASSESS')
-            ORDER BY state='ASSESS' DESC,updated DESC,id DESC LIMIT 1
+            SELECT id,body AS text FROM recitation
+            WHERE review_id=? AND user_id=? AND state='DRAFT' AND deleted=FALSE
+            ORDER BY assessment_started DESC,updated_at DESC,id DESC LIMIT 1
             """,review,viewer().id());
     }
     public record GrowthEntry(String recitationId, Instant created, String rating, boolean linkedPractice) {}
@@ -59,15 +61,21 @@ public class Reviews {
     public Trajectory trajectory(@PathVariable String id) {
         var task=view(check(id,false));
         int point=((Number)task.get("pointIndex")).intValue();
-        String filter=" FROM recitations WHERE owner_id=? AND version_id=? AND state='COMPLETE'";
-        Object[] scope={viewer().id(),task.get("versionId")};
         var entries=db.list("""
-            SELECT id,updated,review_id AS reviewId,ratings
-            """+filter+" ORDER BY updated DESC,id DESC LIMIT 50",scope).stream()
+            SELECT r.id,r.updated_at AS updated,r.review_id AS reviewId,a.result AS rating
+            FROM recitation r
+            JOIN knowledge_point kp ON kp.version_id=r.version_id AND kp.position_no=?
+            JOIN self_assessment a ON a.recitation_id=r.id AND a.knowledge_point_id=kp.id
+            WHERE r.user_id=? AND r.version_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
+            ORDER BY r.updated_at DESC,r.id DESC LIMIT 50
+            """,point+1,viewer().id(),task.get("versionId")).stream()
             .map(row -> new GrowthEntry((String)row.get("id"),((Timestamp)row.get("updated")).toInstant(),
-                db.listJson(row.get("ratings")).get(point),id.equals(row.get("reviewId")))).toList();
+                (String)row.get("rating"),id.equals(row.get("reviewId")))).toList();
+        long total=db.count("""
+            SELECT COUNT(*) FROM recitation WHERE user_id=? AND version_id=? AND state='COMPLETED' AND deleted=FALSE
+            """,viewer().id(),task.get("versionId"));
         return new Trajectory((String)task.get("point"),((Number)task.get("version")).intValue(),
-            (String)task.get("note"),db.count("SELECT COUNT(*)"+filter,scope),entries);
+            (String)task.get("note"),total,entries);
     }
 
     @PutMapping("/{id}/note")
@@ -84,10 +92,10 @@ public class Reviews {
     public Object comparison(@PathVariable String id) {
         var task=view(check(id,false));
         String snapshot="""
-            SELECT r.id,r.text,h.rating,h.created,v.version
-            FROM review_history h JOIN recitations r ON r.id=h.recitation_id
-            JOIN material_versions v ON r.version_id=v.id
-            WHERE h.review_id=? AND r.owner_id=? AND r.state='COMPLETE' AND h.action IN ('ASSESS','PRACTICE')
+            SELECT r.id,r.body AS text,h.rating,h.created,v.version_no AS version
+            FROM review_history h JOIN recitation r ON r.id=h.recitation_id
+            JOIN material_version v ON r.version_id=v.id
+            WHERE h.review_id=? AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND h.action IN ('ASSESS','PRACTICE')
             """;
         var initial=db.find(snapshot+"""
             AND h.id=(SELECT source.id FROM review_history source
@@ -174,9 +182,7 @@ public class Reviews {
         return db.row(SELECT+" WHERE r.id=? AND r.owner_id=?"+(lock ? " FOR UPDATE" : ""),id,viewer().id());
     }
     private Map<String,Object> view(Map<String,Object> row) {
-        var points=db.listJson(row.remove("points"));
         row.put("intervals",savedIntervals(row.get("intervals")));
-        row.put("point",points.get(((Number)row.get("pointIndex")).intValue()));
         row.put("dueNow","PENDING".equals(row.get("state")) && !LocalDate.parse(row.get("due").toString()).isAfter(today()));
         return row;
     }

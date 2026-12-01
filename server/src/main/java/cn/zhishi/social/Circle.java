@@ -19,10 +19,10 @@ import org.springframework.web.multipart.MultipartFile;
 public class Circle {
     private static final String POST = """
         SELECT p.id,p.text,p.tags,p.kind,p.state,p.created,p.course,p.result_card AS resultCard,
-        a.name AS author,p.owner_id AS ownerId,p.record_id AS recordId,
+        a.display_name AS author,p.owner_id AS ownerId,p.record_id AS recordId,
         (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='VISIBLE') AS commentCount,
         (SELECT COUNT(*) FROM post_likes likes WHERE likes.post_id=p.id) AS likeCount
-        FROM posts p JOIN accounts a ON p.owner_id=a.id
+        FROM posts p JOIN app_user a ON p.owner_id=a.id
         """;
     private final Store db;
     private final Studies studies;
@@ -85,7 +85,15 @@ public class Circle {
     }
     @GetMapping("/admin/posts/{id}") @Transactional(readOnly = true)
     public Object moderationDetail(@PathVariable String id) {
-        var row=view(db.row(POST+" WHERE p.cohort=? AND p.id=? AND p.state IN ('VISIBLE','HIDDEN')",viewer().cohort(),id));
+        var row=view(db.row(POST+"""
+            WHERE p.cohort=? AND p.id=? AND (
+                p.state IN ('VISIBLE','HIDDEN')
+                OR (p.state='WITHDRAWN' AND (
+                    EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
+                    OR EXISTS (SELECT 1 FROM audit a WHERE a.target=p.id AND a.action='POST_HIDE')
+                ))
+            )
+            """,viewer().cohort(),id));
         row.put("comments",comments(id,true));
         return row;
     }
@@ -147,16 +155,16 @@ public class Circle {
 
     private String shareReason(String kind,String id,boolean lock) {
         if ("STUDY".equals(kind)) return studies.shareReason(id,lock);
-        if (lock) {
-            db.row("SELECT id FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE FOR UPDATE",id,viewer().id());
-        }
         var row=db.row("""
-            SELECT r.state,r.text,JSON_LENGTH(r.ratings) AS ratingCount,JSON_LENGTH(v.points) AS pointCount
-            FROM recitations r JOIN material_versions v ON v.id=r.version_id
+            SELECT r.state,r.body AS text,
+                   (SELECT COUNT(*) FROM self_assessment a JOIN knowledge_point p ON p.id=a.knowledge_point_id
+                    WHERE a.recitation_id=r.id AND p.version_id=r.version_id) AS ratingCount,
+                   (SELECT COUNT(*) FROM knowledge_point p WHERE p.version_id=r.version_id) AS pointCount
+            FROM recitation r JOIN material_version v ON v.id=r.version_id
             JOIN material m ON m.id=v.material_id
-            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED' AND m.class_id=?
-            """,id,viewer().id(),viewer().cohort());
-        if (!"COMPLETE".equals(row.get("state"))) return "请完成复述和知识点自评";
+            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+            """+(lock?" FOR UPDATE OF r":""),id,viewer().id(),viewer().cohort());
+        if (!"COMPLETED".equals(row.get("state"))) return "请完成复述和知识点自评";
         if (row.get("text").toString().isBlank()) return "请填写复述正文";
         if (!(row.get("ratingCount") instanceof Number ratings) || ratings.intValue()==0
             || ratings.intValue()!=((Number)row.get("pointCount")).intValue()) return "请完成全部知识点自评";
@@ -166,6 +174,9 @@ public class Circle {
     @PutMapping("/posts/{id}") @Transactional
     public Object edit(@PathVariable String id,@RequestBody Map<String,Object> input) {
         own(id);
+        if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='OPEN'",id)>0) {
+            throw conflict("成果已有待处理举报，暂不可编辑");
+        }
         PostContent content=content(input);
         db.run("UPDATE posts SET text=?,tags=?,course=COALESCE(?,course),result_card=COALESCE(?,result_card) WHERE id=?",
             content.text(),db.json(content.tags()),input.containsKey("course")?content.course():null,
@@ -242,11 +253,11 @@ public class Circle {
 
     private Object comments(String post,boolean includeHidden) {
         var rows=db.list("""
-            SELECT c.id,c.text,c.created,c.state,a.name AS author,parent.id AS replyTo,replyAuthor.name AS replyAuthor,
+            SELECT c.id,c.text,c.created,c.state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
-            FROM comments c JOIN accounts a ON a.id=c.owner_id
+            FROM comments c JOIN app_user a ON a.id=c.owner_id
             LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='VISIBLE'
-            LEFT JOIN accounts replyAuthor ON replyAuthor.id=parent.owner_id
+            LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
             """+(includeHidden ? "" : " AND c.state='VISIBLE'")+" ORDER BY c.created,c.id LIMIT 150",post);
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
