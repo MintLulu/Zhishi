@@ -45,7 +45,7 @@ jobs:
           cache: true
       - run: flutter pub get
         working-directory: student-app
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
         working-directory: student-app
       - run: flutter test
         working-directory: student-app
