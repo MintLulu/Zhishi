@@ -13,10 +13,22 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 final class AssessmentWorkflowContract {
-    private static final Pattern EXPLANATION = Pattern.compile("为什么|为何|什么原因|原因是什么|请解释|解释一下|什么意思|假设|如果|会怎样|怎么把|如何把|怎样把|不要|不用|不必|先不|别把|先别|举例说|示例是|转述");
-    private static final Pattern SET_GRADE = Pattern.compile("(?:改评为|调整为|修改为|改成|改为|改到|设为|标为|选为|评为)\\s*[「“]?(掌握|存疑|遗漏)");
-    private static final Pattern REVIEW = Pattern.compile("重新看|重新评|重新判|再评|重评|重看|再看看");
-    private static final Pattern ORDINAL = Pattern.compile("第\\s*([0-9]{1,3}|[一二两三四五六七八九十]{1,3})\\s*(?:个|项|点|条)");
+    private static final String ORDINAL_NUMBER = "([0-9]{1,3}|[一二两三四五六七八九十]{1,3})";
+    private static final String ORDINAL_POINT = "第\\s*" + ORDINAL_NUMBER + "\\s*(?:个|项|点|条)";
+    private static final String REQUEST_PREFIX =
+        "(?:(?:请帮我|请你|请|麻烦你|麻烦|帮我|我想|我希望|能不能|能否|可以|能|先)\\s*)?";
+    private static final String POINT_REFERENCE = "(?:本项|这(?:一)?[项个点]|该[项点]|它|" + ORDINAL_POINT + ")";
+    private static final Pattern SET_GRADE = Pattern.compile(
+        REQUEST_PREFIX + "(?:(?:把|将|给)\\s*)?(?:[“「]?" + POINT_REFERENCE + "[”」]?\\s*)?"
+        + "(?:改评为|调整为|修改为|改成|改为|改到|设为|标为|选为|评为)\\s*[「“]?"
+        + "(?<grade>掌握|存疑|遗漏)[」”]?(?:吧|吗|好吗)?[。！？!?\\s]*"
+    );
+    private static final Pattern REVIEW = Pattern.compile(
+        REQUEST_PREFIX + "(?:重新看|重新评|重新判|再评|重评|重看|再看看)");
+    private static final Pattern QUESTION = Pattern.compile("为什么|为何|什么原因|原因是什么|请解释|解释一下|什么意思|假设|如果|会怎样|怎么把|如何把|怎样把");
+    private static final Pattern REPORT = Pattern.compile("(?:老师|同学|文档|材料|课件)(?:刚刚?|之前|曾)?(?:说|讲|写|提到)|举例说|示例是|转述|原话");
+    private static final Pattern DENIAL = Pattern.compile("(?:没有要求|没要求|并不是要|不是要|不要|不用|不必|不需要|先不|先别|别把|不想要?).*(?:改|调整|设为|重新看|重新评|再评|重评)");
+    private static final Pattern ORDINAL = Pattern.compile(ORDINAL_POINT);
     private static final Map<String, String> GRADES = Map.of("掌握", "MASTERED", "存疑", "UNSURE", "遗漏", "MISSED");
 
     static List<Map<String, String>> suggestions(JsonNode output, List<Map<String, Object>> points,
@@ -61,19 +73,47 @@ final class AssessmentWorkflowContract {
             return new ChatScope("CLARIFY", null, null);
         }
         String target = selected != null ? selected : mentioned.stream().findFirst().orElse(null);
-        if (EXPLANATION.matcher(message).find()) return new ChatScope("EXPLAIN", target, null);
-        var choice = SET_GRADE.matcher(message);
-        boolean asksForReview = REVIEW.matcher(message).find();
-        if (choice.find()) {
-            String result = GRADES.get(choice.group(1));
-            if (target == null || asksForReview || choice.find()
-                    || message.matches("(?s).*(还是|或者|或许|不如|不要改).*")) {
+        String directive = message;
+        if (target != null) {
+            for (var point : points) {
+                if (target.equals(point.get("id"))) {
+                    String name = (String) point.get("pointText");
+                    if (!name.isBlank()) directive = message.replace(name, "本项");
+                    break;
+                }
+            }
+        }
+        if (REPORT.matcher(directive).find()) return new ChatScope("EXPLAIN", target, null);
+
+        String result = null;
+        boolean asksForReview = false;
+        boolean conflicting = false;
+        boolean denied = false;
+        boolean explanatory = false;
+        for (String text : directive.split("[，,；;。\\n]+")) {
+            String clause = text.strip();
+            denied |= DENIAL.matcher(clause).find();
+            if (QUESTION.matcher(clause).find()) {
+                explanatory = true;
+                continue;
+            }
+            var grade = SET_GRADE.matcher(clause);
+            if (grade.matches()) {
+                String next = GRADES.get(grade.group("grade"));
+                conflicting |= result != null && !result.equals(next);
+                result = next;
+            }
+            asksForReview |= REVIEW.matcher(clause).lookingAt();
+        }
+
+        if (result != null || asksForReview) {
+            if (target == null || denied || conflicting || result != null && asksForReview) {
                 return new ChatScope("CLARIFY", target, null);
             }
-            return new ChatScope("SET", target, result);
+            return new ChatScope(result != null ? "SET" : "REVIEW", target, result);
         }
-        if (asksForReview) return new ChatScope(target == null ? "CLARIFY" : "REVIEW", target, null);
-        if (message.contains("改") || message.contains("调整") || message.contains("设为")) {
+        if (denied || explanatory) return new ChatScope("EXPLAIN", target, null);
+        if (directive.contains("改") || directive.contains("调整") || directive.contains("设为")) {
             return new ChatScope("CLARIFY", target, null);
         }
         return new ChatScope("EXPLAIN", target, null);

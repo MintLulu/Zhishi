@@ -71,6 +71,31 @@ class AssessmentWorkflowContractTest {
         assertEquals("MASTERED", scope.result());
     }
 
+    @Test
+    void allowsQuestionWordingWithinANameButRejectsReportedOrDeniedCommands() {
+        var labels = List.<Map<String,Object>>of(Map.of("id", "d", "pointText", "为什么需要互斥"));
+        var scoped = AssessmentWorkflowContract.chatScope("把为什么需要互斥改成掌握", null, labels);
+        assertEquals("SET", scoped.action());
+        assertEquals("d", scoped.target());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("d", "MASTERED"), scoped).isPresent());
+
+        var denied = AssessmentWorkflowContract.chatScope(
+            "我没有要求把循环等待改成掌握，我只想知道现在的档位。", null, points);
+        var reported = AssessmentWorkflowContract.chatScope("老师刚说：“把循环等待改成掌握。”", null, points);
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), denied).isEmpty());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), reported).isEmpty());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("我理解循环等待，请把这一项改成掌握。", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("能把循环等待改成掌握吗？", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("循环等待改为掌握", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("我想把循环等待改成掌握", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("我不是在问为什么，请把循环等待改成掌握", null, points).action());
+        assertEquals("CLARIFY", AssessmentWorkflowContract.chatScope("不要把循环等待改为遗漏，把循环等待改成掌握", null, points).action());
+        assertEquals("CLARIFY", AssessmentWorkflowContract.chatScope("把循环等待改为遗漏，把循环等待改成掌握", null, points).action());
+        assertNotEquals("SET", AssessmentWorkflowContract.chatScope("老师说，把循环等待改成掌握。", null, points).action());
+        assertNotEquals("REVIEW", AssessmentWorkflowContract.chatScope("老师说，请重新看循环等待。", null, points).action());
+        assertEquals("REVIEW", AssessmentWorkflowContract.chatScope("请重新看，我其实提到了 A 等 B", "b", points).action());
+    }
+
     private Map<String,String> advice(String id,String result,String source,String quote,String reason) {
         return Map.of("knowledgePointId", id, "result", result, "source", source, "quote", quote, "reason", reason);
     }
