@@ -52,7 +52,7 @@ const planLink=computed(()=>{
   return id?'#plan?'+new URLSearchParams({task:id}):''
 })
 const exporting=ref(false)
-const storage = 'zhishi.recite.' + session.user?.id
+const storage = 'zhishi.recite.' + session.user?.id + '.' + session.classId
 type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number }
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<Recitation> | undefined
@@ -95,7 +95,7 @@ function clearLocal() {
   const item=record.value
   if(!item) return
   localStorage.removeItem(storage+'.draft.'+item.id)
-  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+item.id)
+  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+session.classId+'.'+item.id)
   if(localStorage.getItem(storage)===item.id) localStorage.removeItem(storage)
   const pointer=storage+'.review.'+item.reviewId
   if(item.reviewId && localStorage.getItem(pointer)===item.id) localStorage.removeItem(pointer)
@@ -110,7 +110,7 @@ async function load() {
       && (!query.get('task') || query.get('task') === local.taskId)
       && (!query.get('material') || query.get('material') === local.materialId)) restoreDraft(local)
   try {
-    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api('/recitations')])
+    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api('/recitations?classId='+encodeURIComponent(session.classId))])
     if (local && record.value?.id === local.id) {
       try {
         const remote = normalize(await api<ApiRecitation>('/recitations/' + local.id))
@@ -226,7 +226,7 @@ async function start() {
   })
 }
 async function sync() {
-  if (pending) await pending
+  while (pending) await pending
   const item = record.value
   if (item?.state !== 'DRAFT') return
   const submitted = text.value
@@ -240,7 +240,7 @@ async function sync() {
     record.value = next
     keepLocal()
     saved.value = submitted===text.value ? '已同步' : '待同步'
-  } finally { syncing.value = false; pending = undefined }
+  } finally { syncing.value = false; if (pending === operation) pending = undefined }
 }
 async function autosave() {
   try { await sync(); error.value='' }
@@ -351,7 +351,7 @@ async function remove() {
   await act(async () => {
     await api('/recitations/' + record.value?.id,'DELETE')
     clearLocal(); removeRecord.value=false; record.value=undefined
-    history.value = await api('/recitations')
+    history.value = await api('/recitations?classId=' + encodeURIComponent(session.classId))
     location.hash='recite'
   })
 }
@@ -362,7 +362,7 @@ async function back() {
   }
   record.value=undefined
   error.value=''
-  history.value=await api<Recitation[]>('/recitations').catch(()=>history.value)
+  history.value=await api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).catch(()=>history.value)
   if (query.has('record') || query.has('review')) location.hash='recite'
 }
 function reconnect() { if(record.value?.state==='DRAFT') void autosave() }

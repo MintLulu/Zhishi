@@ -5,5 +5,5 @@ export type { Classroom, Membership, Page, Session, User, UserProfile } from '..
 
 const key = 'zhishi.admin'
 export const session = reactive(initialState(key))
-export const { api, blob, media, setUser, signIn, signOut, logout, loadClasses, selectClass, joinClass } =
+export const { api, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass } =
   createClient(session, key, import.meta.env.VITE_API_BASE_URL)

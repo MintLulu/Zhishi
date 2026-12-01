@@ -27,13 +27,14 @@ public class Recitations {
 
     @GetMapping("/recitations")
     public Object list(@RequestParam(required=false) String classId) {
-        if (classId!=null) scope.require(identifier(classId,"classId"));
+        String classroom = classId == null || classId.isBlank() ? ClassScope.currentClass() : identifier(classId,"classId");
+        scope.require(classroom);
         return db.list("""
             SELECT r.id,r.mode,r.state,r.updated,v.title,v.version,m.class_id AS classId,v.id AS versionId
             FROM recitations r JOIN material_versions v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-            WHERE r.owner_id=? AND r.state<>'DELETED' AND (? IS NULL OR m.class_id=?)
+            WHERE r.owner_id=? AND r.state<>'DELETED' AND m.class_id=?
             ORDER BY r.updated DESC LIMIT 250
-            """,viewer().id(),classId,classId);
+            """,viewer().id(),classroom);
     }
 
     @GetMapping("/recitations/{id}")
@@ -74,13 +75,13 @@ public class Recitations {
         var existing=db.find("SELECT user_id,version_id,mode,deleted FROM recitation WHERE id=? FOR UPDATE",id);
         if (existing.isPresent()) {
             var row=existing.get();
-            if (!owner.equals(row.get("user_id")) || Boolean.TRUE.equals(row.get("deleted"))) throw missing();
+            if (!owner.equals(row.get("user_id")) || Store.bool(row.get("deleted"))) throw missing();
             if (!versionId.equals(row.get("version_id")) || !mode.equals(row.get("mode"))) throw revision();
             return detail(id);
         }
         db.row("SELECT id FROM material_version WHERE id=? FOR UPDATE",versionId);
         var version=materials.version(versionId);
-        if (Boolean.TRUE.equals(version.get("archived"))) throw missing();
+        if (Store.bool(version.get("archived"))) throw missing();
         if (!"READY".equals(version.get("parseStatus")) || materials.pointRows(versionId).isEmpty()) {
             throw new ApiProblem(422,"NO_KNOWLEDGE_POINTS","版本尚未准备好复述");
         }
@@ -124,7 +125,7 @@ public class Recitations {
         var row=lock(id);
         String body=str(input,"body",160000,false);
         int revision=integer(input,"revision",1,Integer.MAX_VALUE-1);
-        if (!"DRAFT".equals(row.get("state")) || Boolean.TRUE.equals(row.get("assessment_started")) || revision!=((Number)row.get("revision")).intValue()) throw revision();
+        if (!"DRAFT".equals(row.get("state")) || Store.bool(row.get("assessment_started")) || revision!=((Number)row.get("revision")).intValue()) throw revision();
         db.run("UPDATE recitation SET body=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",body,id);
         return detail(id);
     }
@@ -133,7 +134,7 @@ public class Recitations {
     @Transactional
     public Map<String,Object> evaluate(@PathVariable String id,@RequestBody(required=false) Map<String,Object> input) {
         var row=lock(id);
-        if ("DRAFT".equals(row.get("state")) && !Boolean.TRUE.equals(row.get("assessment_started"))) {
+        if ("DRAFT".equals(row.get("state")) && !Store.bool(row.get("assessment_started"))) {
             if (input!=null && input.containsKey("revision")
                     && integer(input,"revision",1,Integer.MAX_VALUE-1)!=((Number)row.get("revision")).intValue()) throw revision();
             if (((String)row.get("body")).isBlank()) throw bad("请先填写复述");
@@ -160,6 +161,7 @@ public class Recitations {
     public Object saveAssessments(@PathVariable String id,@RequestBody Map<String,Object> input) {
         var row=lock(id);
         if (!"DRAFT".equals(row.get("state"))) throw revision();
+        ensureNonBlankBody((String) row.get("body"));
         if (!(input.get("items") instanceof List<?> entries) || entries.size()>100) throw bad("自评列表无效");
         var pointIds=materials.pointRows((String)row.get("version_id")).stream().map(p->p.get("id")).toList();
         var ratings=new LinkedHashMap<String,String>();
@@ -169,8 +171,16 @@ public class Recitations {
                     || !pointIds.contains(point) || ratings.putIfAbsent(point,result)!=null) throw bad("自评知识点或结果无效");
         }
         writeAssessments(id,ratings);
-        db.run("UPDATE recitation SET assessment_started=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        if (!Store.bool(row.get("assessment_started"))) {
+            db.run("UPDATE recitation SET assessment_started=TRUE,revision=revision+1,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        } else {
+            db.run("UPDATE recitation SET updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        }
         return Map.of("items",assessmentRows(id));
+    }
+
+    public static void ensureNonBlankBody(String body) {
+        if (body == null || body.isBlank()) throw bad("请先填写复述");
     }
 
     private void writeAssessments(String id,Map<String,String> ratings) {

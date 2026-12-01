@@ -18,7 +18,7 @@ public class Preferences {
             SELECT theme,font_size,avatar,focus_goal,review_goal,reminders FROM learner_preferences WHERE owner_id=?
             """,viewer().id()).map(row->new Settings((String)row.get("theme"),(String)row.get("font_size"),
             (String)row.get("avatar"),((Number)row.get("focus_goal")).intValue(),((Number)row.get("review_goal")).intValue(),
-            Boolean.TRUE.equals(row.get("reminders")))).orElse(new Settings("SYSTEM","NORMAL","INITIAL",25,3,true));
+            Store.bool(row.get("reminders")))).orElse(new Settings("SYSTEM","NORMAL","INITIAL",25,3,true));
     }
     @PutMapping @Transactional
     public Settings update(@RequestBody Map<String,Object> input) {
@@ -38,8 +38,11 @@ public class Preferences {
     }
     @DeleteMapping("/sessions") @Transactional
     public Object revokeOtherSessions(@RequestHeader("Authorization") String auth) {
+        if (!auth.regionMatches(true, 0, "Bearer ", 0, 7)) throw bad("令牌格式无效");
+        String token = auth.substring(7).strip();
+        if (token.isEmpty()) throw bad("令牌格式无效");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
-        return Map.of("revoked",db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND access_digest<>? AND revoked=FALSE",viewer().id(),digest(auth.substring(7))));
+        return Map.of("revoked",db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND access_digest<>? AND revoked=FALSE",viewer().id(),digest(token)));
     }
     @GetMapping("/export") @Transactional(readOnly=true)
     public Object export() {
@@ -50,7 +53,8 @@ public class Preferences {
             "studies",db.list("SELECT id,mode,goal,confirmed_ms,summary,ended_at FROM studies WHERE owner_id=? AND state<>'DELETED'",owner),
             "reviews",db.list("SELECT version_id,point_idx,rating,due,state,note FROM reviews WHERE owner_id=?",owner),
             "keywords",db.list("SELECT version_id AS versionId,term FROM student_keyword WHERE user_id=? ORDER BY version_id,created_at,id",owner),
-            "courses",db.list("SELECT id,title,description,archived FROM library_courses WHERE owner_id=?",owner),
+            "courses",db.list("SELECT id,title,description,archived FROM library_courses WHERE owner_id=?",owner)
+                .stream().map(row->db.booleans(row,"archived")).toList(),
             "notes",db.list("""
                 SELECT n.id,n.title,n.body,n.chapter_id FROM library_notes n JOIN library_chapters h ON h.id=n.chapter_id
                 JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?

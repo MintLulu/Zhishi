@@ -4,7 +4,8 @@
 **/target
 **/.runtime
 **/.dart_tool
-**/build
+**/.gradle
+**/local.properties
 **/test-results
 **/playwright-report
 **/*.log
@@ -13,3 +14,8 @@
 **/*.sql.gz
 **/*.zip
 !**/.env.example
+student-app/
+docs/
+scripts/
+.agents/
+*.xml

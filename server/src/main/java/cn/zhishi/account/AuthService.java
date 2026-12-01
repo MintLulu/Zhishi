@@ -11,21 +11,24 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AuthService {
     private static final Set<String> FORBIDDEN = Set.of("role", "status", "userId", "passwordHash");
     private final Store db;
     private final PasswordEncoder passwords;
+    private final TransactionTemplate tx;
     private final String dummy;
     private final int accessMinutes;
     private final int refreshDays;
 
-    public AuthService(Store db, PasswordEncoder passwords,
+    public AuthService(Store db, PasswordEncoder passwords, TransactionTemplate tx,
                        @Value("${app.access-token-minutes:15}") int accessMinutes,
                        @Value("${app.refresh-token-days:7}") int refreshDays) {
         this.db = db;
         this.passwords = passwords;
+        this.tx = tx;
         this.dummy = passwords.encode(UUID.randomUUID().toString());
         this.accessMinutes = accessMinutes;
         this.refreshDays = refreshDays;
@@ -49,19 +52,25 @@ public class AuthService {
         return issue(id);
     }
 
-    @Transactional
     public Map<String, Object> login(Map<String, Object> input) {
         String account = Tokens.accountNorm(text(input, "account", 254, true));
         String password = raw(input, "password");
         if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("password","UTF-8 编码最多 72 字节");
         }
-        var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=? FOR UPDATE", account);
+        var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=?", account);
         boolean matches = passwords.matches(password, row.map(r -> "" + r.get("password_hash")).orElse(dummy));
         if (!matches || row.isEmpty() || !"ACTIVE".equals(row.get().get("status"))) {
             throw unauthenticated("INVALID_CREDENTIALS", "账号或密码错误");
         }
-        return issue("" + row.get().get("id"));
+        String userId = "" + row.get().get("id");
+        return tx.execute(status -> {
+            var active = db.find("SELECT id,status FROM app_user WHERE id=?", userId);
+            if (active.isEmpty() || !"ACTIVE".equals(active.get().get("status"))) {
+                throw unauthenticated("INVALID_CREDENTIALS", "账号或密码错误");
+            }
+            return issue(userId);
+        });
     }
 
     @Transactional
@@ -102,17 +111,27 @@ public class AuthService {
             new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status")));
     }
 
-    @Transactional
     public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
-        var user=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
         String old=raw(input,"oldPassword");
-        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,(String)user.get("password_hash"))) {
+        if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
+            throw validation("oldPassword","UTF-8 编码最多 72 字节");
+        }
+        String newPassword=password(Map.of("password",raw(input,"newPassword")));
+        var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
+        String currentHash=(String)user.get("password_hash");
+        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
             throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
         }
-        String password=password(Map.of("password",raw(input,"newPassword")));
-        db.run("UPDATE app_user SET password_hash=? WHERE id=?",passwords.encode(password),userId);
-        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
-        return issue(userId);
+        String encoded=passwords.encode(newPassword);
+        return tx.execute(status -> {
+            var locked=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
+            if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
+                throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+            }
+            db.run("UPDATE app_user SET password_hash=? WHERE id=?",encoded,userId);
+            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
+            return issue(userId);
+        });
     }
 
     private Map<String, Object> issue(String userId) {

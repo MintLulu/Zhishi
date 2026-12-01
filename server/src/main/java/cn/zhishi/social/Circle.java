@@ -104,6 +104,7 @@ public class Circle {
     public Object create(@RequestBody Map<String,Object> input) {
         String kind=choice(input,"kind","RECITATION","STUDY");
         String record=identifier(input,"recordId");
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         String reason=shareReason(kind,record,true);
         boolean clientId=input.containsKey("id");
         String id=clientId ? identifier(input,"id") : uuid();
@@ -146,11 +147,15 @@ public class Circle {
 
     private String shareReason(String kind,String id,boolean lock) {
         if ("STUDY".equals(kind)) return studies.shareReason(id,lock);
+        if (lock) {
+            db.row("SELECT id FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE FOR UPDATE",id,viewer().id());
+        }
         var row=db.row("""
             SELECT r.state,r.text,JSON_LENGTH(r.ratings) AS ratingCount,JSON_LENGTH(v.points) AS pointCount
             FROM recitations r JOIN material_versions v ON v.id=r.version_id
-            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED'
-            """,id,viewer().id());
+            JOIN material m ON m.id=v.material_id
+            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED' AND m.class_id=?
+            """,id,viewer().id(),viewer().cohort());
         if (!"COMPLETE".equals(row.get("state"))) return "请完成复述和知识点自评";
         if (row.get("text").toString().isBlank()) return "请填写复述正文";
         if (!(row.get("ratingCount") instanceof Number ratings) || ratings.intValue()==0
@@ -301,6 +306,7 @@ public class Circle {
 
     @PostMapping("/images")
     public Object upload(@RequestParam("file") MultipartFile file) {
+        postImages.ensureCapacity(viewer().id());
         return postImages.save(viewer().id(),PostImages.read(file));
     }
 

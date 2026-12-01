@@ -72,7 +72,7 @@ public class ClassSocial {
         return db.list("""
             SELECT id,title,body,visible,created FROM class_announcements WHERE cohort=?
             ORDER BY created DESC,id DESC LIMIT 150
-            """,viewer().cohort());
+            """,viewer().cohort()).stream().map(row->db.booleans(row,"visible")).toList();
     }
 
     @PostMapping("/announcements") @Transactional
@@ -97,7 +97,7 @@ public class ClassSocial {
     @DeleteMapping("/announcements/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
         var announcement=db.row("SELECT visible FROM class_announcements WHERE id=? AND cohort=? FOR UPDATE",id,viewer().cohort());
-        if (Boolean.TRUE.equals(announcement.get("visible"))) {
+        if (Store.bool(announcement.get("visible"))) {
             db.run("UPDATE class_announcements SET visible=FALSE WHERE id=?",id);
             audit("ANNOUNCEMENT_WITHDRAW",id,"撤回班级公告");
         }

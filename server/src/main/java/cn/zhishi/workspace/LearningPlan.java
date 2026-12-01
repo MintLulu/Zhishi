@@ -30,7 +30,8 @@ public class LearningPlan {
 
     @GetMapping public Object list() {
         return Map.of("today",LocalDate.now(zone),"tasks",db.list(COLUMNS+
-            " ORDER BY t.completed_at IS NOT NULL,FIELD(t.priority,'HIGH','NORMAL','LOW'),t.due IS NULL,t.due,t.created DESC",viewer().id()));
+            " ORDER BY t.completed_at IS NOT NULL,FIELD(t.priority,'HIGH','NORMAL','LOW'),t.due IS NULL,t.due,t.created DESC",viewer().id())
+            .stream().map(row->db.booleans(row,"done")).toList());
     }
 
     @PostMapping @Transactional
@@ -39,7 +40,7 @@ public class LearningPlan {
         String id=identifier(input,"id");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",owner);
         var replay=db.find(COLUMNS+" AND t.id=?",owner,id);
-        if(replay.isPresent()) return replay.get();
+        if(replay.isPresent()) return db.booleans(replay.get(),"done");
 
         String parent=optionalId(input,"parentId");
         if(parent!=null) db.row("SELECT id FROM learning_tasks WHERE owner_id=? AND id=? AND kind='TASK' AND parent_id IS NULL AND completed_at IS NULL FOR UPDATE",owner,parent);
@@ -56,7 +57,7 @@ public class LearningPlan {
         String sourceId=review!=null?review:comment!=null?comment:assignment;
         if(sourceKind!=null) {
             var linked=db.find(COLUMNS+" AND t.source_kind=? AND t.source_id=?",owner,sourceKind,sourceId);
-            if(linked.isPresent()) return linked.get();
+            if(linked.isPresent()) return db.booleans(linked.get(),"done");
             if(review!=null) db.row("SELECT id FROM reviews WHERE id=? AND owner_id=?",review,owner);
             else if(assignment!=null) db.row("SELECT id FROM class_assignments WHERE id=? AND cohort=? AND state='VISIBLE'",assignment,viewer().cohort());
             else db.row("""
@@ -107,7 +108,7 @@ public class LearningPlan {
         return ok();
     }
 
-    private Map<String,Object> item(String id) { return db.row(COLUMNS+" AND t.id=?",viewer().id(),id); }
+    private Map<String,Object> item(String id) { return db.booleans(db.row(COLUMNS+" AND t.id=?",viewer().id(),id),"done"); }
     private String course(Map<String,Object> input) {
         String id=optionalId(input,"courseId");
         if(id!=null) db.row("SELECT id FROM library_courses WHERE id=? AND owner_id=? AND archived=FALSE",id,viewer().id());

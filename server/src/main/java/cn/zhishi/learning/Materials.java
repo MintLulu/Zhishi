@@ -325,6 +325,7 @@ public class Materials {
     private Map<String,Object> format(Map<String,Object> row) {
         var result=new LinkedHashMap<>(row);
         result.replaceAll((key,value) -> value instanceof Timestamp time ? time.toInstant().toString() : value);
+        db.booleans(result, "archived");
         result.put("points",pointRows((String)row.get("versionId")).stream().map(point->point.get("pointText")).toList());
         return result;
     }
