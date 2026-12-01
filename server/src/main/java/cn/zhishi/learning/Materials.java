@@ -1,6 +1,8 @@
 package cn.zhishi.learning;
 
 import cn.zhishi.classes.ClassScope;
+import cn.zhishi.material.KnowledgePointParser;
+import cn.zhishi.material.ParseStatus;
 import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
@@ -27,7 +29,10 @@ public class Materials {
         """;
     private final Store db;
     private final ClassScope scope;
-    public Materials(Store db, ClassScope scope) { this.db=db; this.scope=scope; }
+    private final KnowledgePointParser parser;
+    public Materials(Store db, ClassScope scope, KnowledgePointParser parser) {
+        this.db=db; this.scope=scope; this.parser=parser;
+    }
 
     @GetMapping("/materials")
     public Object list(@RequestParam(required=false) String classId, @RequestParam(required=false) String sourceType,
@@ -164,16 +169,25 @@ public class Materials {
         String mode=input.containsKey("parseMode") ? choice(input,"parseMode","MANUAL","AUTO") : "MANUAL";
         String course=input.containsKey("course") ? str(input,"course",80,false) : previousCourse;
         var points=input.containsKey("points") ? strings(input,"points",100,500).stream().distinct().toList() : List.<String>of();
-        String status=points.isEmpty() ? ("AUTO".equals(mode) ? "PROCESSING_FAILED" : "AWAITING_POINTS") : "READY";
-        if (!points.isEmpty()) mode="MANUAL";
+        String status=ParseStatus.READY.name();
+        String origin="MANUAL";
+        if (!points.isEmpty()) {
+            mode="MANUAL";
+        } else if ("AUTO".equals(mode)) {
+            points=parser.parse(body).points();
+            origin="AUTO";
+            status=(points.isEmpty() ? ParseStatus.PROCESSING_FAILED : ParseStatus.AWAITING_CONFIRMATION).name();
+        } else {
+            status=ParseStatus.AWAITING_POINTS.name();
+        }
         String versionId=uuid();
         db.run("""
             INSERT INTO material_version(id,material_id,version_no,title,extracted_text,checksum,parse_mode,parse_status,created_by,course)
             VALUES(?,?,?,?,?,?,?,?,?,?)
             """,versionId,id,number,title,body,digest(body),mode,status,current().id(),course.isBlank()?"未分类":course);
         for(int i=0;i<points.size();i++) {
-            db.run("INSERT INTO knowledge_point(id,version_id,point_text,position_no,origin) VALUES(?,?,?,?,'MANUAL')",
-                uuid(),versionId,points.get(i),i+1);
+            db.run("INSERT INTO knowledge_point(id,version_id,point_text,position_no,origin) VALUES(?,?,?,?,?)",
+                uuid(),versionId,points.get(i),i+1,origin);
         }
         db.run("UPDATE material SET current_version_id=? WHERE id=?",versionId,id);
         return detail(id);
@@ -244,8 +258,9 @@ public class Materials {
             db.run("INSERT INTO knowledge_point(id,version_id,point_text,position_no,origin) VALUES(?,?,?,?,?)",
                 point.id(),versionId,point.text(),point.position(),point.origin());
         }
-        db.run("UPDATE material_version SET parse_status=?,parse_mode='MANUAL' WHERE id=?",
-            validated.isEmpty()?"AWAITING_POINTS":"READY",versionId);
+        db.run("UPDATE material_version SET parse_status=?,parse_mode=CASE WHEN ? THEN 'MANUAL' ELSE parse_mode END WHERE id=?",
+            validated.isEmpty()?"AWAITING_POINTS":"READY",
+            validated.stream().noneMatch(point -> "AUTO".equals(point.origin())),versionId);
         return Map.of("items",pointRows(versionId));
     }
 

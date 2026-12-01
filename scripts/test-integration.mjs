@@ -44,7 +44,22 @@ const material = await api('/materials', {
   body: { classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS',
     title: 'Cache', content: 'A cache stores reusable data.', parseMode: 'AUTO' }
 });
-assert.equal(material.parseStatus,'PROCESSING_FAILED');
+assert.equal(material.parseStatus,'AWAITING_CONFIRMATION');
+assert.equal(material.parseMode,'AUTO');
+const suggestions = await api('/material-versions/' + material.currentVersionId + '/knowledge-points', {token});
+assert.ok(suggestions.items.length > 0);
+assert.ok(suggestions.items.every(point=>point.origin==='AUTO'));
+await api('/recitations', {token,method:'POST',status:422,body:{versionId:material.currentVersionId,mode:'HINT'}});
+await api('/material-versions/' + material.currentVersionId + '/knowledge-points', {
+  token,method:'PUT',body:{items:suggestions.items.map(({id,pointText,positionNo})=>({id,pointText,positionNo}))}
+});
+const autoVersion = await api('/material-versions/'+material.currentVersionId,{token});
+assert.equal(autoVersion.parseStatus,'READY');
+assert.equal(autoVersion.parseMode,'AUTO');
+const kept = await api('/material-versions/'+material.currentVersionId+'/knowledge-points',{token});
+assert.deepEqual(kept.items.map(p=>[p.id,p.origin]),suggestions.items.map(p=>[p.id,p.origin]));
+const failed = await api('/materials', {token,method:'POST',status:201,body:{classId,title:'Unparseable',content:'??? ���',parseMode:'AUTO'}});
+assert.equal(failed.parseStatus,'PROCESSING_FAILED');
 await api('/materials/' + material.id, { token: peer.token, status: 404 });
 const versionId = material.currentVersionId;
 const { items: points } = await api('/material-versions/' + versionId + '/knowledge-points', {

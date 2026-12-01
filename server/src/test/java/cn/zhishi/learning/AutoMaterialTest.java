@@ -1,0 +1,100 @@
+package cn.zhishi.learning;
+
+import cn.zhishi.account.CurrentUser;
+import cn.zhishi.classes.ClassScope;
+import cn.zhishi.common.Store;
+import cn.zhishi.common.ApiSupport.ApiProblem;
+import cn.zhishi.material.LocalKnowledgePointParser;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AutoMaterialTest {
+    private static final String VERSION="11111111-1111-4111-8111-111111111111";
+    private final MemoryStore db=new MemoryStore();
+    private final ClassScope scope=new ClassScope(db) {
+        @Override public boolean permits(CurrentUser user,String id) { return true; }
+    };
+    private final Materials materials=new Materials(db,scope,new LocalKnowledgePointParser()) {
+        @Override public Map<String,Object> detail(String id) { return Map.of("id",id); }
+        @Override public Map<String,Object> version(String id) {
+            return Map.of("parseStatus",db.status,"archived",false);
+        }
+    };
+    @BeforeEach void login() {
+        SecurityContextHolder.getContext().setAuthentication(
+            new UsernamePasswordAuthenticationToken(new CurrentUser("owner","STUDENT","ACTIVE"),null,List.of()));
+    }
+    @AfterEach void logout() { SecurityContextHolder.clearContext(); }
+
+    private void append(String text,String mode,List<String> points) {
+        ReflectionTestUtils.invokeMethod(materials,"append","material",1,"course",
+            Map.of("title","测试材料","content",text,"parseMode",mode,"points",points));
+    }
+    @Test void autoRequiresConfirmationAndRetainsOrigins() {
+        append("# 缓存工作原理\n- 数据复用策略\n- 空间换时间法","AUTO",List.of());
+        assertEquals("AUTO",db.mode);
+        assertEquals("AWAITING_CONFIRMATION",db.status);
+        assertEquals(3,db.points.size());
+        assertTrue(db.points.stream().allMatch(p->p.get("origin").equals("AUTO")));
+        var items=db.points.stream().map(point->Map.of("id",point.get("id"),
+            "pointText",point.get("pointText"),"positionNo",point.get("positionNo"))).toList();
+        var ids=db.points.stream().map(p->p.get("id")).toList();
+        materials.replacePoints(VERSION,Map.of("items",items));
+        assertEquals("READY",db.status);
+        assertEquals("AUTO",db.mode);
+        assertEquals(ids,db.points.stream().map(p->p.get("id")).toList());
+        assertTrue(db.points.stream().allMatch(p->p.get("origin").equals("AUTO")));
+    }
+    @Test void failedAutoCanBeManuallyRepaired() {
+        append("??? ���","AUTO",List.of());
+        assertEquals("PROCESSING_FAILED",db.status);
+        assertTrue(db.points.isEmpty());
+        materials.replacePoints(VERSION,Map.of("items",List.of(Map.of("pointText","手动补充概念","positionNo",1))));
+        assertEquals("READY",db.status);
+        assertEquals("MANUAL",db.mode);
+        assertEquals("MANUAL",db.points.getFirst().get("origin"));
+    }
+    @Test void suppliedPointsRemainManualAndEmptyConfirmationClosesGate() {
+        append("自动提取不得覆盖明确给出的手动知识点","AUTO",List.of("手动知识概念"));
+        assertEquals("MANUAL",db.mode);
+        assertEquals("READY",db.status);
+        materials.replacePoints(VERSION,Map.of("items",List.of()));
+        assertEquals("AWAITING_POINTS",db.status);
+    }
+    @Test void everyNonReadyStatusRejectsRecitation() {
+        var recitations=new Recitations(db,materials,null,null,scope);
+        for(String state:List.of("AWAITING_POINTS","PROCESSING","AWAITING_CONFIRMATION","PROCESSING_FAILED")) {
+            db.status=state;
+            var problem=assertThrows(ApiProblem.class,()->ReflectionTestUtils.invokeMethod(
+                recitations,"createDraft","draft",Map.of("versionId",VERSION,"mode","HINT"),""));
+            assertEquals(422,problem.status);
+        }
+    }
+
+    private static class MemoryStore extends Store {
+        String mode,status;
+        final List<Map<String,Object>> points=new ArrayList<>();
+        MemoryStore() { super(null,null); }
+        @Override public Map<String,Object> row(String sql,Object...args) {
+            return Map.of("material_id","material","uploader_id","owner","class_id","class",
+                "source_type","STUDENT_PERSONAL");
+        }
+        @Override public Optional<Map<String,Object>> find(String sql,Object...args) { return Optional.empty(); }
+        @Override public long count(String sql,Object...args) { return 0; }
+        @Override public List<Map<String,Object>> list(String sql,Object...args) { return List.copyOf(points); }
+        @Override public int run(String sql,Object...args) {
+            if(sql.contains("INSERT INTO material_version")) {mode=(String)args[6];status=(String)args[7];}
+            if(sql.contains("DELETE FROM knowledge_point")) points.clear();
+            if(sql.contains("INSERT INTO knowledge_point")) points.add(Map.of(
+                "id",args[0],"pointText",args[2],"positionNo",args[3],"origin",args[4]));
+            if(sql.contains("UPDATE material_version SET parse_status")) {
+                status=(String)args[0]; if(Boolean.TRUE.equals(args[1])) mode="MANUAL";
+            }
+            return 1;
+        }
+    }
+}

@@ -22,6 +22,7 @@ const chapter=computed(()=>selected.value?.chapters.find(item=>item.id===activeC
 const materials=ref<Material[]>([])
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
+const parseMode=ref('MANUAL')
 const form=ref({title:'',description:'',body:'',question:'',answer:'',points:'',source:'',materialId:'',requestId:''})
 const loading=ref(false)
 const busy=ref(false)
@@ -119,8 +120,8 @@ async function save() {
       }
       case 'import': {
         const points=value.points.split('\n').map(item=>item.trim()).filter(Boolean)
-        if(!points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
-        await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,
+        if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+        await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,parseMode:parseMode.value,
           source:value.source,requestId:value.requestId})
         break
       }
@@ -252,7 +253,7 @@ onMounted(()=>load(new URLSearchParams(props.route?.split('?')[1]).get('course')
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
         <label v-if="edit.kind==='note' || edit.kind==='import'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
-        <label v-if="edit.kind==='import'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label>
+        <label v-if="edit.kind==='import'">知识点提取方式<select v-model="parseMode"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="edit.kind==='import'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" :required="parseMode==='MANUAL'"></textarea></label>
       </template>
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
       <button class="primary" :disabled="busy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':'保存' }}</button>

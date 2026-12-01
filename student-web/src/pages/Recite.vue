@@ -42,6 +42,7 @@ const currentWords = ref<string[]>([])
 const titleField = ref('')
 const contentField = ref('')
 const pointsField = ref('')
+const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
 const aiEnabled = ref(false)
 const aiText = ref('')
@@ -59,7 +60,7 @@ type LocalDraft = { id:string; materialId:string; versionId:string; mode:string;
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<Recitation> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
-const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus === 'AWAITING_POINTS' || item.parseStatus === 'PROCESSING_FAILED')
+const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
 const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
@@ -312,15 +313,16 @@ function materialForm(item: Material | null) {
   course.value = item?.course && item.course!=='未分类' ? item.course : ''
   contentField.value = item?.content || ''
   pointsField.value = item?.points.join('\n') || ''
+  parseMode.value = 'MANUAL'
 }
 async function saveMaterial() {
   await act(async () => {
     const editing = editMaterial.value
     const points = pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
-    if (!points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
       ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
-      parseMode: 'MANUAL',
+      parseMode: parseMode.value,
       title:titleField.value,course:course.value,content:contentField.value,points,
       expectedVersionId:editing?.versionId,
     })
@@ -346,8 +348,12 @@ async function saveConfirmedPoints() {
   await act(async () => {
     const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
     if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    const existing = await knowledgePoints(item.versionId)
     await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
-      items: lines.map((pointText, index) => ({ pointText, positionNo: index + 1 })),
+      items: lines.map((pointText, index) => ({
+        ...(existing.find(point => point.pointText === pointText) ? { id: existing.find(point => point.pointText === pointText)!.id } : {}),
+        pointText, positionNo: index + 1,
+      })),
     })
     const refreshed = await api<Material>('/materials/' + item.id)
     const updated = refreshed.versionId === item.versionId
@@ -446,7 +452,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="option" :class="{chosen:mode==='HINT'}" @click="mode='HINT'"><Eye :size="20" /><strong>提示模式</strong><small>复述时显示关键词</small></button>
         <button class="option" :class="{chosen:mode==='CHALLENGE'}" @click="mode='CHALLENGE'"><EyeOff :size="20" /><strong>挑战模式</strong><small>独立回忆后按知识点自评</small></button>
       </div>
-      <button class="primary block" :disabled="busy" @click="start">开始复述 <ArrowRight :size="18" /></button>
+      <button class="primary block" :disabled="busy || needsPoints(selected)" @click="start">开始复述 <ArrowRight :size="18" /></button>
       </template>
     </section>
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
@@ -483,7 +489,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <button class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" :required="parseMode==='MANUAL'"></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
   </Dialog>
   <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
     <form @submit.prevent="saveConfirmedPoints">
