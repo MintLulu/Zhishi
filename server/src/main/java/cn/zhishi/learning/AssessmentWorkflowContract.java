@@ -16,18 +16,23 @@ final class AssessmentWorkflowContract {
     private static final String ORDINAL_NUMBER = "([0-9]{1,3}|[一二两三四五六七八九十]{1,3})";
     private static final String ORDINAL_POINT = "第\\s*" + ORDINAL_NUMBER + "\\s*(?:个|项|点|条)";
     private static final String REQUEST_PREFIX =
-        "(?:(?:请帮我|请你|请|麻烦你|麻烦|帮我|我想|我希望|能不能|能否|可以|能|先)\\s*)?";
+        "(?:(?:请帮我|请你|请|麻烦你|麻烦|帮我|我想|我希望|能不能|能否|可以|能|然后|先|再)\\s*)?";
     private static final String POINT_REFERENCE = "(?:本项|这(?:一)?[项个点]|该[项点]|它|" + ORDINAL_POINT + ")";
+    private static final String GRADE_ACTION = "(?:改评为|调整为|修改为|改成|改为|改到|设为|标为|选为|评为)"
+        + "\\s*[「“]?(?<grade>掌握|存疑|遗漏)[」”]?";
     private static final Pattern SET_GRADE = Pattern.compile(
         REQUEST_PREFIX + "(?:(?:把|将|给)\\s*)?(?:[“「]?" + POINT_REFERENCE + "[”」]?\\s*)?"
-        + "(?:改评为|调整为|修改为|改成|改为|改到|设为|标为|选为|评为)\\s*[「“]?"
-        + "(?<grade>掌握|存疑|遗漏)[」”]?(?:吧|吗|好吗)?[。！？!?\\s]*"
-    );
+        + GRADE_ACTION + "(?:吧|吗|好吗)?[。！？!?\\s]*");
+    private static final Pattern GRADE_MENTION = Pattern.compile(GRADE_ACTION);
+    private static final Pattern QUESTION_END = Pattern.compile("(?:吗|[？?])[？?！!\\s]*$");
+    private static final Pattern POLITE_REQUEST = Pattern.compile("请|麻烦|帮我|我想|我希望|能|可以");
     private static final Pattern REVIEW = Pattern.compile(
         REQUEST_PREFIX + "(?:重新看|重新评|重新判|再评|重评|重看|再看看)");
-    private static final Pattern QUESTION = Pattern.compile("为什么|为何|什么原因|原因是什么|请解释|解释一下|什么意思|假设|如果|会怎样|怎么把|如何把|怎样把");
-    private static final Pattern REPORT = Pattern.compile("(?:老师|同学|文档|材料|课件)(?:刚刚?|之前|曾)?(?:说|讲|写|提到)|举例说|示例是|转述|原话");
-    private static final Pattern DENIAL = Pattern.compile("(?:没有要求|没要求|并不是要|不是要|不要|不用|不必|不需要|先不|先别|别把|不想要?).*(?:改|调整|设为|重新看|重新评|再评|重评)");
+    private static final Pattern QUESTION = Pattern.compile("为什么|为何|什么原因|原因是什么|请解释|解释一下|什么意思|会怎样|怎么把|如何把|怎样把");
+    private static final Pattern REPORT = Pattern.compile("(?:老师|同学|有人|别人|文档|材料|课件)(?:刚刚?|之前|曾)?(?:说|讲|写|提到|建议)|举例说|示例是|转述|引述|引用|原话|听(?:人|同学|老师|别人)?说|听到");
+    private static final Pattern HYPOTHETICAL = Pattern.compile("如果(?!\\s*(?:可以|方便))|假如|假设|倘若|要是|举个例");
+    private static final Pattern PERSONAL_CONTEXT = Pattern.compile("我(?:理解|明白|知道|清楚|不是在问|补充|想说明|(?:其实|刚才|已经)(?:已经)?(?:讲|说|提|写))|如果(?:可以|方便)");
+    private static final Pattern DENIAL = Pattern.compile("(?:没有要求|没要求|没让|并不是要|不是要|不要|不用|不必|不需要|先不|先别|别把|不想要?).*(?:改|调整|设为|重新看|重新评|再评|重评)");
     private static final Pattern ORDINAL = Pattern.compile(ORDINAL_POINT);
     private static final Map<String, String> GRADES = Map.of("掌握", "MASTERED", "存疑", "UNSURE", "遗漏", "MISSED");
 
@@ -83,31 +88,42 @@ final class AssessmentWorkflowContract {
                 }
             }
         }
-        if (REPORT.matcher(directive).find()) return new ChatScope("EXPLAIN", target, null);
+        if (REPORT.matcher(directive).find() || HYPOTHETICAL.matcher(directive).find()) {
+            return new ChatScope("EXPLAIN", target, null);
+        }
 
         String result = null;
         boolean asksForReview = false;
         boolean conflicting = false;
         boolean denied = false;
         boolean explanatory = false;
+        boolean unclearLead = false;
+        boolean unmatchedGrade = false;
         for (String text : directive.split("[，,；;。\\n]+")) {
             String clause = text.strip();
+            if (clause.isEmpty()) continue;
             denied |= DENIAL.matcher(clause).find();
-            if (QUESTION.matcher(clause).find()) {
-                explanatory = true;
-                continue;
-            }
+            boolean asksQuestion = QUESTION.matcher(clause).find()
+                || QUESTION_END.matcher(clause).find() && !POLITE_REQUEST.matcher(clause).lookingAt();
             var grade = SET_GRADE.matcher(clause);
-            if (grade.matches()) {
+            if (!asksQuestion && grade.matches()) {
                 String next = GRADES.get(grade.group("grade"));
                 conflicting |= result != null && !result.equals(next);
                 result = next;
+            } else if (!asksQuestion && REVIEW.matcher(clause).lookingAt()) {
+                asksForReview = true;
+            } else {
+                explanatory |= asksQuestion;
+                unmatchedGrade |= !asksQuestion && GRADE_MENTION.matcher(clause).find();
+                if (result == null && !asksForReview && !PERSONAL_CONTEXT.matcher(clause).lookingAt()) {
+                    unclearLead = true;
+                }
             }
-            asksForReview |= REVIEW.matcher(clause).lookingAt();
         }
 
         if (result != null || asksForReview) {
-            if (target == null || denied || conflicting || result != null && asksForReview) {
+            if (target == null || denied || conflicting || unclearLead || unmatchedGrade
+                    || result != null && asksForReview) {
                 return new ChatScope("CLARIFY", target, null);
             }
             return new ChatScope(result != null ? "SET" : "REVIEW", target, result);

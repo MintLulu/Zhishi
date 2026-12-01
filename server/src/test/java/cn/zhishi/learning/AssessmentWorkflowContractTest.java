@@ -96,6 +96,29 @@ class AssessmentWorkflowContractTest {
         assertEquals("REVIEW", AssessmentWorkflowContract.chatScope("请重新看，我其实提到了 A 等 B", "b", points).action());
     }
 
+    @Test
+    void keepsHypotheticalAndReportedActionsOutsideMutationScope() {
+        for (String phrase : List.of(
+                "有同学建议，把循环等待改为掌握。",
+                "有人建议，把循环等待改为掌握。",
+                "假如我说，把循环等待改为掌握。这句话会被识别吗？",
+                "如果我想演示，请把循环等待改为掌握。这算改档请求吗？",
+                "如果我这么说，把循环等待改成掌握。你会怎样理解？",
+                "有人建议，请重新看循环等待。",
+                "我想让你描述一种情况，把循环等待改成掌握。",
+                "我刚才听到一种说法，把循环等待改成掌握。",
+                "把循环等待改成掌握吗？")) {
+            var scope = AssessmentWorkflowContract.chatScope(phrase, null, points);
+            assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), scope).isEmpty(), phrase);
+        }
+        var conflict = AssessmentWorkflowContract.chatScope("把循环等待改成存疑，再把循环等待改成掌握。", null, points);
+        assertEquals("CLARIFY", conflict.action());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "UNSURE"), conflict).isEmpty());
+        assertTrue(AssessmentWorkflowContract.chatReply(change("b", "MASTERED"), conflict).isEmpty());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("我知道这个概念，请帮我把循环等待改为掌握。", null, points).action());
+        assertEquals("SET", AssessmentWorkflowContract.chatScope("如果可以，请把循环等待改成掌握。", null, points).action());
+    }
+
     private Map<String,String> advice(String id,String result,String source,String quote,String reason) {
         return Map.of("knowledgePointId", id, "result", result, "source", source, "quote", quote, "reason", reason);
     }
