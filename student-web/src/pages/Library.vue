@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Archive, BookOpen, FileText, Layers, Plus, ScanText, StickyNote, Upload } from 'lucide-vue-next'
 import { api, message, newId } from '../api'
 import { listMaterials } from '../materials'
+import { parseCourseware } from '../courseware'
 import Dialog from '../components/Dialog.vue'
 import type { Material } from '../types'
 
@@ -22,6 +23,18 @@ const chapter=computed(()=>selected.value?.chapters.find(item=>item.id===activeC
 const materials=ref<Material[]>([])
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
+const coursewareBusy=ref(false)
+const coursewareSummary=ref('')
+const coursewareWarning=ref('')
+let coursewareRequest=0
+function resetCourseware() {
+  ++coursewareRequest
+  coursewareBusy.value=false
+  coursewareSummary.value=''
+  coursewareWarning.value=''
+}
+watch(edit,resetCourseware,{flush:'sync'})
+onBeforeUnmount(resetCourseware)
 const parseMode=ref('MANUAL')
 const form=ref({title:'',description:'',body:'',question:'',answer:'',points:'',source:'',materialId:'',requestId:''})
 const loading=ref(false)
@@ -69,6 +82,7 @@ async function openCourse(id:string, preferredChapter?:string) {
   finally { if(revision===selection) loading.value=false }
 }
 function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:string;body?:string;question?:string;answer?:string}) {
+  resetCourseware()
   dialogError.value=''
   parseMode.value='MANUAL'
   edit.value={kind,id:item?.id}
@@ -81,22 +95,30 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
   }
 }
 async function readFile(event:Event) {
-  const file=(event.target as HTMLInputElement).files?.[0]
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
   if(!file)return
-  dialogError.value=''
+  const request=++coursewareRequest
+  coursewareBusy.value=true
+  coursewareSummary.value='';coursewareWarning.value='';dialogError.value=''
   try {
-    if(!/\.(txt|md|markdown)$/i.test(file.name)) throw new Error('请选择 TXT 或 Markdown 文件。')
-    if(file.size>64000) throw new Error('文件过大。可选择 16,000 字符以内的一段材料。')
-    const body=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-    if(body.trim().length>16000) throw new Error('材料内容超过 16,000 字符。')
-    form.value.body=body
-    form.value.source=file.name.slice(0,120)
-    if(!form.value.title) form.value.title=file.name.replace(/\.[^.]+$/,'').slice(0,120)
-  } catch(e) {
-    dialogError.value=e instanceof TypeError?'文件不是 UTF-8 文本，请另存为 UTF-8 后导入。':message(e)
+    const result=await parseCourseware(file)
+    if(request!==coursewareRequest||edit.value?.kind!=='import')return
+    form.value.body=result.content
+    form.value.source=result.source.slice(0,120)
+    if(!form.value.title)form.value.title=result.title.slice(0,120)
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!form.value.points.trim())parseMode.value='AUTO'
+    coursewareSummary.value=result.summary
+    coursewareWarning.value=result.warning
+  } catch(cause) {
+    if(request===coursewareRequest)dialogError.value=message(cause)
+  } finally {
+    if(request===coursewareRequest)coursewareBusy.value=false
   }
 }
 async function save() {
+  if(coursewareBusy.value)return
   const operation=edit.value
   if(!operation)return
   const courseId=selected.value?.id
@@ -250,14 +272,19 @@ onMounted(()=>load(new URLSearchParams(props.route?.split('?')[1]).get('course')
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
-        <label v-if="edit.kind==='import'">文件（TXT 或 Markdown）<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" @change="readFile" /></label>
+        <label v-if="edit.kind==='import'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
         <label v-if="edit.kind==='note' || edit.kind==='import'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
         <label v-if="edit.kind==='import'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="edit.kind==='import' && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import'" class="muted">保存后将由服务端自动提取知识点建议，请前往“知识复述”确认后再开始复述。</p>
       </template>
+      <template v-if="edit.kind==='import'">
+        <p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p>
+        <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
+        <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
+      </template>
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
-      <button class="primary" :disabled="busy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':'保存' }}</button>
+      <button class="primary" :disabled="busy || coursewareBusy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':'保存' }}</button>
     </form>
   </Dialog>
 </template>
