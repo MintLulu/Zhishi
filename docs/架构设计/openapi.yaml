@@ -10414,6 +10414,8 @@ components:
       properties:
         id: *id001
         ownerId: *id001
+        ownerDisplayName:
+          type: string
         classId: *id001
         sourceType:
           type: string
@@ -10431,6 +10433,8 @@ components:
         content:
           type: string
           maxLength: 160000
+        checksum:
+          type: string
         course:
           type: string
           maxLength: 80
@@ -10443,6 +10447,12 @@ components:
           type: integer
           minimum: 1
         archived: *id004
+        createdAt:
+          type: string
+          format: date-time
+        created:
+          type: string
+          format: date-time
         points:
           type: array
           items:
@@ -10457,6 +10467,7 @@ components:
           type: string
           enum:
           - AWAITING_POINTS
+          - PROCESSING
           - AWAITING_CONFIRMATION
           - PROCESSING_FAILED
           - READY
@@ -10617,6 +10628,7 @@ components:
           minimum: 0
         confirmedMs:
           type: integer
+          format: int64
           minimum: 0
         summary:
           type: string
