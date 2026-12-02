@@ -4,6 +4,7 @@ import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.*;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -23,7 +24,8 @@ public class Reviews {
         """;
     private final Store db;
     private final ZoneId zone;
-    public Reviews(Store db, @Value("${app.timezone}") String zone) { this.db=db; this.zone=ZoneId.of(zone); }
+    private final ExpressionAnalysis analysis;
+    public Reviews(Store db, @Value("${app.timezone}") String zone, ExpressionAnalysis analysis) { this.db=db; this.analysis=analysis; this.zone=ZoneId.of(zone); }
 
     @GetMapping public Object list() {
         return db.list(SELECT+"""
@@ -92,7 +94,8 @@ public class Reviews {
     public Object comparison(@PathVariable String id) {
         var task=view(check(id,false));
         String snapshot="""
-            SELECT r.id,r.body AS text,h.rating,h.created,v.version_no AS version
+            SELECT r.id,r.body AS text,r.mode,r.keyword_snapshot AS keywordSnapshot,
+                   h.rating,h.created,v.version_no AS version,r.version_id AS versionId
             FROM review_history h JOIN recitation r ON r.id=h.recitation_id
             JOIN material_version v ON r.version_id=v.id
             WHERE h.review_id=? AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND h.action IN ('ASSESS','PRACTICE')
@@ -105,10 +108,95 @@ public class Reviews {
         var latest=db.find(snapshot+" AND h.action='PRACTICE' ORDER BY h.created DESC,h.id DESC LIMIT 1",id,viewer().id());
         var result=new LinkedHashMap<String,Object>();
         result.put("task",task);
-        result.put("initial",initial.orElse(null));
-        result.put("latest",latest.orElse(null));
+        List<String> anchors=anchorTerms((String)task.get("point"));
+        var first=initial.map(row -> analyzedSnapshot(row,anchors));
+        var last=latest.map(row -> analyzedSnapshot(row,anchors));
+        result.put("initial",first.orElse(null));
+        result.put("latest",last.orElse(null));
+        result.put("diff",comparisonDiff(initial.orElse(null),latest.orElse(null),anchors));
         return result;
     }
+    private Map<String,Object> analyzedSnapshot(Map<String,Object> snapshot,List<String> anchors) {
+        var words=new ArrayList<String>();
+        if("HINT".equals(snapshot.get("mode"))) words.addAll(db.listJson(snapshot.get("keywordSnapshot")));
+        words.addAll(anchors);
+        var result=new LinkedHashMap<>(snapshot);
+        result.remove("keywordSnapshot");
+        result.put("analysis",analysis.analyze(Objects.toString(snapshot.get("text"),""),uniqueTerms(words)));
+        return result;
+    }
+
+    private Diff comparisonDiff(Map<String,Object> initial,Map<String,Object> latest,List<String> anchors) {
+        if(initial==null || latest==null) return new Diff(false,List.of(),List.of());
+        var words=new ArrayList<String>();
+        if("HINT".equals(initial.get("mode")) && "HINT".equals(latest.get("mode"))) {
+            words.addAll(db.listJson(initial.get("keywordSnapshot")));
+            words.addAll(db.listJson(latest.get("keywordSnapshot")));
+        }
+        words.addAll(anchors);
+        List<String> terms=uniqueTerms(words);
+        return diff(
+            analysis.analyze(Objects.toString(initial.get("text"),""),terms),
+            analysis.analyze(Objects.toString(latest.get("text"),""),terms));
+    }
+
+    private static List<String> anchorTerms(String point) {
+        if(point==null || point.isBlank()) return List.of();
+        var terms=new ArrayList<String>();
+        for(String term:point.split("[，、：:；;。\\s]+")) {
+            if(term.length()>=2 && term.length()<=120) terms.add(term);
+        }
+        return uniqueTerms(terms);
+    }
+
+    private static List<String> uniqueTerms(List<String> raw) {
+        var unique=new LinkedHashMap<String,String>();
+        for(String term:raw) {
+            if(term==null || term.isBlank()) continue;
+            unique.putIfAbsent(Normalizer.normalize(term,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT),term);
+        }
+        return List.copyOf(unique.values());
+    }
+
+    public record StructureEvolution(String kind,boolean initial,boolean latest,String status) {}
+    public record KeywordEvolution(String word,String initial,String latest,String status) {}
+    public record Diff(boolean comparable,List<StructureEvolution> structure,List<KeywordEvolution> keywords) {}
+
+    static Diff diff(ExpressionAnalysis.Result initial,ExpressionAnalysis.Result latest) {
+        if(initial==null || latest==null) return new Diff(false,List.of(),List.of());
+        var structure=new ArrayList<StructureEvolution>();
+        for(String kind:List.of("DEFINITION","REASON","EXAMPLE")) {
+            boolean before=initial.structure().stream().anyMatch(signal -> kind.equals(signal.kind()) && signal.detected());
+            boolean after=latest.structure().stream().anyMatch(signal -> kind.equals(signal.kind()) && signal.detected());
+            structure.add(new StructureEvolution(kind,before,after,
+                before ? (after?"KEPT":"REGRESSED") : (after?"GAINED":"MISSING")));
+        }
+        var before=new LinkedHashMap<String,ExpressionAnalysis.Keyword>();
+        var after=new LinkedHashMap<String,ExpressionAnalysis.Keyword>();
+        initial.keywords().forEach(word -> before.put(word.word().toLowerCase(Locale.ROOT),word));
+        latest.keywords().forEach(word -> after.put(word.word().toLowerCase(Locale.ROOT),word));
+        var words=new LinkedHashSet<>(before.keySet());
+        words.addAll(after.keySet());
+        var keywords=new ArrayList<KeywordEvolution>();
+        for(String key:words) {
+            String from=before.containsKey(key)?before.get(key).use():"NOT_FOUND";
+            String to=after.containsKey(key)?after.get(key).use():"NOT_FOUND";
+            String word=after.containsKey(key)?after.get(key).word():before.get(key).word();
+            int change=keywordLevel(to)-keywordLevel(from);
+            keywords.add(new KeywordEvolution(word,from,to,
+                change>0?"IMPROVED":change<0?"REGRESSED":"NOT_FOUND".equals(to)?"MISSING":"KEPT"));
+        }
+        return new Diff(true,List.copyOf(structure),List.copyOf(keywords));
+    }
+
+    private static int keywordLevel(String use) {
+        return switch(use) {
+            case "EXPANSION_CUE" -> 2;
+            case "MENTIONED" -> 1;
+            default -> 0;
+        };
+    }
+
     @PutMapping("/{id}") @Transactional
     public Object update(@PathVariable String id,@RequestBody Map<String,Object> input) {
         var current=check(id,true);
