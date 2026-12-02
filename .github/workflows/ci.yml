@@ -131,6 +131,7 @@ jobs:
       - run: node scripts/test-web-keepalive.mjs
       - run: node scripts/test-courseware-parser.mjs
       - run: node scripts/test-dev-launcher.mjs
+      - run: node scripts/test-phase1-workbench.mjs
       - run: npx playwright install --with-deps chrome
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome

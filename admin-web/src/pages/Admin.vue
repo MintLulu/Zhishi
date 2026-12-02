@@ -6,6 +6,8 @@ import { BookOpen, MessageSquare, Search, Users } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api/client'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
+import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
+import MarkdownView from '../components/MarkdownView.vue'
 import { parseCourseware } from '../courseware'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
@@ -59,7 +61,9 @@ function resetCourseware() {
 watch(editing,resetCourseware,{flush:'sync'})
 onBeforeUnmount(resetCourseware)
 const editingPoints=ref<Material>()
-const confirmPoints=ref('')
+const editingPointItems=ref<EditablePoint[]>([])
+const loadingPoints=ref(false)
+let pointsRequest=0
 const draft=ref({title:'',course:'',content:'',points:'',parseMode:'MANUAL'})
 const post=ref<Post>()
 const confirmation=ref<{label:string; path:string; method:string; data?:object}>()
@@ -171,24 +175,37 @@ async function saveMaterial() {
     editing.value=undefined;notice.value='材料版本已保存';await load()
   })
 }
-function openPoints(row:Material) {
-  editingPoints.value=row; modalError.value=''; confirmPoints.value=row.points.join('\n')
+async function openPoints(row:Material) {
+  const request=++pointsRequest
+  editingPoints.value=row; modalError.value=''
+  editingPointItems.value=row.points.map(pointText=>({pointText,origin:'MANUAL'}))
+  loadingPoints.value=true
+  try {
+    const {items} = await api<{items:{id:string;pointText:string;origin?:'AUTO'|'MANUAL'}[]}>('/material-versions/'+row.versionId+'/knowledge-points')
+    if(request!==pointsRequest||editingPoints.value?.versionId!==row.versionId) return
+    editingPointItems.value=items.map(point=>({id:point.id,pointText:point.pointText,origin:point.origin==='AUTO'?'AUTO':'MANUAL'}))
+  } catch(e) {
+    if(request===pointsRequest) modalError.value=message(e)
+  } finally {
+    if(request===pointsRequest) loadingPoints.value=false
+  }
 }
-async function savePoints() {
+function closePoints() {
+  ++pointsRequest
+  loadingPoints.value=false
+  editingPoints.value=undefined
+}
+async function savePoints(items:{id?:string;pointText:string}[]) {
   if(!editingPoints.value) return
   const target=editingPoints.value
   await act(async()=>{
-    const lines=[...new Set(confirmPoints.value.split('\n').map(x=>x.trim()).filter(Boolean))]
-    if(!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
-    const {items:existing} = await api<{items:{id:string;pointText:string}[]}>('/material-versions/'+target.versionId+'/knowledge-points')
-    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
     await api('/material-versions/'+target.versionId+'/knowledge-points','PUT',{
-      items: lines.map((pointText,index)=>({
-        ...(existingIds.has(pointText) ? {id:existingIds.get(pointText)} : {}),
-        pointText,positionNo:index+1,
+      items: items.map((entry,index)=>({
+        ...(entry.id ? {id:entry.id} : {}),
+        pointText:entry.pointText,positionNo:index+1,
       })),
     })
-    editingPoints.value=undefined; notice.value='知识点已确认保存'; await load()
+    closePoints(); notice.value='知识点已确认保存'; await load()
   })
 }
 const needsPoints=(row:Material)=>!row.points.length || row.parseStatus!=='READY'
@@ -281,15 +298,17 @@ onMounted(()=>load())
   <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
     <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy || coursewareBusy">保存版本</button></form>
   </Dialog>
-  <Dialog v-if="editingPoints" title="维护本版本知识点" @close="editingPoints=undefined">
-    <form @submit.prevent="savePoints">
-      <p class="muted">每行一条知识点；若该版本已有学生复述记录，请通过“编辑”发布新版本。</p>
-      <label>知识点（每行一条）<textarea v-model="confirmPoints" required rows="5"></textarea></label>
-      <p v-if="modalError" class="error">{{ modalError }}</p>
-      <button class="primary" :disabled="busy">确认并保存知识点</button>
-    </form>
+  <Dialog v-if="editingPoints" title="维护本版本知识点" @close="closePoints">
+    <KnowledgePointEditor
+      :points="editingPointItems"
+      :loading="loadingPoints"
+      :busy="busy"
+      :error="modalError"
+      hint="确认自动提取的建议或逐条增删排序；若该版本已有学生复述记录，请通过“编辑”发布新版本。"
+      @save="savePoints"
+    />
   </Dialog>
-  <Dialog v-if="versionList" title="材料版本历史" @close="versionList=undefined"><details v-for="item in versionList" :key="item.versionId"><summary>V{{ item.version }} · {{ item.title }} · {{ item.course || '未分类' }}</summary><p class="pre">{{ item.content }}</p><ul><li v-for="point in item.points" :key="point">{{ point }}</li></ul></details></Dialog>
+  <Dialog v-if="versionList" title="材料版本历史" @close="versionList=undefined"><details v-for="item in versionList" :key="item.versionId"><summary>V{{ item.version }} · {{ item.title }} · {{ item.course || '未分类' }}</summary><MarkdownView :content="item.content" compact /><ul><li v-for="point in item.points" :key="point">{{ point }}</li></ul></details></Dialog>
   <Dialog v-if="post && !confirmation" title="公开成果详情" @close="post=undefined">
     <div class="section-head"><strong>{{ post.author }}</strong><span class="pill">{{ post.state==='VISIBLE'?'可见':post.state==='HIDDEN'?'已下架':'已撤回（保留审核证据）' }}</span></div><p class="pre">{{ post.text }}</p>
     <div v-if="post.images.length" class="post-images"><Media v-for="id in post.images" :key="id" :id="id" /></div>
