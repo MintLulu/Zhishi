@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import { BookOpen, MessageSquare, Search, Users } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api/client'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
+import { parseCourseware } from '../courseware'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
 import AdminSocial from '../components/AdminSocial.vue'
@@ -45,6 +46,18 @@ const loading=ref(false)
 const busy=ref(false)
 const versionList=ref<Material[]>()
 const editing=ref<Material | null>()
+const coursewareBusy=ref(false)
+const coursewareSummary=ref('')
+const coursewareWarning=ref('')
+let coursewareRequest=0
+function resetCourseware() {
+  ++coursewareRequest
+  coursewareBusy.value=false
+  coursewareSummary.value=''
+  coursewareWarning.value=''
+}
+watch(editing,resetCourseware,{flush:'sync'})
+onBeforeUnmount(resetCourseware)
 const editingPoints=ref<Material>()
 const confirmPoints=ref('')
 const draft=ref({title:'',course:'',content:'',points:'',parseMode:'MANUAL'})
@@ -115,11 +128,35 @@ async function perform() {
   })
 }
 function edit(material:Material|null) {
+  resetCourseware()
   editing.value=material;modalError.value=''
   draft.value={title:material?.title||'',course:material?.course==='未分类'?'':material?.course||'',
     content:material?.content||'',points:material?.points.join('\n')||'',parseMode:'MANUAL'}
 }
+async function readCourseware(event:Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  const request=++coursewareRequest
+  coursewareBusy.value=true
+  coursewareSummary.value='';coursewareWarning.value='';modalError.value=''
+  try {
+    const result=await parseCourseware(file)
+    if(request!==coursewareRequest||editing.value===undefined)return
+    draft.value.content=result.content
+    if(!draft.value.title)draft.value.title=result.title.slice(0,160)
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!draft.value.points.trim())draft.value.parseMode='AUTO'
+    coursewareSummary.value=result.summary
+    coursewareWarning.value=result.warning
+  } catch(cause) {
+    if(request===coursewareRequest)modalError.value=message(cause)
+  } finally {
+    if(request===coursewareRequest)coursewareBusy.value=false
+  }
+}
 async function saveMaterial() {
+  if(coursewareBusy.value)return
   await act(async()=>{
     const current = editing.value
     const points = draft.value.parseMode==='AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
@@ -242,7 +279,7 @@ onMounted(()=>load())
     </div>
   </main>
   <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
-    <form @submit.prevent="saveMaterial"><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存版本</button></form>
+    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy || coursewareBusy">保存版本</button></form>
   </Dialog>
   <Dialog v-if="editingPoints" title="维护本版本知识点" @close="editingPoints=undefined">
     <form @submit.prevent="savePoints">

@@ -5,6 +5,7 @@ import { api, dateLabel, message, newId, session } from '../api'
 import type { Material, Recitation, Review } from '../types'
 import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
 import Dialog from '../components/Dialog.vue'
+import { parseCourseware } from '../courseware'
 import RecitationCoach from '../components/RecitationCoach.vue'
 import RecitationInsight from '../components/RecitationInsight.vue'
 import RecitationTools from '../components/RecitationTools.vue'
@@ -33,6 +34,18 @@ const busy = ref(false)
 const syncing = ref(false)
 const loading = ref(true)
 const editMaterial = ref<Material | null>()
+const coursewareBusy=ref(false)
+const coursewareSummary=ref('')
+const coursewareWarning=ref('')
+let coursewareRequest=0
+function resetCourseware() {
+  ++coursewareRequest
+  coursewareBusy.value=false
+  coursewareSummary.value=''
+  coursewareWarning.value=''
+}
+watch(editMaterial,resetCourseware,{flush:'sync'})
+onBeforeUnmount(resetCourseware)
 const editingPoints = ref(false)
 const confirmPointsField = ref('')
 const showVersions = ref<Material[]>()
@@ -308,6 +321,8 @@ async function feedback() {
   finally { aiBusy.value = false }
 }
 function materialForm(item: Material | null) {
+  resetCourseware()
+  error.value=''
   editMaterial.value = item
   titleField.value = item?.title || ''
   course.value = item?.course && item.course!=='未分类' ? item.course : ''
@@ -315,7 +330,30 @@ function materialForm(item: Material | null) {
   pointsField.value = item?.points.join('\n') || ''
   parseMode.value = 'MANUAL'
 }
+async function readCourseware(event:Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  const request=++coursewareRequest
+  coursewareBusy.value=true
+  coursewareSummary.value='';coursewareWarning.value='';error.value=''
+  try {
+    const result=await parseCourseware(file)
+    if(request!==coursewareRequest||editMaterial.value===undefined)return
+    contentField.value=result.content
+    if(!titleField.value)titleField.value=result.title.slice(0,160)
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!pointsField.value.trim())parseMode.value='AUTO'
+    coursewareSummary.value=result.summary
+    coursewareWarning.value=result.warning
+  } catch(cause) {
+    if(request===coursewareRequest)error.value=message(cause)
+  } finally {
+    if(request===coursewareRequest)coursewareBusy.value=false
+  }
+}
 async function saveMaterial() {
+  if(coursewareBusy.value)return
   await act(async () => {
     const editing = editMaterial.value
     const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
@@ -490,7 +528,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <button class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy || coursewareBusy">保存材料</button></form>
   </Dialog>
   <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
     <form @submit.prevent="saveConfirmedPoints">
