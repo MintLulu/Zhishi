@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AlarmClock, CirclePause, Clock3, Focus, Maximize, Play, Square, Timer } from 'lucide-vue-next'
+import { AlarmClock, BookOpen, CirclePause, Clock3, Focus, Maximize, Play, Square, Timer } from 'lucide-vue-next'
 import { api, keepalive, dateLabel, message, newId, session } from '../api'
-import type { Study } from '../types'
+import type { Material, Study } from '../types'
+import { listMaterials } from '../materials'
 import Dialog from '../components/Dialog.vue'
 import { preferences } from '../workspace'
 const props = defineProps<{route:string}>()
@@ -16,8 +17,17 @@ const minutes=ref(preferences.focusGoal)
 const timerKind=ref<NonNullable<Study['timerKind']>>('COUNTDOWN')
 const breaks=ref(5)
 const rounds=ref(4)
+const query = new URLSearchParams(props.route.split('?')[1])
 const course=ref('')
 const objective=ref('')
+const studyMaterials=ref<Material[]>([])
+const linkedMaterialId=ref(query.get('material')||'')
+function applyMaterialTarget() {
+  const mat=studyMaterials.value.find(m=>m.id===linkedMaterialId.value)
+  if(!mat) return
+  if(mat.course && mat.course!=='未分类') course.value=mat.course
+  objective.value=('攻克《'+mat.title+'》').slice(0,160)
+}
 const availableRest=ref(0)
 const summary = ref('')
 const endDialog = ref(false)
@@ -29,7 +39,6 @@ const feedback = ref('')
 const loading = ref(true)
 const display = ref(0)
 const localInterrupted = ref(false)
-const query = new URLSearchParams(props.route.split('?')[1])
 const storageKey = 'zhishi.study.' + session.user?.id + '.' + session.classId
 const soundKey=storageKey+'.options'
 const ambient=ref('OCEAN')
@@ -243,6 +252,10 @@ function scheduleHeartbeat() {
 watch([running,cadence],scheduleHeartbeat)
 onMounted(()=>{
   void load()
+  void listMaterials(false).then(rows=>{
+    studyMaterials.value=rows.filter(r=>!r.archived)
+    if(linkedMaterialId.value) applyMaterialTarget()
+  }).catch(()=>{})
   try{
     const value=JSON.parse(localStorage.getItem(soundKey)||'{}')
     if(['OCEAN','FOREST','INK'].includes(value.ambient)) ambient.value=value.ambient
@@ -282,6 +295,7 @@ onBeforeUnmount(()=>{
         <div v-if="timerKind!=='STOPWATCH'" class="preset"><button v-for="n in [15,25,45,60]" :key="n" type="button" class="secondary" :class="{chosen:minutes===n}" @click="minutes=n">{{ n }} 分钟</button></div>
         <label v-if="timerKind!=='STOPWATCH'">自定义时长（分钟）<input v-model.number="minutes" type="number" required min="1" max="240" /></label>
         <div v-if="timerKind==='POMODORO'" class="field-pair"><label>休息分钟<input v-model.number="breaks" required type="number" min="1" max="60" /></label><label>循环轮次<input v-model.number="rounds" required type="number" min="1" max="8" /></label></div>
+        <label v-if="studyMaterials.length">关联学习材料（可选）<select v-model="linkedMaterialId" @change="applyMaterialTarget"><option value="">自由专注（不绑定材料）</option><option v-for="mat in studyMaterials" :key="mat.id" :value="mat.id">{{ mat.title }}{{ mat.course&&mat.course!=='未分类'?' · '+mat.course:'' }}</option></select></label>
         <div class="field-pair"><label>课程标签<input v-model.trim="course" maxlength="80" /></label><label>本次目标<input v-model.trim="objective" maxlength="160" /></label></div>
         <div class="option-grid"><button type="button" class="option" :class="{chosen:mode==='NORMAL'}" @click="mode='NORMAL'"><Timer :size="20" /><strong>普通模式</strong><small>保留学习导航</small></button><button type="button" class="option" :class="{chosen:mode==='FOCUS'}" @click="mode='FOCUS'"><Focus :size="20" /><strong>专注模式</strong><small>收起圈子与评论入口</small></button></div>
         <button class="primary block" :disabled="busy"><Play :size="17" /> 开始自习</button>
@@ -300,6 +314,7 @@ onBeforeUnmount(()=>{
         <label>学习总结<textarea v-model="summary" rows="4" maxlength="4000" @input="keepSummary"></textarea></label>
         <div class="actions">
           <button class="primary" :disabled="busy" @click="saveSummary">保存总结</button>
+          <a class="secondary" :href="linkedMaterialId?'#recite?material='+linkedMaterialId:'#recite'"><BookOpen :size="15" /> 趁热去复述</a>
           <a v-if="item.eligible" class="secondary" :href="'#circle?study='+item.id">发布学习成果</a>
           <a v-if="item.taskId" class="secondary" :href="'#plan?task='+item.taskId">返回关联学习计划</a>
           <button class="secondary" @click="reset">返回计时设置</button>

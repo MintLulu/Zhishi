@@ -8,6 +8,7 @@ import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
 import type { Trajectory } from '../learning/types'
 import { highlightKeywords } from '../learning/highlights'
+import { classifyReviewUrgency } from '../../../packages/web-api/analytics'
 const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
 type Priority='LOW'|'NORMAL'|'HIGH'
@@ -79,6 +80,14 @@ const continuous = computed(()=>{
 const dueCount = computed(()=>items.value.filter(item=>item.dueNow).length)
 const pendingCount = computed(()=>items.value.filter(item=>item.state==='PENDING').length)
 const masteredCount = computed(()=>items.value.filter(item=>item.state==='MASTERED').length)
+const todayIso = new Date().toISOString().slice(0, 10)
+const urgency = computed(()=>classifyReviewUrgency(items.value, todayIso))
+const diffDeltaChars = computed(()=>{
+  const initLen = comparison.value?.initial?.text.length ?? 0
+  const latestLen = comparison.value?.latest?.text.length ?? 0
+  return latestLen - initLen
+})
+const gainedSignalsCount = computed(()=>comparison.value?.diff?.structure.filter(s=>s.status==='GAINED').length || 0)
 const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述' }
 const ratingName:Record<string,string> = { UNSURE:'存疑',MISSED:'遗漏',MASTERED:'掌握' }
 function viewTab(value:string) { tab.value=value;calendarDate.value='';checked.value=[] }
@@ -211,9 +220,10 @@ onMounted(async()=>{
     </template>
   </details>
   <section v-if="!loading && !error" class="review-overview" aria-label="复习进度">
-    <div><Clock3 :size="18" /><strong>{{ dueCount }}</strong><span>到期任务</span></div>
-    <div><NotebookPen :size="18" /><strong>{{ pendingCount }}</strong><span>待复习</span></div>
-    <div><CalendarCheck :size="18" /><strong>{{ masteredCount }}</strong><span>已巩固</span></div>
+    <div><Clock3 :size="18" /><strong>{{ dueCount }}</strong><span>到期任务<template v-if="urgency.overdue">（逾期 {{ urgency.overdue }}）</template></span></div>
+    <div><NotebookPen :size="18" /><strong>{{ pendingCount }}</strong><span>待复习（后续 {{ urgency.upcoming }}）</span></div>
+    <div><CalendarCheck :size="18" /><strong>{{ masteredCount }}</strong><span>已巩固（{{ urgency.masteryRate }}%）</span></div>
+    <div v-if="urgency.total" class="overview-bar" aria-hidden="true"><i :style="{ width: urgency.masteryRate + '%' }"></i></div>
   </section>
   <section class="panel">
     <div class="section-head"><h2>复习计划</h2></div>
@@ -279,6 +289,11 @@ onMounted(async()=>{
       <h3>认知进化 Diff 仪</h3>
       <p class="muted">表达线索供复述训练参考，知识点掌握情况请结合自评判断。</p>
       <template v-if="comparison.diff.comparable">
+        <div class="diff-kpis">
+          <span class="pill blue">篇幅变化 {{ diffDeltaChars >= 0 ? '+' + diffDeltaChars : diffDeltaChars }} 字</span>
+          <span class="pill cyan">新补全表达维度 {{ gainedSignalsCount }} 项</span>
+          <span class="pill">新展开关键词 {{ improvedKeywords.length }} 个</span>
+        </div>
         <div class="tags"><span v-for="signal in comparison.diff.structure" :key="signal.kind" class="pill" :class="signal.status==='GAINED'?'cyan':signal.status==='REGRESSED'?'amber':''">{{ structureLabels[signal.kind] }} · {{ evolutionLabels[signal.status] }}</span></div>
         <div v-if="improvedKeywords.length" class="tags"><span v-for="keyword in improvedKeywords" :key="keyword.word" class="pill cyan">{{ keyword.initial==='NOT_FOUND'?'新补全':'新展开' }} · {{ keyword.word }}</span></div>
         <p v-else class="muted">本次暂未识别到新的关键词展开线索。</p>
@@ -304,8 +319,11 @@ onMounted(async()=>{
 <style scoped>
 .weak-points{margin-bottom:1rem}
 .weak-points li{overflow-wrap:anywhere}
-.review-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;padding:.75rem;background:#123351;color:#f1fbff;border-radius:15px;margin-bottom:1rem}
-.review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.48rem .62rem;border-radius:10px;background:#22486b}
+.review-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;padding:.75rem;background:linear-gradient(125deg,#123346,#184c56);color:#f1fbff;border-radius:15px;margin-bottom:1rem}
+.review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.48rem .62rem;border-radius:10px;background:#ffffff14}
+.review-overview .overview-bar{grid-column:1/-1;display:block;padding:0;height:6px;border-radius:999px;background:#ffffff24;overflow:hidden}
+.review-overview .overview-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#6ce8cf,#4bc3f2);transition:width .25s ease}
+.diff-kpis{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .review-overview strong{font-size:1.32rem}
 .review-overview span{grid-column:1/-1;font-size:.82rem}
 .archive-title small{display:block;margin:.15rem 0}

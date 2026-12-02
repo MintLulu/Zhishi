@@ -66,4 +66,20 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   await expect(drill.getByText(/本轮 1 张闪卡已全部通关/)).toBeVisible()
   await drill.getByRole('button', { name: '完成退出' }).click()
   await expect(drill).toBeHidden()
+
+  // Phase 2 & 3 checks: Report streaks/mastery ring + Focus material linkage + Circle auto-generated result card
+  await page.getByRole('link', { name: '学习报告', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '连续学习轨迹' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '知识点掌握健康度' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '材料掌握率排行' })).toBeVisible()
+
+  await page.getByRole('link', { name: '学习圈子', exact: true }).click()
+  await page.getByRole('button', { name: '发布成果' }).click()
+  const postDialog = page.getByRole('dialog', { name: '发布学习成果' })
+  await postDialog.getByLabel('关联有效记录').selectOption({ index: 1 })
+  await expect(postDialog.getByLabel('成果卡标题')).toHaveValue(/费曼复述与自评/)
+  await postDialog.getByRole('button', { name: '关闭' }).click()
+
+  await page.getByRole('link', { name: '自习专注', exact: true }).click()
+  await expect(page.getByLabel('关联学习材料（可选）')).toBeVisible()
 })

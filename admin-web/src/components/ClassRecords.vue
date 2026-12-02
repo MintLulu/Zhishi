@@ -29,6 +29,14 @@ const publishing=ref(false)
 const publishError=ref('')
 const publishNotice=ref('')
 const weakRate=(point:Progress)=>Math.round((point.missed+point.unsure)/point.assessed*100)
+const masteryRate=(point:Progress)=>point.assessed?Math.round(point.mastered/point.assessed*100):0
+const cockpitStats=computed(()=>{
+  const totalAssessed=progress.value.reduce((s,p)=>s+p.assessed,0)
+  const totalMastered=progress.value.reduce((s,p)=>s+p.mastered,0)
+  const weakPointsCount=progress.value.filter(p=>p.assessed>0&&p.missed+p.unsure>0).length
+  const avgMastery=totalAssessed?Math.round((totalMastered/totalAssessed)*100):0
+  return { totalAssessed, totalMastered, weakPointsCount, avgMastery }
+})
 function prepareRemedy() {
   if(!weakLeaders.value.length||!materialId.value||archivedMaterial.value)return
   const title=versions.value.find(item=>item.versionId===versionId.value)?.title
@@ -129,12 +137,50 @@ onMounted(load)
       </table>
     </template>
     <template v-else>
-      <section v-if="weakLeaders.length" class="panel" aria-label="全班高频卡壳 Top 3">
+      <section v-if="progress.length" class="cockpit-kpis" aria-label="班级掌握概览">
+        <div class="kpi-tile">
+          <small>全班平均掌握率</small>
+          <strong>{{ cockpitStats.avgMastery }}%</strong>
+          <div class="kpi-bar" aria-hidden="true"><i :style="{ width: cockpitStats.avgMastery + '%' }"></i></div>
+        </div>
+        <div class="kpi-tile">
+          <small>薄弱风险知识点</small>
+          <strong>{{ cockpitStats.weakPointsCount }} / {{ progress.length }}</strong>
+          <span class="muted">存在遗漏或存疑项</span>
+        </div>
+        <div class="kpi-tile">
+          <small>累计自评人次</small>
+          <strong>{{ cockpitStats.totalAssessed }}</strong>
+          <span class="muted">仅聚合统计，保护学生隐私</span>
+        </div>
+      </section>
+      <section v-if="weakLeaders.length" class="panel weak-leaders-box" aria-label="全班高频卡壳 Top 3">
         <div class="section-head"><h2>全班高频卡壳 Top 3</h2><button class="primary" :disabled="archivedMaterial" @click="prepareRemedy">一键发布定向巩固任务</button></div>
         <p v-if="archivedMaterial" class="muted">此材料已归档，恢复材料后可发布定向巩固任务。</p>
         <div v-for="point in weakLeaders" :key="point.knowledgePointId" class="progress-row">
           <span>{{ point.pointText }}</span><strong>{{ weakRate(point) }}%</strong>
           <small class="muted">薄弱 {{ point.missed+point.unsure }} 人 / 已评 {{ point.assessed }} 人</small>
+        </div>
+      </section>
+      <section v-if="progress.length" class="cockpit-bars" aria-label="知识点掌握度堆叠分布">
+        <div class="section-head">
+          <h3>掌握度分布热力条</h3>
+          <div class="bar-legend">
+            <span><i class="dot-mastered"></i> 已掌握</span>
+            <span><i class="dot-unsure"></i> 存疑</span>
+            <span><i class="dot-missed"></i> 遗漏</span>
+          </div>
+        </div>
+        <div v-for="point in progress" :key="'bar-' + point.knowledgePointId" class="stacked-item">
+          <div class="stacked-head">
+            <span class="stacked-name">{{ point.pointText }}</span>
+            <small class="muted">{{ point.assessed ? masteryRate(point) + '% 掌握 · ' + point.assessed + ' 人已评' : '暂无自评' }}</small>
+          </div>
+          <div class="stacked-track" aria-hidden="true">
+            <i class="seg-m" :style="{ width: (point.assessed ? point.mastered / point.assessed * 100 : 0) + '%' }"></i>
+            <i class="seg-u" :style="{ width: (point.assessed ? point.unsure / point.assessed * 100 : 0) + '%' }"></i>
+            <i class="seg-x" :style="{ width: (point.assessed ? point.missed / point.assessed * 100 : 0) + '%' }"></i>
+          </div>
         </div>
       </section>
       <p v-if="publishNotice" class="notice" role="status">{{ publishNotice }}</p>
@@ -159,7 +205,28 @@ onMounted(load)
 <style scoped>
 .class-records { overflow-x:auto; }
 .actions label { flex:1; min-width:min(100%, 13rem); }
+.cockpit-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:14px 0; }
+.kpi-tile { padding:14px 16px; border:1px solid var(--line); border-radius:14px; background:linear-gradient(160deg,#ffffff,#f5f9fc); display:grid; gap:6px; }
+.kpi-tile small { color:var(--muted); font-weight:600; }
+.kpi-tile strong { font-size:26px; font-variant-numeric:tabular-nums; color:var(--ink,#152a38); }
+.kpi-bar { height:6px; border-radius:999px; background:#e7eff6; overflow:hidden; }
+.kpi-bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#0b706a,#21a49a); }
+.weak-leaders-box { margin:12px 0; }
+.cockpit-bars { margin:12px 0 18px; padding:14px 16px; border:1px solid var(--line); border-radius:14px; background:#fbfdff; display:grid; gap:10px; }
+.cockpit-bars h3 { margin:0; font-size:15px; }
+.bar-legend { display:flex; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); }
+.bar-legend span { display:inline-flex; align-items:center; gap:5px; }
+.bar-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; }
+.dot-mastered,.seg-m { background:#129c85; }
+.dot-unsure,.seg-u { background:#e59d2c; }
+.dot-missed,.seg-x { background:#d94a63; }
+.stacked-item { display:grid; gap:5px; }
+.stacked-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:13px; }
+.stacked-name { font-weight:600; overflow-wrap:anywhere; }
+.stacked-track { display:flex; height:9px; border-radius:999px; background:#e9f0f6; overflow:hidden; }
+.stacked-track i { display:block; height:100%; transition:width .25s ease; }
 table { width:100%; border-collapse:collapse; text-align:left; }
 th,td { padding:.65rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 thead th { white-space:nowrap; }
+@media (max-width:700px) { .cockpit-kpis { grid-template-columns:1fr; } }
 </style>

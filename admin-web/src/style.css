@@ -1,32 +1,118 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #17231f;
-  background: #f5f7f4;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #16232e;
+  background: #f3f5f8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  --primary: #0b706a;
+  --ink: #16232e;
+  --muted: #5a6c7d;
+  --line: rgba(18, 38, 56, 0.09);
+  --radius: 16px;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: #f3f5f8; color: #16232e; }
 button { font: inherit; cursor: pointer; }
 .shell { min-height: 100vh; }
-.shell > .topbar { min-height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; background: #fff; border-bottom: 1px solid #e4e9e5; }
-.identity, .account { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650; }
-.mark { display: grid; place-items: center; width: 28px; height: 28px; color: white; background: #28755d; border-radius: 6px; }
-.role { color: #68766f; font-size: 12px; font-weight: 450; }
-.shell main { max-width: 1120px; margin: 0 auto; padding: 38px 32px; }
-.heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
-.eyebrow { margin: 0 0 8px; color: #718078; font-size: 12px; }
- .heading h1 { margin: 0; font-size: 25px; font-weight: 680; }
-.shell .primary, .dialog .primary { border: 0; border-radius: 6px; padding: 10px 14px; color: #fff; background: #28755d; font-size: 13px; }
-.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 26px; border-bottom: 1px solid #dfe6e0; }
-.tabs button { padding: 12px 2px; border: 0; border-bottom: 2px solid transparent; color: #67746d; background: none; font-size: 13px; }
-.tabs button.selected { border-color: #28755d; color: #1e624d; font-weight: 650; }
-@media (max-width: 600px) { .topbar { padding: 0 16px; } .shell main { padding: 28px 16px; } .role { display: none; } }
 
-.admin-content { margin-top:20px; min-width:0; }
-.admin-workspace { --el-color-primary:#28755d; }
-.account select { width:auto; max-width:min(33vw,17rem); }
-.login-page { display:grid; place-items:center; }
-.login-page .auth-form { width:min(100%,28rem); }
-.login-page .auth-form h1 { margin:.6rem 0; }
+/* macOS Frosted Glass Sticky Topbar matching student-web */
+.shell > .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(18, 38, 56, 0.085);
+}
+.identity, .account { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650; }
+.mark {
+  display: grid; place-items: center; width: 30px; height: 30px; color: white;
+  background: linear-gradient(145deg, #16938b, #0c6f78);
+  border-radius: 9px;
+  box-shadow: 0 3px 10px rgba(11, 112, 106, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.role { color: var(--muted); font-size: 12px; font-weight: 500; }
+.shell main { max-width: 1180px; margin: 0 auto; padding: 30px 32px 42px; }
+.heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
+.eyebrow { margin: 0 0 6px; color: var(--muted); font-size: 12px; letter-spacing: .04em; }
+.heading h1 { margin: 0; font-size: 26px; font-weight: 720; letter-spacing: -.025em; }
+
+.shell .primary, .dialog .primary {
+  border: 0; border-radius: 10px; padding: 10px 15px; color: #fff;
+  background: linear-gradient(180deg, #0e827b, #0a6c66);
+  box-shadow: 0 1px 2px rgba(9, 78, 74, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  font-size: 13px;
+}
+.shell .primary:hover:not(:disabled), .dialog .primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #0f8e86, #0b756e);
+}
+
+/* macOS Segmented Pill Navigation Bar */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 22px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(18, 38, 56, 0.055);
+  border: 1px solid rgba(18, 38, 56, 0.06);
+}
+.tabs button {
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 8.5px;
+  color: #465b6d;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.tabs button:hover { color: #16232e; background: rgba(255, 255, 255, 0.55); }
+.tabs button.selected {
+  background: #ffffff;
+  color: #095c57;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(15, 32, 48, 0.11), 0 0 0 0.5px rgba(15, 32, 48, 0.06);
+}
+
+.panel, .quick-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(15, 32, 48, 0.04), 0 8px 24px rgba(15, 32, 48, 0.045);
+}
+.dialog {
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(10, 24, 42, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.dialog::backdrop {
+  background: rgba(12, 24, 38, 0.38);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.admin-content { margin-top: 20px; min-width: 0; }
+.admin-workspace { --el-color-primary: #0b706a; }
+.account select { width: auto; max-width: min(33vw, 17rem); }
+.login-page { display: grid; place-items: center; }
+.login-page .auth-form { width: min(100%, 28rem); }
+.login-page .auth-form h1 { margin: .6rem 0; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .shell > .topbar, .dialog::backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .shell > .topbar { background: #ffffff; }
+}
+@media (max-width: 600px) {
+  .shell > .topbar { padding: 0 16px; }
+  .shell main { padding: 22px 14px; }
+  .role { display: none; }
+}
