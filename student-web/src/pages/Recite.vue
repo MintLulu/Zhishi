@@ -33,6 +33,8 @@ const busy = ref(false)
 const syncing = ref(false)
 const loading = ref(true)
 const editMaterial = ref<Material | null>()
+const editingPoints = ref(false)
+const confirmPointsField = ref('')
 const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
@@ -40,6 +42,7 @@ const currentWords = ref<string[]>([])
 const titleField = ref('')
 const contentField = ref('')
 const pointsField = ref('')
+const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
 const aiEnabled = ref(false)
 const aiText = ref('')
@@ -52,11 +55,12 @@ const planLink=computed(()=>{
   return id?'#plan?'+new URLSearchParams({task:id}):''
 })
 const exporting=ref(false)
-const storage = 'zhishi.recite.' + session.user?.id
+const storage = 'zhishi.recite.' + session.user?.id + '.' + session.classId
 type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number }
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<Recitation> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
+const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
 const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
@@ -95,7 +99,7 @@ function clearLocal() {
   const item=record.value
   if(!item) return
   localStorage.removeItem(storage+'.draft.'+item.id)
-  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+item.id)
+  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+session.classId+'.'+item.id)
   if(localStorage.getItem(storage)===item.id) localStorage.removeItem(storage)
   const pointer=storage+'.review.'+item.reviewId
   if(item.reviewId && localStorage.getItem(pointer)===item.id) localStorage.removeItem(pointer)
@@ -110,7 +114,7 @@ async function load() {
       && (!query.get('task') || query.get('task') === local.taskId)
       && (!query.get('material') || query.get('material') === local.materialId)) restoreDraft(local)
   try {
-    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api('/recitations')])
+    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api('/recitations?classId='+encodeURIComponent(session.classId))])
     if (local && record.value?.id === local.id) {
       try {
         const remote = normalize(await api<ApiRecitation>('/recitations/' + local.id))
@@ -226,7 +230,7 @@ async function start() {
   })
 }
 async function sync() {
-  if (pending) await pending
+  while (pending) await pending
   const item = record.value
   if (item?.state !== 'DRAFT') return
   const submitted = text.value
@@ -240,7 +244,7 @@ async function sync() {
     record.value = next
     keepLocal()
     saved.value = submitted===text.value ? '已同步' : '待同步'
-  } finally { syncing.value = false; pending = undefined }
+  } finally { syncing.value = false; if (pending === operation) pending = undefined }
 }
 async function autosave() {
   try { await sync(); error.value='' }
@@ -309,14 +313,17 @@ function materialForm(item: Material | null) {
   course.value = item?.course && item.course!=='未分类' ? item.course : ''
   contentField.value = item?.content || ''
   pointsField.value = item?.points.join('\n') || ''
+  parseMode.value = 'MANUAL'
 }
 async function saveMaterial() {
   await act(async () => {
     const editing = editMaterial.value
+    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
+    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
       ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
-      parseMode: 'MANUAL',
-      title:titleField.value,course:course.value,content:contentField.value,points:pointsField.value.split('\n').map(x=>x.trim()).filter(Boolean),
+      parseMode: parseMode.value,
+      title:titleField.value,course:course.value,content:contentField.value,points,
       expectedVersionId:editing?.versionId,
     })
     const item = editing ? await api<Material>('/materials/' + editing.id) : data
@@ -326,6 +333,36 @@ async function saveMaterial() {
     materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
     editMaterial.value = undefined
     await choose(item)
+  })
+}
+function openPointsEditor() {
+  const item = selected.value
+  if (!item) return
+  error.value = ''
+  confirmPointsField.value = item.points.join('\n')
+  editingPoints.value = true
+}
+async function saveConfirmedPoints() {
+  const item = selected.value
+  if (!item) return
+  await act(async () => {
+    const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
+    if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    const existing = await knowledgePoints(item.versionId)
+    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
+    await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
+      items: lines.map((pointText, index) => ({
+        ...(existingIds.has(pointText) ? { id: existingIds.get(pointText) } : {}),
+        pointText, positionNo: index + 1,
+      })),
+    })
+    const refreshed = await api<Material>('/materials/' + item.id)
+    const updated = refreshed.versionId === item.versionId
+      ? refreshed
+      : { ...item, ...(await api<Material>('/material-versions/' + item.versionId)), id: item.id }
+    materialList.value = materialList.value.map(row => row.id === refreshed.id ? refreshed : row)
+    editingPoints.value = false
+    await choose(updated)
   })
 }
 async function chooseVersion(version: Material) {
@@ -351,7 +388,7 @@ async function remove() {
   await act(async () => {
     await api('/recitations/' + record.value?.id,'DELETE')
     clearLocal(); removeRecord.value=false; record.value=undefined
-    history.value = await api('/recitations')
+    history.value = await api('/recitations?classId=' + encodeURIComponent(session.classId))
     location.hash='recite'
   })
 }
@@ -362,7 +399,7 @@ async function back() {
   }
   record.value=undefined
   error.value=''
-  history.value=await api<Recitation[]>('/recitations').catch(()=>history.value)
+  history.value=await api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).catch(()=>history.value)
   if (query.has('record') || query.has('review')) location.hash='recite'
 }
 function reconnect() { if(record.value?.state==='DRAFT') void autosave() }
@@ -398,9 +435,13 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <div class="actions compact">
         <button class="secondary" @click="reading=true">阅读材料</button>
         <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
+        <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
         <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
+      <p v-if="needsPoints(selected)" class="muted" role="status">
+        {{ selected.parseStatus === 'PROCESSING_FAILED' ? '该版本自动提取知识点失败，请手动补充并确认知识点后再开始复述。' : '该版本尚未确认知识点，请先维护知识点。' }}
+      </p>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
       <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
@@ -412,7 +453,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="option" :class="{chosen:mode==='HINT'}" @click="mode='HINT'"><Eye :size="20" /><strong>提示模式</strong><small>复述时显示关键词</small></button>
         <button class="option" :class="{chosen:mode==='CHALLENGE'}" @click="mode='CHALLENGE'"><EyeOff :size="20" /><strong>挑战模式</strong><small>独立回忆后按知识点自评</small></button>
       </div>
-      <button class="primary block" :disabled="busy" @click="start">开始复述 <ArrowRight :size="18" /></button>
+      <button class="primary block" :disabled="busy || needsPoints(selected)" @click="start">开始复述 <ArrowRight :size="18" /></button>
       </template>
     </section>
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
@@ -449,7 +490,15 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <button class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+  </Dialog>
+  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
+    <form @submit.prevent="saveConfirmedPoints">
+      <p class="muted">每行一条知识点；若该版本已有复述记录，请改为“编辑材料”发布新版本。</p>
+      <label>知识点列表（每行一条）<textarea v-model="confirmPointsField" rows="5" required></textarea></label>
+      <p v-if="error" class="error">{{ error }}</p>
+      <button class="primary" :disabled="busy">确认并保存知识点</button>
+    </form>
   </Dialog>
   <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><p class="pre">{{ selected.content }}</p></Dialog>
   <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><p class="pre">{{ version.content }}</p><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>

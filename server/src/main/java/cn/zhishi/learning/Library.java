@@ -25,14 +25,14 @@ public class Library {
             FROM library_courses c
             LEFT JOIN library_chapters ch ON ch.course_id=c.id AND ch.archived=FALSE
             LEFT JOIN library_materials lm ON lm.chapter_id=ch.id
-            LEFT JOIN materials m ON m.id=lm.material_id AND m.archived=FALSE AND m.cohort=?
-              AND (m.owner_id IS NULL OR m.owner_id=c.owner_id)
-            LEFT JOIN material_versions v ON v.material_id=m.id
-            LEFT JOIN recitations r ON r.version_id=v.id AND r.owner_id=c.owner_id AND r.state='COMPLETE'
+            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND m.class_id=?
+              AND (m.visibility='CLASS' OR m.uploader_id=c.owner_id)
+            LEFT JOIN material_version v ON v.material_id=m.id
+            LEFT JOIN recitation r ON r.version_id=v.id AND r.user_id=c.owner_id AND r.state='COMPLETED' AND r.deleted=FALSE
             WHERE c.owner_id=? AND c.archived=?
             GROUP BY c.id,c.title,c.description,c.archived,c.created
             ORDER BY c.created DESC,c.id
-            """,viewer().cohort(),viewer().id(),archived);
+            """,viewer().cohort(),viewer().id(),archived).stream().map(row->db.booleans(row,"archived")).toList();
     }
     @PostMapping("/courses") @Transactional
     public Object createCourse(@RequestBody Map<String,Object> input) {
@@ -44,14 +44,15 @@ public class Library {
     @GetMapping("/courses/{id}") @Transactional(readOnly=true)
     public Object details(@PathVariable String id) {
         var course=course(id,false,false);
-        var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created,id",id);
+        var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created,id",id)
+            .stream().map(row->db.booleans(row,"archived")).toList();
         var selected=db.list("""
-            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version,lm.source FROM library_materials lm
+            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version_no AS version,lm.source FROM library_materials lm
             JOIN library_chapters ch ON lm.chapter_id=ch.id
-            JOIN materials m ON m.id=lm.material_id
-            JOIN material_versions v ON v.id=m.current_version
-            WHERE ch.course_id=? AND m.archived=FALSE AND m.cohort=?
-              AND (m.owner_id IS NULL OR m.owner_id=?)
+            JOIN material m ON m.id=lm.material_id
+            JOIN material_version v ON v.id=m.current_version_id
+            WHERE ch.course_id=? AND m.state='ACTIVE' AND m.class_id=?
+              AND (m.visibility='CLASS' OR m.uploader_id=?)
             ORDER BY lm.created DESC,lm.material_id
             """,id,viewer().cohort(),viewer().id());
         var notes=db.list("""
@@ -95,19 +96,19 @@ public class Library {
         course(id,true,true);
         String chapter=uuid();
         db.run("INSERT INTO library_chapters(id,course_id,title) VALUES(?,?,?)",chapter,id,str(input,"title",120,true));
-        return db.row(CHAPTER+" WHERE id=?",chapter);
+        return db.booleans(db.row(CHAPTER+" WHERE id=?",chapter),"archived");
     }
     @PutMapping("/chapters/{id}") @Transactional
     public Object updateChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
         chapter(id,true);
         db.run("UPDATE library_chapters SET title=? WHERE id=?",str(input,"title",120,true),id);
-        return db.row(CHAPTER+" WHERE id=?",id);
+        return db.booleans(db.row(CHAPTER+" WHERE id=?",id),"archived");
     }
     @PutMapping("/chapters/{id}/archive") @Transactional
     public Object archiveChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
         chapter(id,false);
         db.run("UPDATE library_chapters SET archived=? WHERE id=?",archived(input),id);
-        return db.row(CHAPTER+" WHERE id=?",id);
+        return db.booleans(db.row(CHAPTER+" WHERE id=?",id),"archived");
     }
     @PostMapping("/chapters/{id}/import") @Transactional
     public Object importMaterial(@PathVariable String id,@RequestBody Map<String,Object> input) {
@@ -189,8 +190,8 @@ public class Library {
         return ok();
     }
     private Map<String,Object> course(String id,boolean lock,boolean active) {
-        return db.row(COURSE+" WHERE id=? AND owner_id=?"+(active?" AND archived=FALSE":"")+(lock?" FOR UPDATE":""),
-            id,viewer().id());
+        return db.booleans(db.row(COURSE+" WHERE id=? AND owner_id=?"+(active?" AND archived=FALSE":"")+(lock?" FOR UPDATE":""),
+            id,viewer().id()),"archived");
     }
     private Map<String,Object> chapter(String id,boolean active) {
         return db.row("""

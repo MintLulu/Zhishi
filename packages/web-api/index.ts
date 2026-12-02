@@ -19,13 +19,14 @@ export type Classroom = { id: string; name: string }
 export type Membership = { membershipId: string; class: Classroom; memberRole: string; state: string; joinedAt: string }
 export type Page<T> = { items: T[]; page: number; size: number; total: number }
 
-type State = { token: string; refreshToken: string; user?: User; classId: string; classes: Classroom[] }
+type State = { token: string; refreshToken: string; user?: User; classId: string; classes: Classroom[]; authNotice?: string }
 type ErrorDetail = { field: string; reason: string }
 type Envelope = { code: string; message: string; data: unknown; details?: ErrorDetail[]; requestId?: string }
 
 const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
 const classIndependentPaths = new Set([
-  '/auth/logout', '/users/me', '/classes/mine', '/classes/join', '/admin/classes',
+  '/auth/logout', '/auth/password', '/users/me', '/profile', '/classes/mine', '/classes/join',
+  '/admin/classes', '/settings', '/settings/export', '/settings/sessions',
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
@@ -77,6 +78,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
 
   function signIn(tokens: Session) {
     sessionGeneration++
+    state.authNotice = ''
     if (state.user && state.user.id !== tokens.user.id) {
       state.classes = []
       selectClass('')
@@ -84,14 +86,41 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     persistTokens(tokens)
   }
 
-  function signOut() {
+  function clearUserLocalDrafts(userId?: string) {
+    if (!userId) return
+    try {
+      const prefixes = [
+        'zhishi.recite.' + userId,
+        'zhishi.study.' + userId,
+        'zhishi.timer.' + userId,
+        'zhishi.exam-date.' + userId,
+      ]
+      const keys: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && prefixes.some(pref => k === pref || k.startsWith(pref + '.'))) keys.push(k)
+      }
+      for (const k of keys) localStorage.removeItem(k)
+    } catch { /* ignore storage restrictions */ }
+  }
+
+  function signOut(reason = '') {
     sessionGeneration++
+    const previousUserId = state.user?.id
     state.token = ''
     state.refreshToken = ''
     state.user = undefined
     state.classes = []
     state.classId = ''
+    state.authNotice = reason
     for (const field of ['access', 'refresh', 'class']) sessionStorage.removeItem(storageKey + '.' + field)
+    clearUserLocalDrafts(previousUserId)
+  }
+
+  async function revokeToken(token: string) {
+    if (!token) return
+    try { await send('/auth/logout', 'POST', undefined, token, '', 'application/json') }
+    catch { /* best-effort token revocation */ }
   }
 
   function selectClass(id: string) {
@@ -148,7 +177,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     const generation = sessionGeneration
     const refreshToken = state.refreshToken
     if (!refreshToken) {
-      signOut()
+      signOut(errorLabels.TOKEN_EXPIRED)
       throw new RequestError(401, errorLabels.TOKEN_EXPIRED, 'TOKEN_EXPIRED')
     }
     refreshPending = (async () => {
@@ -158,7 +187,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
         const tokens = await decode<Session>(response)
         if (generation === sessionGeneration) persistTokens(tokens)
       } catch (error) {
-        if (generation === sessionGeneration && error instanceof RequestError && (error.status === 401 || error.status === 403)) signOut()
+        if (generation === sessionGeneration && error instanceof RequestError && (error.status === 401 || error.status === 403)) signOut(errorLabels.TOKEN_EXPIRED)
         throw error
       }
     })()
@@ -176,7 +205,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
       await refresh(token)
       if (generation !== sessionGeneration) throw await responseError(response)
       response = await send(path, method, data, state.token, classId, accept)
-      if (response.status === 401 && generation === sessionGeneration) signOut()
+      if (response.status === 401 && generation === sessionGeneration) signOut(errorLabels.TOKEN_EXPIRED)
     }
     if (!response.ok) throw await responseError(response)
     if (!publicRequest && generation !== sessionGeneration) throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
@@ -228,7 +257,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, keepalive, blob, media, setUser, signIn, signOut, logout, loadClasses, selectClass, joinClass }
+  return { api, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }

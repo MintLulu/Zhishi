@@ -36,4 +36,13 @@ public class Store {
         for (String col : columns) if (row.containsKey(col)) row.put(col, listJson(row.get(col)));
         return row;
     }
+    public static boolean bool(Object value) {
+        if (value instanceof Boolean b) return b;
+        if (value instanceof Number n) return n.intValue() != 0;
+        return false;
+    }
+    public Map<String, Object> booleans(Map<String, Object> row, String... columns) {
+        for (String col : columns) if (row.containsKey(col)) row.put(col, bool(row.get(col)));
+        return row;
+    }
 }

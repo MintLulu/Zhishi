@@ -46,3 +46,9 @@ playwright-report/
 test-results/
 *.sql.gz
 *.dump
+
+# Repomix context dumps
+repomix-output.xml
+/server.xml
+/student-web.xml
+/admin-web.xml

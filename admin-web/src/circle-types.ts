@@ -35,6 +35,7 @@ export type CircleReport = {
   reason:string
   excerpt:string|null
   postId:string|null
+  withdrawn?:boolean
   created:string
   resolution:string|null
   resolvedAt:string|null

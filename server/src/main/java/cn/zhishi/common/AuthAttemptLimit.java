@@ -2,6 +2,7 @@ package cn.zhishi.common;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,7 +27,7 @@ public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/auth/login","/api/v1/auth/register","/api/v1/classes/join");
+        registry.addInterceptor(this).addPathPatterns("/api/v1/auth/login","/api/v1/auth/register","/api/v1/classes/join","/api/v1/images");
     }
 
     @Override
@@ -40,8 +41,10 @@ public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
     private String clientAddress(HttpServletRequest request) {
         String peer=request.getRemoteAddr();
         if (!trustedProxies.contains(peer)) return peer;
-        String chain=request.getHeader("X-Forwarded-For");
-        if (chain==null || chain.length()>2048) return peer;
+        var headers=Collections.list(request.getHeaders("X-Forwarded-For"));
+        if (headers.isEmpty()) return peer;
+        String chain=String.join(",",headers);
+        if (chain.length()>2048) return peer;
         String[] hops=chain.split(",");
         for (int index=hops.length-1;index>=0;index--) {
             String hop=hops[index].strip();

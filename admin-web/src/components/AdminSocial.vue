@@ -93,11 +93,11 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
       <div class="section-head"><strong>{{ row.targetKind==='COMMENT'?'评论举报':'成果举报' }} · {{ dateLabel(row.created) }}</strong><span class="pill" :class="{amber:row.state==='OPEN'}">{{ states[row.state] }}</span></div>
       <p class="pre">{{ row.reason }}</p>
       <details v-if="row.excerpt"><summary>查看被举报的公开内容</summary><p class="pre">{{ row.excerpt }}</p></details>
-      <p v-else class="muted">对应成果已撤回。</p>
+      <p v-else class="muted">{{ row.postId ? '对应成果已撤回（保留审核附件）。' : '对应成果已撤回。' }}</p>
       <p v-if="row.resolution" class="muted pre">{{ row.resolution }}</p>
       <div class="actions">
         <button v-if="row.postId" class="link" @click="emit('openPost',row.postId)">查看成果与讨论</button>
-        <template v-if="row.state==='OPEN'"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId" class="danger-button" @click="resolve(row,'HIDE')">下架内容</button></template>
+        <template v-if="row.state==='OPEN'"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="danger-button" @click="resolve(row,'HIDE')">下架内容</button></template>
       </div>
     </article>
   </section>
