@@ -28,31 +28,32 @@ public class Recitations {
 
     @GetMapping("/recitations")
     public Object list(@RequestParam(required=false) String classId) {
-        if (classId!=null) scope.require(identifier(classId,"classId"));
+        String classroom = classId == null || classId.isBlank() ? ClassScope.currentClass() : identifier(classId,"classId");
+        scope.require(classroom);
         return db.list("""
-            SELECT r.id,r.mode,r.state,r.updated,v.title,v.version,m.class_id AS classId,v.id AS versionId,
-                   original.f3_flow AS flow
-            FROM recitations r JOIN material_versions v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-            JOIN recitation original ON original.id=r.id
-            WHERE r.owner_id=? AND r.state<>'DELETED' AND (? IS NULL OR m.class_id=?)
-            ORDER BY r.updated DESC LIMIT 250
-            """,viewer().id(),classId,classId);
+            SELECT r.id,r.mode,
+                   CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
+                   r.updated_at AS updated,v.title,v.version_no AS version,m.class_id AS classId,v.id AS versionId,r.f3_flow AS flow
+            FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
+            WHERE r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+            ORDER BY r.updated_at DESC LIMIT 250
+            """,viewer().id(),classroom);
     }
 
     @GetMapping("/recitations/{id}")
     public Map<String,Object> detail(@PathVariable String id) {
-        var row=db.decode(db.row("""
-            SELECT r.id,r.mode,r.keywords,r.text,r.text AS body,r.ratings,r.state,r.revision,r.updated,
-                   r.review_id AS reviewId,r.task_id AS taskId, v.material_id AS materialId,v.id AS versionId,
-                   v.title,v.content,v.points,v.version, original.completed_at AS completedAt,
-                   original.f3_flow AS flow,original.challenge_sealed AS challengeSealed,
-                   original.supplement_body AS supplementBody
-            FROM recitations r JOIN material_versions v ON r.version_id=v.id
-            JOIN recitation original ON original.id=r.id
-            WHERE r.id=? AND r.owner_id=? AND r.state<>'DELETED'
-            """,id,viewer().id()),"ratings","points","keywords");
-        String stage=(String)row.get("state");
-        if ("DRAFT".equals(stage) && Boolean.TRUE.equals(row.get("challengeSealed"))) {
+        var row=db.row("""
+            SELECT r.id,r.mode,r.keyword_snapshot AS keywords,r.body AS text,r.body,
+                   CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS stage,
+                   r.revision,r.updated_at AS updated,r.review_id AS reviewId,r.task_id AS taskId,
+                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,
+                   v.version_no AS version,r.completed_at AS completedAt,
+                   r.f3_flow AS flow,r.challenge_sealed AS challengeSealed,r.supplement_body AS supplementBody
+            FROM recitation r JOIN material_version v ON r.version_id=v.id
+            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE
+            """,id,viewer().id());
+        String stage=(String)row.get("stage");
+        if ("DRAFT".equals(stage) && Store.bool(row.get("challengeSealed"))) {
             stage = "SUPPLEMENT";
         }
         row.remove("challengeSealed");
@@ -65,9 +66,13 @@ public class Recitations {
         row.put("stage",stage);
         row.put("state",stage.equals("COMPLETE")?"COMPLETED":"DRAFT");
         if ("CHALLENGE".equals(row.get("mode"))) row.remove("keywords");
+        else row.put("keywords",db.listJson(row.get("keywords")));
         if (stage.equals("DRAFT") || stage.equals("SUPPLEMENT")) {
-            row.remove("points");
             row.remove("content");
+            row.put("ratings",List.of());
+        } else {
+            row.put("points",materials.pointRows((String)row.get("versionId")).stream().map(p->p.get("pointText")).toList());
+            row.put("ratings",assessmentRows(id).stream().map(a->a.get("result")).toList());
         }
         row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
         return row;
@@ -90,14 +95,14 @@ public class Recitations {
         var existing=db.find("SELECT user_id,version_id,mode,deleted,f3_flow FROM recitation WHERE id=? FOR UPDATE",id);
         if (existing.isPresent()) {
             var row=existing.get();
-            if (!owner.equals(row.get("user_id")) || Boolean.TRUE.equals(row.get("deleted"))) throw missing();
+            if (!owner.equals(row.get("user_id")) || Store.bool(row.get("deleted"))) throw missing();
             if (!versionId.equals(row.get("version_id")) || !mode.equals(row.get("mode"))
                     || !Objects.equals(flow, row.get("f3_flow"))) throw revision();
             return detail(id);
         }
         db.row("SELECT id FROM material_version WHERE id=? FOR UPDATE",versionId);
         var version=materials.version(versionId);
-        if (Boolean.TRUE.equals(version.get("archived"))) throw missing();
+        if (Store.bool(version.get("archived"))) throw missing();
         if (!"READY".equals(version.get("parseStatus")) || materials.pointRows(versionId).isEmpty()) {
             throw new ApiProblem(422,"NO_KNOWLEDGE_POINTS","版本尚未准备好复述");
         }
@@ -142,12 +147,12 @@ public class Recitations {
     @Transactional
     public Map<String,Object> update(@PathVariable String id,@RequestBody Map<String,Object> input) {
         var row=lock(id);
-        if (!"DRAFT".equals(row.get("state")) || Boolean.TRUE.equals(row.get("assessment_started"))) {
+        if (!"DRAFT".equals(row.get("state")) || Store.bool(row.get("assessment_started"))) {
             throw revision();
         }
         requireRevision(row, input);
         if (enhanced(row) && !F3_FLOW.equals(input.get("flow"))) throw revision();
-        boolean sealed = Boolean.TRUE.equals(row.get("challenge_sealed"));
+        boolean sealed = Store.bool(row.get("challenge_sealed"));
         if (enhanced(row) && !sealed && !input.containsKey("body")) throw bad("请提供复述正文");
         if (sealed ? input.containsKey("body") || !input.containsKey("supplementBody")
                    : input.containsKey("supplementBody")) throw revision();
@@ -166,7 +171,7 @@ public class Recitations {
     public Map<String,Object> sealFirst(@PathVariable String id,@RequestBody Map<String,Object> input) {
         var row = lock(id);
         if (!enhanced(row) || !"CHALLENGE".equals(row.get("mode")) || !"DRAFT".equals(row.get("state"))
-                || Boolean.TRUE.equals(row.get("challenge_sealed")) || Boolean.TRUE.equals(row.get("assessment_started"))) {
+                || Store.bool(row.get("challenge_sealed")) || Store.bool(row.get("assessment_started"))) {
             throw revision();
         }
         requireRevision(row, input);
@@ -189,7 +194,7 @@ public class Recitations {
             SELECT f3_flow,challenge_sealed,keyword_snapshot
             FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE
             """, id, viewer().id());
-        if (!enhanced(row) || !Boolean.TRUE.equals(row.get("challenge_sealed"))) {
+        if (!enhanced(row) || !Store.bool(row.get("challenge_sealed"))) {
             throw conflict("封存首轮后才可查看本次提示词");
         }
         return Map.of("terms", db.listJson(row.get("keyword_snapshot")));
@@ -204,9 +209,9 @@ public class Recitations {
             if (input == null || !F3_FLOW.equals(input.get("flow"))) throw revision();
             requireRevision(row, input);
         }
-        if ("DRAFT".equals(row.get("state")) && !Boolean.TRUE.equals(row.get("assessment_started"))) {
+        if ("DRAFT".equals(row.get("state")) && !Store.bool(row.get("assessment_started"))) {
             if (!enhanced && input != null && input.containsKey("revision")) requireRevision(row, input);
-            if (enhanced && "CHALLENGE".equals(row.get("mode")) && !Boolean.TRUE.equals(row.get("challenge_sealed"))) {
+            if (enhanced && "CHALLENGE".equals(row.get("mode")) && !Store.bool(row.get("challenge_sealed"))) {
                 throw conflict("请先封存独立复述");
             }
             if (!hasBody(row)) throw bad("请先填写复述");
@@ -238,7 +243,9 @@ public class Recitations {
         boolean enhanced = enhanced(row);
         if (enhanced) {
             requireRevision(row, input);
-            if (!Boolean.TRUE.equals(row.get("assessment_started"))) throw conflict("请先进入自评");
+            if (!Store.bool(row.get("assessment_started"))) throw conflict("请先进入自评");
+        } else {
+            ensureNonBlankBody((String)row.get("body"));
         }
         var ratings = assessmentChoices(materials.pointRows((String)row.get("version_id")), input.get("items"));
         writeAssessments(id,ratings);
@@ -246,7 +253,11 @@ public class Recitations {
             db.run("UPDATE recitation SET revision=revision+1,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
             return Map.of("items",assessmentRows(id),"revision",((Number)row.get("revision")).intValue()+1);
         }
-        db.run("UPDATE recitation SET assessment_started=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        if (!Store.bool(row.get("assessment_started"))) {
+            db.run("UPDATE recitation SET assessment_started=TRUE,revision=revision+1,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        } else {
+            db.run("UPDATE recitation SET updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
+        }
         return Map.of("items",assessmentRows(id));
     }
 
@@ -262,6 +273,10 @@ public class Recitations {
             }
         }
         return ratings;
+    }
+
+    public static void ensureNonBlankBody(String body) {
+        if (body == null || body.isBlank()) throw bad("请先填写复述");
     }
 
     private void writeAssessments(String id,Map<String,String> ratings) {
@@ -281,7 +296,7 @@ public class Recitations {
             if (input == null || !input.containsKey("revision")) throw bad("请提供自评版本");
             requireRevision(row, input);
             if (input.containsKey("ratings")) throw bad("请先保存逐知识点自评");
-            if (!Boolean.TRUE.equals(row.get("assessment_started"))) throw conflict("请先进入自评");
+            if (!Store.bool(row.get("assessment_started"))) throw conflict("请先进入自评");
         }
         String versionId=(String)row.get("version_id");
         var points=materials.pointRows(versionId);
@@ -314,15 +329,19 @@ public class Recitations {
     public Object delete(@PathVariable String id,@RequestParam(required=false) String flow) {
         if (enhanced(lock(id)) && !F3_FLOW.equals(flow)) throw revision();
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND state='VISIBLE'",id);
+        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND owner_id=? AND state='VISIBLE'",id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
 
     @GetMapping("/recitations/{id}/insight")
     public ExpressionAnalysis.Result insight(@PathVariable String id) {
-        var row=db.row("SELECT text,keywords,state,mode FROM recitations WHERE id=? AND owner_id=? AND state<>'DELETED'",id,viewer().id());
-        if ("DRAFT".equals(row.get("state"))) throw conflict("结束复述后可以查看表达体检");
+        var row=db.row("""
+            SELECT body AS text,keyword_snapshot AS keywords,state,assessment_started,mode
+            FROM recitation WHERE id=? AND user_id=? AND deleted=FALSE
+            """,id,viewer().id());
+        if ("DRAFT".equals(row.get("state")) && !Store.bool(row.get("assessment_started")))
+            throw conflict("结束复述后可以查看表达体检");
         return analysis.analyze((String)row.get("text"),"CHALLENGE".equals(row.get("mode"))?List.of():db.listJson(row.get("keywords")));
     }
 

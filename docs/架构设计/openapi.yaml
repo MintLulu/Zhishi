@@ -1279,8 +1279,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties: *id002
+                    $ref: '#/components/schemas/KnowledgePoints'
                   requestId:
                     type: string
                 required:
@@ -1338,6 +1337,7 @@ paths:
               properties:
                 items:
                   type: array
+                  maxItems: 100
                   items:
                     type: object
                     required:
@@ -1373,8 +1373,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties: *id002
+                    $ref: '#/components/schemas/KnowledgePoints'
                   requestId:
                     type: string
                 required:
@@ -1399,7 +1398,7 @@ paths:
         '500':
           $ref: '#/components/responses/Error500'
       operationId: putmaterial_versions_versionId_knowledge_points
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 已关联任何复述返回 409 VERSION_IN_USE。最多 100 项；positionNo 必须覆盖 1..items.length。可保留当前版本的 id 及其 origin，新增项省略 id 并使用 MANUAL；请求禁止传 origin。非空确认后 READY，空列表 AWAITING_POINTS；全部为 MANUAL（含空列表）时 parseMode 切换 MANUAL。
       parameters:
       - name: versionId
         in: path
@@ -1614,7 +1613,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/RecitationSummary'
+                      $ref: '#/components/schemas/RecitationListItem'
                   requestId:
                     type: string
                 required:
@@ -5928,6 +5927,8 @@ paths:
         '401': *f3Error401
         '404': *f3Error404
         '409': *f3Error409
+        '429':
+          description: AI 请求过于频繁或服务繁忙，可继续手选。
   /recitations/{recitationId}/assessment-chat:
     parameters: *f3RecitationParameters
     post:
@@ -5972,6 +5973,8 @@ paths:
         '401': *f3Error401
         '404': *f3Error404
         '409': *f3Error409
+        '429':
+          description: AI 请求过于频繁或服务繁忙，可继续手选。
   /recitations/{recitationId}/insight:
     get:
       tags:
@@ -5996,8 +5999,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties: *id002
+                    $ref: '#/components/schemas/ExpressionAnalysis'
                   requestId:
                     type: string
                 required:
@@ -6067,14 +6069,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        key:
-                          type: string
-                        question:
-                          type: string
-                        answer:
-                          type: string
+                      $ref: '#/components/schemas/FollowUpPrompt'
                   requestId:
                     type: string
                 required:
@@ -6142,14 +6137,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties:
-                      key:
-                        type: string
-                      question:
-                        type: string
-                      answer:
-                        type: string
+                    $ref: '#/components/schemas/FollowUpPrompt'
                   requestId:
                     type: string
                 required:
@@ -6186,6 +6174,9 @@ paths:
         required: true
         schema:
           type: string
+          maxLength: 10
+          pattern: '^[A-Za-z0-9_]+$'
+        description: 使用 GET 返回的动态 key；包括 EXAMPLE、LIMIT、DEF、REASON、K0/K1 等 K 索引和 P0 等知识点索引，以及已存答案的历史 key。
       - name: X-Request-Id
         in: header
         required: false
@@ -6868,8 +6859,7 @@ paths:
                   message:
                     type: string
                   data:
-                    type: object
-                    properties: *id002
+                    $ref: '#/components/schemas/ReviewComparison'
                   requestId:
                     type: string
                 required:
@@ -6895,7 +6885,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: GET /reviews/{id}/comparison
       operationId: getreviews_id_comparison
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: 仅本人复习任务；initial 为最早 ASSESS，latest 为最近 PRACTICE，可为 null。快照不返回 keywordSnapshot；CHALLENGE 不参与提示词分析。diff 对两次正文使用同一词表，只有两次均 HINT 才合并提示词，始终加入知识点锚词。
       parameters:
       - name: id
         in: path
@@ -8540,7 +8530,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: PUT /posts/{id}
       operationId: putposts_id
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 仅本人可见成果；存在 OPEN 举报时正文编辑返回 409。存在任何举报历史时，移除原有图片也返回 409，以保留审核证据。
       parameters:
       - name: id
         in: path
@@ -10509,31 +10499,6 @@ components:
       type: integer
       minimum: 1
       maximum: 2147483646
-    RecitationSummary:
-      type: object
-      required: [id, mode, state, versionId]
-      properties:
-        id: *id001
-        mode:
-          type: string
-          enum: [HINT, CHALLENGE]
-        state:
-          type: string
-          enum: [DRAFT, ASSESS, COMPLETE]
-          description: 摘要沿用原投影。补充阶段在摘要中为 DRAFT，可读取详情确认实际 stage。
-        classId: *id001
-        versionId: *id001
-        title:
-          type: string
-        version:
-          type: integer
-        updated:
-          type: string
-        flow:
-          type: string
-          nullable: true
-          enum: [F3_V02, null]
-          description: 历史复述可省略或返回 null。
     AssessmentCollection:
       type: object
       required: [items]
@@ -10610,11 +10575,29 @@ components:
           enum: [MASTERED, MISSED, UNSURE]
           description: 仅 CHANGE 返回，且同时返回 knowledgePointId。
     Recitation:
+      description: 详情 state 为 DRAFT/COMPLETED，stage 为 DRAFT/SUPPLEMENT/ASSESS/COMPLETE；CHALLENGE 不返回 keywords；DRAFT 和 SUPPLEMENT 不返回 content、points。
       type: object
       properties:
         id: *id001
         materialId: *id001
         versionId: *id001
+        reviewId:
+          type: string
+          format: uuid
+          nullable: true
+        taskId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        version:
+          type: integer
+        updated:
+          type: string
+          format: date-time
+        content:
+          type: string
         mode:
           type: string
           enum:
@@ -10673,10 +10656,13 @@ components:
       - revision
       - body
     Material:
+      description: AUTO 仅在未提供非空手动 points 时调用本地规则解析；有候选点为 AWAITING_CONFIRMATION，空结果为 PROCESSING_FAILED，须通过知识点 PUT 人工确认。非空手动 points 直接 READY 且 parseMode=MANUAL；MANUAL 无点为 AWAITING_POINTS。
       type: object
       properties:
         id: *id001
         ownerId: *id001
+        ownerDisplayName:
+          type: string
         classId: *id001
         sourceType:
           type: string
@@ -10694,6 +10680,8 @@ components:
         content:
           type: string
           maxLength: 160000
+        checksum:
+          type: string
         course:
           type: string
           maxLength: 80
@@ -10706,6 +10694,12 @@ components:
           type: integer
           minimum: 1
         archived: *id004
+        createdAt:
+          type: string
+          format: date-time
+        created:
+          type: string
+          format: date-time
         points:
           type: array
           items:
@@ -10720,6 +10714,8 @@ components:
           type: string
           enum:
           - AWAITING_POINTS
+          - PROCESSING
+          - AWAITING_CONFIRMATION
           - PROCESSING_FAILED
           - READY
       required:
@@ -10772,6 +10768,22 @@ components:
         images:
           type: array
           items: *id001
+        likeCount:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+        saved:
+          type: boolean
+        mine:
+          type: boolean
+        recordId:
+          type: string
+          format: uuid
+          description: 仅本人帖子返回。
+        created:
+          type: string
+          format: date-time
         commentCount:
           type: integer
           minimum: 0
@@ -10794,6 +10806,14 @@ components:
         id: *id001
         materialId: *id001
         versionId: *id001
+        title:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        stage:
+          type: integer
+          minimum: 0
         point:
           type: string
         pointIndex:
@@ -10828,6 +10848,7 @@ components:
           type: string
           maxLength: 400
     Study:
+      description: 列表与详情不返回 DELETED 记录；休息用 PAUSED 配合 onBreak/breakMs 表示，超出租约的 RUNNING 在返回视图中显示 INTERRUPTED。
       type: object
       properties:
         id: *id001
@@ -10848,32 +10869,123 @@ components:
           - RUNNING
           - PAUSED
           - INTERRUPTED
-          - RESTING
           - ENDED
-          - DELETED
         seq:
           type: integer
           minimum: 0
         confirmedMs:
           type: integer
+          format: int64
           minimum: 0
         summary:
           type: string
           maxLength: 4000
         eligible: *id004
+        eligibilityReason:
+          type: string
+          nullable: true
+        studyLeaseMs:
+          type: integer
+          format: int64
+          minimum: 1
+        courseLabel:
+          type: string
+          maxLength: 80
+        objective:
+          type: string
+          maxLength: 160
+        breakMinutes:
+          type: integer
+          minimum: 0
+          maximum: 60
+        rounds:
+          type: integer
+          minimum: 1
+          maximum: 8
+        currentRound:
+          type: integer
+          minimum: 1
+        onBreak:
+          type: boolean
+          description: 休息标记在 RESUME 前保留；剩余 breakMs 可为 0，state 仍为 PAUSED。
+        breakMs:
+          type: integer
+          format: int64
+          minimum: 0
+        taskId:
+          type: string
+          format: uuid
+          nullable: true
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
         goal:
           type: integer
           minimum: 1
           maximum: 240
         events:
           type: array
+          description: 详情返回最近 100 个非 TICK 事件。
           items:
             type: object
-            properties: *id002
+            properties:
+              seq:
+                type: integer
+              action:
+                type: string
+                enum: [PAUSE, INTERRUPT, RESUME, END, GOAL, INTERRUPT_LEASE, BREAK]
+              reason:
+                type: string
+              created:
+                type: string
+                format: date-time
     Task:
       type: object
       properties:
         id: *id001
+        parentId:
+          type: string
+          format: uuid
+          nullable: true
+        courseId:
+          type: string
+          format: uuid
+          nullable: true
+        course:
+          type: string
+          nullable: true
+        sourceKind:
+          type: string
+          enum: [REVIEW, FEEDBACK, CLASS]
+          nullable: true
+        sourceId:
+          type: string
+          format: uuid
+          nullable: true
+        sourcePost:
+          type: string
+          format: uuid
+          nullable: true
+        done:
+          type: boolean
+        recitationId:
+          type: string
+          format: uuid
+          nullable: true
+        studyId:
+          type: string
+          format: uuid
+          nullable: true
+        created:
+          type: string
+          format: date-time
         title:
           type: string
           maxLength: 140
@@ -10898,7 +11010,164 @@ components:
           type: string
           format: date
           nullable: true
-        completed_at:
+        completedAt:
           type: string
           format: date-time
           nullable: true
+    RecitationListItem:
+      type: object
+      required: [id, mode, state, versionId]
+      properties:
+        id: *id001
+        mode:
+          type: string
+          enum: [HINT, CHALLENGE]
+        state:
+          type: string
+          enum: [DRAFT, ASSESS, COMPLETE]
+          description: 补充阶段的列表状态仍为 DRAFT，可读取详情确认实际 stage。
+        updated:
+          type: string
+          format: date-time
+        title:
+          type: string
+        version:
+          type: integer
+        classId: *id001
+        versionId: *id001
+        flow:
+          type: string
+          nullable: true
+          enum: [F3_V02, null]
+          description: 历史复述可省略或返回 null。
+    KnowledgePoints:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: *id001
+              pointText:
+                type: string
+                maxLength: 500
+              positionNo:
+                type: integer
+                minimum: 1
+              origin:
+                type: string
+                enum: [MANUAL, AUTO]
+    FollowUpPrompt:
+      type: object
+      required: [key, question, answer, reason]
+      properties:
+        key:
+          type: string
+          maxLength: 10
+          pattern: '^[A-Za-z0-9_]+$'
+          description: 动态生成；EXAMPLE、LIMIT、DEF、REASON、K 加关键词原索引、P 加知识点原索引。已存答案的历史 key 保留可访问。
+        question:
+          type: string
+        answer:
+          type: string
+          maxLength: 4000
+        reason:
+          type: string
+    ExpressionAnalysis:
+      type: object
+      required: [structure, keywords]
+      properties:
+        structure:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum: [DEFINITION, REASON, EXAMPLE]
+              detected:
+                type: boolean
+        keywords:
+          type: array
+          items:
+            type: object
+            properties:
+              word:
+                type: string
+              use:
+                type: string
+                enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+    ReviewComparison:
+      type: object
+      required: [task, initial, latest, diff]
+      properties:
+        task:
+          $ref: '#/components/schemas/Review'
+        initial:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        latest:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        diff:
+          type: object
+          properties:
+            comparable:
+              type: boolean
+            structure:
+              type: array
+              items:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                    enum: [DEFINITION, REASON, EXAMPLE]
+                  initial:
+                    type: boolean
+                  latest:
+                    type: boolean
+                  status:
+                    type: string
+                    enum: [KEPT, REGRESSED, GAINED, MISSING]
+            keywords:
+              type: array
+              items:
+                type: object
+                properties:
+                  word:
+                    type: string
+                  initial:
+                    type: string
+                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+                  latest:
+                    type: string
+                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+                  status:
+                    type: string
+                    enum: [IMPROVED, REGRESSED, MISSING, KEPT]
+    ReviewSnapshot:
+      type: object
+      description: keywordSnapshot 始终移除；analysis 为结构信号与关键词用法分析。
+      properties:
+        id: *id001
+        text:
+          type: string
+        mode:
+          type: string
+          enum: [HINT, CHALLENGE]
+        rating:
+          type: string
+          enum: [MASTERED, MISSED, UNSURE]
+        created:
+          type: string
+          format: date-time
+        version:
+          type: integer
+        versionId: *id001
+        analysis:
+          $ref: '#/components/schemas/ExpressionAnalysis'

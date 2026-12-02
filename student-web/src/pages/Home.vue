@@ -35,7 +35,7 @@ async function load() {
     listMaterials().then(value=>materials.value=value),
     api<LearningActivity>('/overview/activity').then(value=>activity.value=value),
     api<Review[]>('/reviews').then(value=>tasks.value=value),
-    api<Recitation[]>('/recitations').then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
+    api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
     api<Plan>('/learning-plan').then(value=>schedule.value=value),
     api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
     api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),

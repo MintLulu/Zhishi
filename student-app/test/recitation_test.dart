@@ -188,7 +188,7 @@ void main() {
       final api = Api(
         baseUrl: Uri.parse('https://student.example/api/v1'),
         client: MockClient((request) async {
-          requests.add(' ');
+          requests.add('${request.method} ${request.url.path}');
           if (request.url.path.endsWith('/knowledge-points')) {
             return envelope({'items': [
               {'id': 'point', 'pointText': '缓存的作用', 'positionNo': 1, 'origin': 'MANUAL'},
@@ -221,4 +221,33 @@ void main() {
       expect(requests.where((request) => request.startsWith('PATCH ') || request.endsWith('/evaluate')), isEmpty);
       if (stage == 'COMPLETE') expect(find.text('完成复述'), findsNothing);
     });
-  }}
+  }
+  testWidgets('surfaces reload action on 409 revision conflict when entering self-assessment', (tester) async {
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/evaluate')) {
+          return envelope({}, 409, 'REVISION_CONFLICT');
+        }
+        return envelope({
+          'id': 'draft', 'versionId': 'version', 'mode': 'CHALLENGE',
+          'state': 'DRAFT', 'stage': 'DRAFT', 'revision': 1, 'body': '已保存的正文',
+        });
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: RecitationPage(
+      learning: LearningApi(api), recitationId: 'draft',
+    )));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('进入自评'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('进入自评'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('重新加载服务器草稿'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('服务器已有更新版本'), findsOneWidget);
+    expect(find.text('重新加载服务器草稿'), findsOneWidget);
+  });
+}

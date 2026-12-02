@@ -44,13 +44,51 @@ const material = await api('/materials', {
   body: { classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS',
     title: 'Cache', content: 'A cache stores reusable data.', parseMode: 'AUTO' }
 });
-assert.equal(material.parseStatus,'PROCESSING_FAILED');
+assert.equal(material.parseStatus,'AWAITING_CONFIRMATION');
+assert.equal(material.parseMode,'AUTO');
+const suggestions = await api('/material-versions/' + material.currentVersionId + '/knowledge-points', {token});
+assert.ok(suggestions.items.length > 0);
+assert.ok(suggestions.items.every(point=>point.origin==='AUTO'));
+await api('/recitations', {token,method:'POST',status:422,body:{versionId:material.currentVersionId,mode:'HINT'}});
+await api('/material-versions/' + material.currentVersionId + '/knowledge-points', {
+  token,method:'PUT',body:{items:suggestions.items.map(({id,pointText,positionNo})=>({id,pointText,positionNo}))}
+});
+const autoVersion = await api('/material-versions/'+material.currentVersionId,{token});
+assert.equal(autoVersion.parseStatus,'READY');
+assert.equal(autoVersion.parseMode,'AUTO');
+const kept = await api('/material-versions/'+material.currentVersionId+'/knowledge-points',{token});
+assert.deepEqual(kept.items.map(p=>[p.id,p.origin]),suggestions.items.map(p=>[p.id,p.origin]));
+const failed = await api('/materials', {token,method:'POST',status:201,body:{classId,title:'Unparseable',content:'??? ���',parseMode:'AUTO'}});
+assert.equal(failed.parseStatus,'PROCESSING_FAILED');
 await api('/materials/' + material.id, { token: peer.token, status: 404 });
 const versionId = material.currentVersionId;
 const { items: points } = await api('/material-versions/' + versionId + '/knowledge-points', {
   token, method: 'PUT', body: { items: [{ pointText: 'Cache purpose', positionNo: 1 }, { pointText: 'Stale data', positionNo: 2 }] }
 });
 const [point, otherPoint] = points;
+
+const emptyLegacy = await api('/recitations', {
+  token, method: 'POST', status: 201, body: { versionId, mode: 'HINT', body: '   ' }
+});
+const emptyPath = '/recitations/' + emptyLegacy.id;
+const legacyItems = [{ knowledgePointId: point.id, result: 'MISSED' }];
+assert.equal((await api(emptyPath + '/assessments', {
+  token, method: 'PUT', status: 400, body: { items: legacyItems }
+})).code, 'VALIDATION_ERROR');
+const unchanged = await api(emptyPath, { token });
+assert.equal(unchanged.stage, 'DRAFT');
+assert.equal(unchanged.revision, emptyLegacy.revision);
+assert.deepEqual((await api(emptyPath + '/assessments', { token })).items, []);
+const legacySaved = await api(emptyPath, {
+  token, method: 'PATCH', body: { revision: emptyLegacy.revision, body: 'Legacy draft text.' }
+});
+await api(emptyPath + '/assessments', { token, method: 'PUT', body: { items: legacyItems } });
+const firstLegacyAssessment = await api(emptyPath, { token });
+assert.equal(firstLegacyAssessment.stage, 'ASSESS');
+assert.equal(firstLegacyAssessment.revision, legacySaved.revision + 1);
+await api(emptyPath + '/assessments', { token, method: 'PUT', body: { items: legacyItems } });
+assert.equal((await api(emptyPath, { token })).revision, firstLegacyAssessment.revision);
+await api(emptyPath, { token, method: 'DELETE' });
 const { terms } = await api('/material-versions/' + versionId + '/my-keywords', {
   token, method: 'PUT', body: { terms: ['cache', ' cache '] }
 });
@@ -119,6 +157,15 @@ assert.equal(sealed.stage, 'SUPPLEMENT');
 assert.equal(sealed.body, '');
 assert.equal(sealed.revision, challenge.revision + 1);
 assert.equal(sealed.points, undefined);
+const scoped = await api('/recitations?classId=' + classId, { token });
+const sealedSummary = scoped.find(item => item.id === challenge.id);
+assert.equal(sealedSummary?.flow, f3.flow);
+assert.equal(sealedSummary?.state, 'DRAFT');
+const peerList = await api('/recitations?classId=' + classId, { token: peer.token });
+assert.ok(peerList.every(item => item.id !== challenge.id));
+if (otherClass) {
+  await api('/recitations?classId=' + otherClass.classId, { token, status: 403 });
+}
 await api('/ai/recitations/' + challenge.id, { token, method: 'POST', status: 409, body: {} });
 assert.deepEqual((await api(path + '/challenge-keywords', { token })).terms, ['cache']);
 await api('/material-versions/' + versionId + '/my-keywords', { token, method: 'PUT', body: { terms: ['new keyword'] } });

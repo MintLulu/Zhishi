@@ -522,6 +522,31 @@ void main() {
     expect(find.widgetWithText(TextField, '给 AI 的文字'), findsNothing);
   });
 
+  testWidgets('preassessment rate limit still permits manual selection',
+      (tester) async {
+    await _open(tester, (request) async {
+      switch (request.url.path) {
+        case _detail:
+          return envelope(_record(stage: 'ASSESS', revision: 5, body: '互斥'));
+        case _pointsPath:
+          return envelope({
+            'items': [_point('p1', '互斥')]
+          });
+        case _assessments:
+          return envelope({'items': [], 'revision': 5});
+        case _preassessment:
+          return envelope({}, 429, 'TOO_MANY_REQUESTS');
+        default:
+          fail('Unexpected request: $request');
+      }
+    });
+
+    expect(find.textContaining('可继续手选或重试'), findsOneWidget);
+    await _choose(tester, 'p1', Assessment.mastered);
+    final complete = find.widgetWithText(FilledButton, '确认全部并完成');
+    expect(tester.widget<FilledButton>(complete).onPressed, isNotNull);
+  });
+
   testWidgets('chat explains, applies a single local change, and can undo it',
       (tester) async {
     var requests = 0;

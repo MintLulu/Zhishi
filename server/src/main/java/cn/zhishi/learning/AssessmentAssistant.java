@@ -1,11 +1,14 @@
 package cn.zhishi.learning;
 
+import cn.zhishi.ai.AiRequestLimit;
 import cn.zhishi.ai.DifyWorkflow;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,11 +23,14 @@ public class AssessmentAssistant {
     private final Recitations recitations;
     private final Materials materials;
     private final DifyWorkflow workflow;
+    private final AiRequestLimit limits;
 
-    public AssessmentAssistant(Recitations recitations, Materials materials, DifyWorkflow workflow) {
+    public AssessmentAssistant(Recitations recitations, Materials materials, DifyWorkflow workflow,
+                               AiRequestLimit limits) {
         this.recitations = recitations;
         this.materials = materials;
         this.workflow = workflow;
+        this.limits = limits;
     }
 
     @PostMapping("/preassessment")
@@ -34,7 +40,7 @@ public class AssessmentAssistant {
         var points = materials.pointRows((String) draft.get("versionId"));
         var request = request("PREASSESS", draft, points);
         if (!workflow.configured()) return unavailable(revision, true, "AI 预评尚未配置，可继续手选");
-        var result = workflow.run(workflow.anonymousUser(viewer().id()), request);
+        var result = runWorkflow(request);
         assessmentDraft(id, revision);
         if (result.isEmpty() || !result.get().path("items").isArray()) {
             return unavailable(revision, true, "AI 预评暂不可用，可重试或继续手选");
@@ -66,7 +72,7 @@ public class AssessmentAssistant {
         request.put("allowedAction", scope.action());
         if (scope.target() != null) request.put("targetKnowledgePointId", scope.target());
         if (scope.result() != null) request.put("requestedResult", scope.result());
-        var result = workflow.run(workflow.anonymousUser(viewer().id()), request)
+        var result = runWorkflow(request)
             .flatMap(reply -> AssessmentWorkflowContract.chatReply(reply, scope));
         assessmentDraft(id, revision);
         if (result.isEmpty()) return unavailable(revision, false, "AI 对话暂不可用，可重试或继续手选");
@@ -74,6 +80,11 @@ public class AssessmentAssistant {
         reply.put("available", true);
         reply.put("revision", revision);
         return reply;
+    }
+
+    private Optional<JsonNode> runWorkflow(Map<String, Object> request) {
+        String userId = viewer().id();
+        return limits.run(userId, () -> workflow.run(workflow.anonymousUser(userId), request));
     }
 
     private Map<String, Object> assessmentDraft(String id, int revision) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Search, Users, X } from 'lucide-vue-next'
-import { api, dateLabel, message, newId } from '../api'
+import { api, dateLabel, message, newId, session } from '../api'
 import type { Recitation, Study } from '../types'
 import type { CircleComment, CircleNotice, CirclePost, CircleSettings } from '../circle-types'
 import Dialog from '../components/Dialog.vue'
@@ -61,7 +61,7 @@ async function compose(post?:CirclePost) {
   try {
     const link = query.get('recitation') ? 'RECITATION:'+query.get('recitation') : query.get('study') ? 'STUDY:'+query.get('study') : ''
     if(!post) {
-      const [recitations,studies,ownPosts]=await Promise.all([api<Recitation[]>('/recitations'),api<Study[]>('/studies'),api<CirclePost[]>('/posts?mine=true')])
+      const [recitations,studies,ownPosts]=await Promise.all([api<Recitation[]>('/recitations?classId='+encodeURIComponent(session.classId)),api<Study[]>('/studies'),api<CirclePost[]>('/posts?mine=true')])
       const matched=ownPosts.find(item=>item.kind+':'+item.recordId===link && item.state!=='WITHDRAWN')
       if(matched?.state==='VISIBLE') { await compose(matched); return }
       if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }

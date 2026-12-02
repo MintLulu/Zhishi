@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 
-const storage = 'zhishi.recite.f3-web-test-user'
+const classId = 'f3-class'
+const legacyStorage = 'zhishi.recite.f3-web-test-user'
+const storage = legacyStorage + '.' + classId
 const point = {id:'f3-point', pointText:'缓存复用', positionNo:1, origin:'MANUAL'}
 const record = {
-  materialId:'f3-material', versionId:'f3-version', title:'F3 测试材料', version:1,
+  classId, materialId:'f3-material', versionId:'f3-version', title:'F3 测试材料', version:1,
   revision:2, updated:'2026-12-01T00:00:00Z', content:'缓存减少重复读取。',
 }
 type FixtureRecord = typeof record & {
@@ -12,37 +14,47 @@ type FixtureRecord = typeof record & {
 }
 
 async function openRecitation(page: Page, item: FixtureRecord, options: {
-  restoreDraft?:boolean; holdDetail?:Promise<void>; onDetail?:()=>void;
+  draftStorage?:string; holdDetail?:Promise<void>; onDetail?:()=>void;
+  openByRecord?:boolean; omitFromHistory?:boolean;
 } = {}) {
   const mutations: string[] = []
-  await page.addInitScript(({storage, item, restoreDraft}) => {
+  await page.addInitScript(({item, draftStorage}) => {
     sessionStorage.setItem('zhishi.student.access', 'synthetic-web-test-token')
-    if (restoreDraft) {
+    if (draftStorage) {
       const {id, materialId, versionId, mode, title, version} = item
-      localStorage.setItem(storage+'.draft.'+id, JSON.stringify({
+      localStorage.setItem(draftStorage, id)
+      localStorage.setItem(draftStorage+'.draft.'+id, JSON.stringify({
         id, materialId, versionId, mode, title, version, text:'旧网页本地草稿', revision:1,
       }))
     }
-  }, {storage, item, restoreDraft:options.restoreDraft})
+  }, {item, draftStorage:options.draftStorage})
   await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
+    const url = new URL(route.request().url())
+    const path = url.pathname.slice('/api/v1'.length)
     const method = route.request().method()
-    if (method !== 'GET' && path.startsWith('/recitations')) mutations.push(method+' '+path)
+    if (method !== 'GET' && (path.startsWith('/recitations') || path.startsWith('/ai/recitations'))) {
+      mutations.push(method+' '+path)
+    }
     let data: unknown = {}
     if (path === '/users/me') {
       data = {id:'f3-web-test-user', account:'f3-web-test', displayName:'测试学生', role:'STUDENT', status:'ACTIVE'}
     } else if (path === '/classes/mine') {
-      data = [{class:{id:'f3-class', name:'测试班'}}]
+      data = [{class:{id:classId, name:'测试班'}}, {class:{id:'other-class', name:'另一个班'}}]
+    } else if (path === '/ai') {
+      data = {enabled:true}
     } else if (path === '/materials') {
       data = {items:[], total:0, page:1, size:100}
     } else if (path === '/recitations') {
-      data = [item]
+      data = !options.omitFromHistory && item.classId === url.searchParams.get('classId') ? [item] : []
     } else if (path === '/recitations/'+item.id) {
       if (method === 'GET') {
         options.onDetail?.()
         await options.holdDetail
       }
-      data = item
+      const {classId: unusedClassId, ...detail} = item
+      data = detail
+    } else if (path === '/material-versions/'+item.versionId) {
+      data = {classId:item.classId}
     } else if (path === '/material-versions/'+item.versionId+'/knowledge-points') {
       data = {items:[point]}
     } else if (path === '/recitations/'+item.id+'/assessments') {
@@ -50,7 +62,7 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
     }
     await route.fulfill({json:{code:'OK',message:'',data}})
   })
-  await page.goto('/#recite?record='+item.id)
+  await page.goto(options.openByRecord === false ? '/#recite' : '/#recite?record='+item.id)
   return mutations
 }
 
@@ -61,9 +73,10 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
   const detailRequested = new Promise<void>(resolve => detailStarted = resolve)
   const item: FixtureRecord = {...record, id:'f3-supplement', flow:'F3_V02', stage:'SUPPLEMENT',
     mode:'CHALLENGE', body:'首轮原文', supplementBody:'第二段原文'}
-  const mutations = await openRecitation(page, item, {restoreDraft:true, holdDetail, onDetail:detailStarted})
+  const mutations = await openRecitation(page, item, {draftStorage:legacyStorage, holdDetail, onDetail:detailStarted})
   try {
     await detailRequested
+    await expect(page.getByText('正在确认服务端草稿…')).toBeVisible()
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect(page.getByLabel('我的复述')).toHaveCount(0, {timeout:1800})
     await expect(page.getByRole('button',{name:'保存草稿'})).toHaveCount(0)
@@ -72,6 +85,8 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
     releaseDetail()
   }
   await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toBeNull()
+  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await page.getByRole('button',{name:'返回材料'}).click()
   await expect(page.getByRole('heading',{name:'复述记录'})).toBeVisible()
@@ -120,13 +135,35 @@ test('提示记录只有一段，旧挑战标为历史复述', async ({page}) =>
   }
 })
 
-test('旧草稿仍能编辑并通过既有接口保存', async ({page}) => {
+test('旧草稿经材料班级确认后迁移，并能通过既有接口保存', async ({page}) => {
   const item: FixtureRecord = {...record, id:'legacy-draft', revision:1, stage:'DRAFT',
     mode:'HINT', body:'服务端旧稿'}
-  const mutations = await openRecitation(page, item, {restoreDraft:true})
+  const mutations = await openRecitation(page, item, {draftStorage:legacyStorage, openByRecord:false, omitFromHistory:true})
   const editor = page.getByLabel('我的复述')
   await expect(editor).toHaveValue('旧网页本地草稿')
+  const keys = await page.evaluate(({legacyStorage, storage, id}) => ({
+    oldDraft:localStorage.getItem(legacyStorage+'.draft.'+id),
+    current:localStorage.getItem(storage),
+    newDraft:localStorage.getItem(storage+'.draft.'+id),
+  }), {legacyStorage, storage, id:item.id})
+  expect(keys.oldDraft).toBeNull()
+  expect(keys.current).toBe(item.id)
+  expect(JSON.parse(keys.newDraft ?? 'null')).toMatchObject({id:item.id, text:'旧网页本地草稿', revision:1})
+  expect(mutations).toEqual([])
   await editor.fill('新版旧流程草稿')
   await page.getByRole('button',{name:'保存草稿'}).click()
   await expect.poll(() => mutations).toContain('PATCH /recitations/legacy-draft')
+})
+
+test('别班旧草稿保留原数据，当前班级不恢复或同步', async ({page}) => {
+  const item: FixtureRecord = {...record, id:'another-class-draft', classId:'other-class',
+    revision:1, stage:'DRAFT', mode:'HINT', body:'另一个班的服务端草稿'}
+  const mutations = await openRecitation(page, item, {draftStorage:legacyStorage, openByRecord:false})
+  await expect(page.getByRole('heading',{name:'复述记录'})).toBeVisible()
+  await expect(page.getByLabel('我的复述')).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage)).toBe(item.id)
+  expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toContain('旧网页本地草稿')
+  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
+  expect(mutations).toEqual([])
 })

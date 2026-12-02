@@ -10,16 +10,20 @@
 | `student-app/` | Flutter Android 学生端，认证、入班、材料版本、关键词、复述、自评与薄弱点 |
 | `student-web/` | Vue 3、TypeScript、Vite 学生 Web，包含全部 Web 学习工作台 |
 | `admin-web/` | Vue 管理端，班级成员、材料、掌握情况、任务、公告、内容审核及审计 |
-| `packages/web-api/` | 两个 Web 客户端共享的请求、认证、错误和类型入口 |
+| `packages/web-api/` | 两个 Web 共享的请求、认证、错误、类型入口及环境无关课件解析核心 |
 | `scripts/` | 契约、业务回归、迁移及负载验证 |
 | `deploy/` | 两个 Web、服务端的镜像构建及 Nginx 代理 |
 | `docs/` | 接口、架构、团队规范和运行文档 |
 
-学生 Web 支持材料学习、历史版本、提示与挑战复述、自评、薄弱点、复习日程与成长轨迹、私人知识库、学习报告、学习计划、专注计时、班级圈子、通知及图片。AI 建议由服务端按配置启用，不参与自动写入自评。自动知识点解析未接入提供方时保存材料并返回失败状态，可由学生手动补齐知识点。
+学生 Web 支持材料学习、历史版本、提示与挑战复述、自评、薄弱点、复习日程与成长轨迹、私人知识库、学习报告、学习计划、专注计时、班级圈子、通知及图片。AI 建议由服务端按配置启用，不参与自动写入自评。材料选择 AUTO 后由本地启发式提取器生成知识点建议，人工确认后开放复述；解析失败时可手动补齐。
+
+课件导入支持 TXT、MD、PDF、DOCX 和 PPTX，解析在浏览器内完成，保存时发送提取出的文字。文本文件最大 1 MiB，PDF/Office 最大 20 MiB；ZIP 条目与声明、实际解压量均有限制。PDF 最多读取 80 页，正文超过 16,000 字符会沿附近段落或句子边界截断并提示。扫描 PDF 需先做 OCR，旧版 DOC/PPT 需另存为新格式或 PDF。
+
+PDF/Office 仅在手动知识点为空时自动选择 AUTO；TXT/MD 保留当前提取方式。PDF/ZIP 库与本地 Worker 按需加载。新增依赖仅安装在两个 Web 内，各自执行 npm ci；核心不依赖应用的 node_modules。解析回归可运行 node scripts/test-courseware-parser.mjs。
 
 ## 环境与本地启动
 
-需要 JDK 25、Maven 3.9+、MySQL 8.0、Node.js 22+ 和 npm。Android 需 Flutter stable、Android SDK、接受 SDK 许可证及可用设备。Windows 上 Android 工程和 Flutter SDK 使用纯英文路径，详见 `student-app/README.md`。
+需要 JDK 25、Maven 3.9+、MySQL 8.0、Node.js 22.13+ 和 npm。Android 需 Flutter stable、Android SDK、接受 SDK 许可证及可用设备。Windows 上 Android 工程和 Flutter SDK 使用纯英文路径，详见 `student-app/README.md`。
 
 1. 复制 `.env.example` 为本地 `.env`，填写数据库口令。运行 `docker compose up -d mysql` 启动开发 MySQL，默认只监听本机 `127.0.0.1:3306`。
 2. 将 `DB_URL`、`DB_USER`、`DB_PASSWORD` 等变量加载到服务端进程环境。Maven 直接启动不会自动读取根目录 `.env`。执行 `mvn -f server/pom.xml verify`，再执行 `mvn -f server/pom.xml spring-boot:run`。

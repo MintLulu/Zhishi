@@ -30,7 +30,7 @@ const loading = ref(true)
 const display = ref(0)
 const localInterrupted = ref(false)
 const query = new URLSearchParams(props.route.split('?')[1])
-const storageKey = 'zhishi.study.' + session.user?.id
+const storageKey = 'zhishi.study.' + session.user?.id + '.' + session.classId
 const soundKey=storageKey+'.options'
 const ambient=ref('OCEAN')
 const bell=ref(false)
@@ -113,7 +113,7 @@ async function start() {
   })
 }
 async function send(action:string,reason='') {
-  if (operation) await operation
+  while (operation) await operation
   if (!item.value || unmounted) return
   const id=item.value.id
   const seq=item.value.seq+1
@@ -139,7 +139,7 @@ async function send(action:string,reason='') {
       }
     } catch(e) {
       error.value=message(e)
-      localInterrupted.value=true
+      if(item.value?.state==='RUNNING') localInterrupted.value=true
       if(action!=='TICK') throw e
     } finally { sending.value=false; if(action==='RESUME') admitting=false }
   })()
@@ -173,12 +173,16 @@ function pageHide() {
 async function control(action:string) {
   await act(async()=>{
     if(action==='RESUME' && (document.hidden || !navigator.onLine)) throw new Error('请回到学习页面并连接网络后继续')
+    let interruptedNow = false
     if(localInterrupted.value && item.value) {
       set(await api<Study>('/studies/'+item.value.id))
-      if(item.value.state==='RUNNING') await send('INTERRUPT','连接恢复，等待继续')
+      if(item.value.state==='RUNNING') {
+        await send('INTERRUPT','连接恢复，等待继续')
+        interruptedNow = true
+      }
     }
     if(action==='RESUME') queuedInterruption=''
-    if (item.value?.state!=='ENDED') await send(action)
+    if (item.value?.state!=='ENDED' && !(interruptedNow && action==='PAUSE')) await send(action)
     else endDialog.value=false
   })
 }

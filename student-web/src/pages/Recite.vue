@@ -5,6 +5,7 @@ import { api, dateLabel, message, newId, session } from '../api'
 import type { Material, Recitation, Review } from '../types'
 import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
 import Dialog from '../components/Dialog.vue'
+import { parseCourseware } from '../courseware'
 import RecitationCoach from '../components/RecitationCoach.vue'
 import RecitationInsight from '../components/RecitationInsight.vue'
 import RecitationTools from '../components/RecitationTools.vue'
@@ -37,6 +38,21 @@ const checkingDraft = ref(false)
 const enhancedRecord = computed(() => record.value?.flow === 'F3_V02')
 const editableDraft = computed(() => record.value?.state === 'DRAFT' && !enhancedRecord.value && !checkingDraft.value)
 const editMaterial = ref<Material | null>()
+const coursewareBusy=ref(false)
+const coursewareSummary=ref('')
+const coursewareWarning=ref('')
+let coursewareRequest=0
+function resetCourseware() {
+  ++coursewareRequest
+  coursewareBusy.value=false
+  coursewareSummary.value=''
+  coursewareWarning.value=''
+  if(editMaterial.value===undefined)error.value=''
+}
+watch(editMaterial,resetCourseware,{flush:'sync'})
+onBeforeUnmount(resetCourseware)
+const editingPoints = ref(false)
+const confirmPointsField = ref('')
 const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
@@ -44,6 +60,7 @@ const currentWords = ref<string[]>([])
 const titleField = ref('')
 const contentField = ref('')
 const pointsField = ref('')
+const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
 const aiEnabled = ref(false)
 const aiText = ref('')
@@ -56,11 +73,15 @@ const planLink=computed(()=>{
   return id?'#plan?'+new URLSearchParams({task:id}):''
 })
 const exporting=ref(false)
-const storage = 'zhishi.recite.' + session.user?.id
+const classId = session.classId
+const recitationsPath = '/recitations?classId=' + encodeURIComponent(classId)
+const legacyStorage = 'zhishi.recite.' + session.user?.id
+const storage = legacyStorage + '.' + classId
 type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number }
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<RecitationDetail> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
+const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
 const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
@@ -71,13 +92,52 @@ const visibleMaterials = computed(() => {
 })
 const options = [{value:'MASTERED',label:'已掌握'},{value:'MISSED',label:'遗漏'},{value:'UNSURE',label:'存疑'}]
 
-function localDraft(): LocalDraft | undefined {
+function localDraft(key: string): LocalDraft | undefined {
   try {
-    const reviewId=query.get('review')
-    const id=query.get('record') || localStorage.getItem(reviewId ? storage+'.review.'+reviewId : storage)
-    return id ? JSON.parse(localStorage.getItem(storage+'.draft.'+id) || 'null') || undefined : undefined
+    const reviewId = query.get('review')
+    const id = query.get('record') || localStorage.getItem(reviewId ? key+'.review.'+reviewId : key)
+    if (!id) return undefined
+    const draft: LocalDraft | null = JSON.parse(localStorage.getItem(key+'.draft.'+id) || 'null')
+    if (draft?.id === id && (!reviewId || reviewId === draft.reviewId)
+        && (!query.get('task') || query.get('task') === draft.taskId)
+        && (!query.get('material') || query.get('material') === draft.materialId)) return draft
   }
   catch { return undefined }
+}
+async function verifyLegacyDraft(draft: LocalDraft): Promise<{ remote?: ApiRecitation } | undefined> {
+  if (history.value.some(item => item.id === draft.id && item.versionId === draft.versionId)) return {}
+  // The class history is capped, so an older draft can still be verified by its material version.
+  try {
+    const remote = await api<ApiRecitation>('/recitations/' + draft.id)
+    if (remote.versionId !== draft.versionId || remote.materialId !== draft.materialId) return undefined
+    const material = await api<{classId: string}>('/material-versions/' + remote.versionId)
+    if (material.classId === classId) return { remote }
+  } catch { /* Keep the old draft until its class can be verified. */ }
+}
+function clearStoredDraft(key: string, id: string, reviewId?: string) {
+  localStorage.removeItem(key+'.draft.'+id)
+  if (localStorage.getItem(key) === id) localStorage.removeItem(key)
+  if (reviewId) {
+    const pointer = key+'.review.'+reviewId
+    if (localStorage.getItem(pointer) === id) localStorage.removeItem(pointer)
+  }
+}
+function migrateLegacyDraft(draft: LocalDraft) {
+  try {
+    const key = storage+'.draft.'+draft.id
+    if (localStorage.getItem(key) !== null) return
+    localStorage.setItem(key, JSON.stringify(draft))
+    if (!localStorage.getItem(storage) && localStorage.getItem(legacyStorage) === draft.id) {
+      localStorage.setItem(storage, draft.id)
+    }
+    if (draft.reviewId) {
+      const pointer = '.review.'+draft.reviewId
+      if (!localStorage.getItem(storage+pointer) && localStorage.getItem(legacyStorage+pointer) === draft.id) {
+        localStorage.setItem(storage+pointer, draft.id)
+      }
+    }
+    clearStoredDraft(legacyStorage, draft.id, draft.reviewId)
+  } catch { /* The original copy remains available if the new copy could not be saved. */ }
 }
 function restoreDraft(draft:LocalDraft) {
   checkingDraft.value = true
@@ -99,28 +159,31 @@ function keepLocal() {
 function clearLocal() {
   const item=record.value
   if(!item) return
-  localStorage.removeItem(storage+'.draft.'+item.id)
-  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+item.id)
-  if(localStorage.getItem(storage)===item.id) localStorage.removeItem(storage)
-  const pointer=storage+'.review.'+item.reviewId
-  if(item.reviewId && localStorage.getItem(pointer)===item.id) localStorage.removeItem(pointer)
+  clearStoredDraft(storage, item.id, item.reviewId)
+  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+classId+'.'+item.id)
 }
 
 async function load() {
   loading.value = true
   error.value = ''
-  const local = localDraft()
-  if (local && (!query.get('record') || query.get('record') === local.id)
-      && (!query.get('review') || query.get('review') === local.reviewId)
-      && (!query.get('task') || query.get('task') === local.taskId)
-      && (!query.get('material') || query.get('material') === local.materialId)) restoreDraft(local)
+  let local = localDraft(storage)
+  const legacy = local ? undefined : localDraft(legacyStorage)
+  if (local) restoreDraft(local)
   try {
-    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api('/recitations')])
+    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api(recitationsPath)])
+    const verified = legacy && await verifyLegacyDraft(legacy)
+    if (legacy && verified) {
+      local = legacy
+      restoreDraft(legacy)
+    }
     if (local && record.value?.id === local.id) {
       try {
-        const remote = normalize(await api<ApiRecitation>('/recitations/' + local.id))
-        if (remote.flow === 'F3_V02' || remote.state !== 'DRAFT') await openRecord(remote)
-        else {
+        const remote = normalize(verified?.remote ?? await api<ApiRecitation>('/recitations/' + local.id))
+        if (remote.flow === 'F3_V02' || remote.state !== 'DRAFT') {
+          await openRecord(remote)
+          if (verified) clearStoredDraft(legacyStorage, local.id, local.reviewId)
+        } else {
+          if (verified) migrateLegacyDraft(local)
           checkingDraft.value = false
           if (remote.revision === local.revision || remote.text === local.text.trim()) {
             record.value = remote
@@ -238,7 +301,7 @@ async function start() {
   })
 }
 async function sync() {
-  if (pending) await pending
+  while (pending) await pending
   const item = record.value
   if (!item || !editableDraft.value) return
   const submitted = text.value
@@ -252,7 +315,7 @@ async function sync() {
     record.value = next
     keepLocal()
     saved.value = submitted===text.value ? '已同步' : '待同步'
-  } finally { syncing.value = false; pending = undefined }
+  } finally { syncing.value = false; if (pending === operation) pending = undefined }
 }
 async function autosave() {
   if (!editableDraft.value) return
@@ -321,19 +384,47 @@ async function feedback() {
   finally { aiBusy.value = false }
 }
 function materialForm(item: Material | null) {
+  resetCourseware()
+  error.value=''
   editMaterial.value = item
   titleField.value = item?.title || ''
   course.value = item?.course && item.course!=='未分类' ? item.course : ''
   contentField.value = item?.content || ''
   pointsField.value = item?.points.join('\n') || ''
+  parseMode.value = 'MANUAL'
+}
+async function readCourseware(event:Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  const request=++coursewareRequest
+  coursewareBusy.value=true
+  coursewareSummary.value='';coursewareWarning.value='';error.value=''
+  try {
+    const result=await parseCourseware(file)
+    if(request!==coursewareRequest||editMaterial.value===undefined)return
+    contentField.value=result.content
+    if(!titleField.value)titleField.value=result.title.slice(0,160)
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!pointsField.value.trim())parseMode.value='AUTO'
+    coursewareSummary.value=result.summary
+    coursewareWarning.value=result.warning
+  } catch(cause) {
+    if(request===coursewareRequest)error.value=message(cause)
+  } finally {
+    if(request===coursewareRequest)coursewareBusy.value=false
+  }
 }
 async function saveMaterial() {
+  if(coursewareBusy.value)return
   await act(async () => {
     const editing = editMaterial.value
+    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
+    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
       ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
-      parseMode: 'MANUAL',
-      title:titleField.value,course:course.value,content:contentField.value,points:pointsField.value.split('\n').map(x=>x.trim()).filter(Boolean),
+      parseMode: parseMode.value,
+      title:titleField.value,course:course.value,content:contentField.value,points,
       expectedVersionId:editing?.versionId,
     })
     const item = editing ? await api<Material>('/materials/' + editing.id) : data
@@ -343,6 +434,36 @@ async function saveMaterial() {
     materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
     editMaterial.value = undefined
     await choose(item)
+  })
+}
+function openPointsEditor() {
+  const item = selected.value
+  if (!item) return
+  error.value = ''
+  confirmPointsField.value = item.points.join('\n')
+  editingPoints.value = true
+}
+async function saveConfirmedPoints() {
+  const item = selected.value
+  if (!item) return
+  await act(async () => {
+    const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
+    if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    const existing = await knowledgePoints(item.versionId)
+    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
+    await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
+      items: lines.map((pointText, index) => ({
+        ...(existingIds.has(pointText) ? { id: existingIds.get(pointText) } : {}),
+        pointText, positionNo: index + 1,
+      })),
+    })
+    const refreshed = await api<Material>('/materials/' + item.id)
+    const updated = refreshed.versionId === item.versionId
+      ? refreshed
+      : { ...item, ...(await api<Material>('/material-versions/' + item.versionId)), id: item.id }
+    materialList.value = materialList.value.map(row => row.id === refreshed.id ? refreshed : row)
+    editingPoints.value = false
+    await choose(updated)
   })
 }
 async function chooseVersion(version: Material) {
@@ -369,7 +490,7 @@ async function remove() {
   await act(async () => {
     await api('/recitations/' + record.value?.id,'DELETE')
     clearLocal(); removeRecord.value=false; record.value=undefined
-    history.value = await api('/recitations')
+    history.value = await api(recitationsPath)
     location.hash='recite'
   })
 }
@@ -381,7 +502,7 @@ async function back() {
   record.value=undefined
   checkingDraft.value=false
   error.value=''
-  history.value=await api<Recitation[]>('/recitations').catch(()=>history.value)
+  history.value=await api<Recitation[]>(recitationsPath).catch(()=>history.value)
   if (query.has('record') || query.has('review')) location.hash='recite'
 }
 function reconnect() { if (editableDraft.value) void autosave() }
@@ -417,9 +538,13 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <div class="actions compact">
         <button class="secondary" @click="reading=true">阅读材料</button>
         <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
+        <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
         <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
+      <p v-if="needsPoints(selected)" class="muted" role="status">
+        {{ selected.parseStatus === 'PROCESSING_FAILED' ? '该版本自动提取知识点失败，请手动补充并确认知识点后再开始复述。' : '该版本尚未确认知识点，请先维护知识点。' }}
+      </p>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
       <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
@@ -431,7 +556,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="option" :class="{chosen:mode==='HINT'}" @click="mode='HINT'"><Eye :size="20" /><strong>提示模式</strong><small>复述时显示关键词</small></button>
         <button class="option" :class="{chosen:mode==='CHALLENGE'}" @click="mode='CHALLENGE'"><EyeOff :size="20" /><strong>挑战模式</strong><small>独立回忆后按知识点自评</small></button>
       </div>
-      <button class="primary block" :disabled="busy" @click="start">开始复述 <ArrowRight :size="18" /></button>
+      <button class="primary block" :disabled="busy || needsPoints(selected)" @click="start">开始复述 <ArrowRight :size="18" /></button>
       </template>
     </section>
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
@@ -496,7 +621,15 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <button v-if="!enhancedRecord && !checkingDraft" class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
+    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy || coursewareBusy">保存材料</button></form>
+  </Dialog>
+  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
+    <form @submit.prevent="saveConfirmedPoints">
+      <p class="muted">每行一条知识点；若该版本已有复述记录，请改为“编辑材料”发布新版本。</p>
+      <label>知识点列表（每行一条）<textarea v-model="confirmPointsField" rows="5" required></textarea></label>
+      <p v-if="error" class="error">{{ error }}</p>
+      <button class="primary" :disabled="busy">确认并保存知识点</button>
+    </form>
   </Dialog>
   <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><p class="pre">{{ selected.content }}</p></Dialog>
   <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><p class="pre">{{ version.content }}</p><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>

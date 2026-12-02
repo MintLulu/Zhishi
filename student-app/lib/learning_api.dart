@@ -548,4 +548,28 @@ class LearningApi {
     'size': '20',
     'classId': classId,
   };
+
+  Future<List<Json>> studies() async => _objects(await _api.call('/studies'));
+
+  Future<Json> createStudy({required String id, required int goal}) async =>
+      await _api.call('/studies', method: 'POST', body: {
+        'id': id,
+        'mode': 'FOCUS',
+        'goal': goal,
+        'timerKind': 'COUNTDOWN',
+      }) as Json;
+
+  Future<Json> studyEvent(
+    String id, {
+    required String action,
+    required int seq,
+    String? reason,
+    String? summary,
+  }) async =>
+      await _api.call('/studies/$id/events', method: 'POST', body: {
+        'action': action,
+        'seq': seq,
+        if (reason != null) 'reason': reason,
+        if (summary != null) 'summary': summary,
+      }) as Json;
 }
