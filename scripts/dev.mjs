@@ -54,6 +54,13 @@ export function commandSpec(command, args, platform = process.platform) {
   return { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${command} ${args.join(' ')}"`], options: { windowsVerbatimArguments: true } };
 }
 
+export function openCommandSpec(url, platform = process.platform) {
+  if (platform === 'win32') {
+    return { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"start "" "${url}""`], options: { windowsHide: true, windowsVerbatimArguments: true } };
+  }
+  return { command: platform === 'darwin' ? 'open' : 'xdg-open', args: [url], options: {} };
+}
+
 export async function ensurePortFree(port) {
   for (const host of ['127.0.0.1', '0.0.0.0', '::1', '::']) await new Promise((ok, fail) => {
     const server = createServer();
@@ -125,7 +132,8 @@ export async function main({ root = resolve(dirname(fileURLToPath(import.meta.ur
     catch { return false; }
   }
   try {
-    if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('请安装 Node.js 22.13 或更新版本。');
+    const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+    if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 13)) throw new Error('请安装 Node.js 22.13 或更新版本。');
     if (argv.some(arg => !['--check', '--open'].includes(arg))) throw new Error('支持参数：--check（只读自检）、--open（打开浏览器）。');
     let file;
     try { file = await readFile(join(root, '.env'), 'utf8'); }
@@ -173,9 +181,8 @@ export async function main({ root = resolve(dirname(fileURLToPath(import.meta.ur
     say('请保持此窗口打开，按 Ctrl+C 统一停止服务。');
     if (argv.includes('--open')) for (const url of urls.slice(1)) {
       // URLs are generated constants, never interpolated from user input.
-      const browser = process.platform === 'win32'
-        ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `start "" "${url}"`], { windowsHide: true, stdio: 'ignore' })
-        : spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore' });
+      const spec = openCommandSpec(url);
+      const browser = spawn(spec.command, spec.args, { stdio: 'ignore', ...spec.options });
       browser.on('error', () => say('[launcher] 无法自动打开浏览器，请点击上方链接。'));
       browser.on('exit', code => { if (code) say('[launcher] 请手动打开上方链接。'); });
     }

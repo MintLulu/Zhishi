@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 
 assert.ok(existsSync(new URL('./dev.mjs', import.meta.url)), '本机启动器必须存在');
-const { parseEnv, mergeEnv, redact, dependencyState, commandSpec, ensurePortFree, main } = await import('./dev.mjs');
+const { parseEnv, mergeEnv, redact, dependencyState, commandSpec, openCommandSpec, ensurePortFree, main } = await import('./dev.mjs');
 
 test('env 支持 BOM、CRLF、注释、空行、单双引号与值内等号', () => {
   assert.deepEqual(parseEnv('\uFEFF# 注释\r\n\r\nA=one # 注释\r\nB="a # b=c" # 后注释\nC=\'中文 # 文本\'\nEMPTY=\nURL=https://x/#hash'), {
@@ -49,6 +49,12 @@ test('Windows cmd 包装与 Unix 直接执行', () => {
   assert.ok(spec.args.includes('/c'));
   assert.ok(spec.args.at(-1).includes('npm --prefix student-web ci'));
   assert.deepEqual(commandSpec('mvn',['-version'],'linux'),{command:'mvn',args:['-version'],options:{}});
+  const openWin=openCommandSpec('http://127.0.0.1:5173','win32');
+  assert.match(openWin.command,/cmd(?:\.exe)?$/i);
+  assert.equal(openWin.options.windowsVerbatimArguments,true);
+  assert.equal(openWin.args.at(-1),'"start "" "http://127.0.0.1:5173""');
+  assert.deepEqual(openCommandSpec('http://127.0.0.1:5173','darwin'),{command:'open',args:['http://127.0.0.1:5173'],options:{}});
+  assert.deepEqual(openCommandSpec('http://127.0.0.1:5173','linux'),{command:'xdg-open',args:['http://127.0.0.1:5173'],options:{}});
 });
 test('缺少 env 时优雅退出，无堆栈、无命令执行', async () => {
   const root=await mkdtemp(join(tmpdir(),'zhishi-launcher-')); const lines=[];
