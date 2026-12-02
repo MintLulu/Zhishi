@@ -130,6 +130,7 @@ jobs:
       - run: npm --prefix student-web ci && npm --prefix admin-web ci
       - run: node scripts/test-web-keepalive.mjs
       - run: node scripts/test-courseware-parser.mjs
+      - run: node scripts/test-dev-launcher.mjs
       - run: npx playwright install --with-deps chrome
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome
