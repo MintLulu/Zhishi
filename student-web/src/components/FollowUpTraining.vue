@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { api,message } from '../api'
-type FollowUp = {key:string;question:string;answer:string}
+type FollowUp = {key:string;question:string;answer:string;reason?:string}
 const props=defineProps<{recordId:string}>()
 const prompts=ref<FollowUp[]>()
 const active=ref('')
@@ -46,7 +46,7 @@ async function save() {
     <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!prompts" class="link" @click="fetchPrompts">重试</button></p>
     <form v-if="prompts" @submit.prevent="save">
       <label>选择追问<select :value="active" :disabled="busy" @change="choose(prompts.find(item=>item.key===($event.target as HTMLSelectElement).value)!)">
-        <option v-for="prompt in prompts" :key="prompt.key" :value="prompt.key">{{ prompt.question }}</option>
+        <option v-for="prompt in prompts" :key="prompt.key" :value="prompt.key">{{ prompt.reason ? '['+prompt.reason+'] ' : '' }}{{ prompt.question }}</option>
       </select></label>
       <label>我的追问答案<textarea v-model="answer" maxlength="4000" rows="3" :readonly="busy"></textarea></label>
       <div class="actions compact"><button class="secondary" :disabled="busy">保存追问答案</button><small class="muted" role="status">{{ notice }}</small></div>

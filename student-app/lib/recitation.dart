@@ -278,7 +278,14 @@ class _DraftEditorState extends State<_DraftEditor> {
       final assessing = await widget.learning.startAssessment(_draft);
       if (mounted) widget.onCompleted(assessing);
     } catch (error) {
-      if (mounted) setState(() => _error = errorText(error));
+      if (mounted) {
+        setState(() {
+          _conflict = error is ApiException && error.status == 409;
+          _error = error is ApiException && error.code == 'REVISION_CONFLICT'
+              ? '服务器已有更新版本。你的编辑仍在下方，可先复制，或重新加载服务器草稿。'
+              : errorText(error);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

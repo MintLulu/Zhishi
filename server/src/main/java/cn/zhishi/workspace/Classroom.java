@@ -15,8 +15,8 @@ public class Classroom {
     public Classroom(Store db){this.db=db;}
     private static final String ASSIGNMENTS="""
         SELECT a.id,a.title,a.notes,a.due,a.state,a.created,
-          CASE WHEN m.archived=FALSE THEN a.material_id ELSE NULL END AS materialId
-        FROM class_assignments a LEFT JOIN materials m ON m.id=a.material_id
+          CASE WHEN m.state='ACTIVE' THEN a.material_id ELSE NULL END AS materialId
+        FROM class_assignments a LEFT JOIN material m ON m.id=a.material_id
         WHERE a.cohort=?
         """;
     @GetMapping("/admin/classroom")
@@ -62,7 +62,7 @@ public class Classroom {
                     ||!Objects.equals(material,row.get("material_id"))) throw conflict("任务编号已使用");
             return db.row(ASSIGNMENTS+" AND a.id=?",cohort,id);
         }
-        if(material!=null)db.row("SELECT id FROM materials WHERE id=? AND cohort=? AND owner_id IS NULL AND archived=FALSE",material,cohort);
+        if(material!=null)db.row("SELECT id FROM material WHERE id=? AND class_id=? AND source_type='TEACHER_CLASS' AND state='ACTIVE'",material,cohort);
         db.run("INSERT INTO class_assignments(id,cohort,author_id,title,notes,due,material_id) VALUES(?,?,?,?,?,?,?)",id,cohort,viewer().id(),title,notes,due,material);
         audit("ASSIGNMENT_CREATE",id,title);
         return db.row(ASSIGNMENTS+" AND a.id=?",cohort,id);

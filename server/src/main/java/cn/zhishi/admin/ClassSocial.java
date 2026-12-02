@@ -30,13 +30,14 @@ public class ClassSocial {
     public Object reports() {
         return db.list("""
             SELECT r.id,r.state,r.reason,r.created,r.resolution,r.resolved_at AS resolvedAt,r.target_kind AS targetKind,
-                CASE WHEN p.state<>'WITHDRAWN' THEN p.id ELSE NULL END AS postId,
+                (p.state='WITHDRAWN') AS withdrawn,
+                CASE WHEN p.state<>'WITHDRAWN' OR EXISTS (SELECT 1 FROM images i WHERE i.post_id=p.id) THEN p.id ELSE NULL END AS postId,
                 CASE WHEN p.state<>'WITHDRAWN' THEN COALESCE(c.text,p.text) ELSE NULL END AS excerpt
             FROM post_reports r JOIN posts p ON p.id=r.post_id
             LEFT JOIN comments c ON c.id=r.comment_id AND c.post_id=p.id
             WHERE p.cohort=?
             ORDER BY r.state<>'OPEN',r.created DESC,r.id DESC LIMIT 150
-            """,viewer().cohort());
+            """,viewer().cohort()).stream().map(row->db.booleans(row,"withdrawn")).toList();
     }
 
     @PutMapping("/reports/{id}/resolve") @Transactional
@@ -72,7 +73,7 @@ public class ClassSocial {
         return db.list("""
             SELECT id,title,body,visible,created FROM class_announcements WHERE cohort=?
             ORDER BY created DESC,id DESC LIMIT 150
-            """,viewer().cohort());
+            """,viewer().cohort()).stream().map(row->db.booleans(row,"visible")).toList();
     }
 
     @PostMapping("/announcements") @Transactional
@@ -97,7 +98,7 @@ public class ClassSocial {
     @DeleteMapping("/announcements/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
         var announcement=db.row("SELECT visible FROM class_announcements WHERE id=? AND cohort=? FOR UPDATE",id,viewer().cohort());
-        if (Boolean.TRUE.equals(announcement.get("visible"))) {
+        if (Store.bool(announcement.get("visible"))) {
             db.run("UPDATE class_announcements SET visible=FALSE WHERE id=?",id);
             audit("ANNOUNCEMENT_WITHDRAW",id,"撤回班级公告");
         }

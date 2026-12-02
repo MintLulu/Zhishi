@@ -85,7 +85,7 @@ public class Admin {
             """+MEMBERS+"""
              AND m.member_role='STUDENT' AND (LOCATE(?,a.account_norm)>0 OR LOCATE(?,a.display_name)>0 OR ?='')
              ORDER BY a.created_at DESC LIMIT 150
-            """,viewer().cohort(),term,term,term);
+            """,viewer().cohort(),term,term,term).stream().map(row->db.booleans(row,"enabled")).toList();
     }
 
     @PutMapping("/users/{id}")

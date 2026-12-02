@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { GraduationCap, LogOut } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
-import { api, loadClasses, logout as endSession, message, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
+import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
 
 const account = ref('')
 const password = ref('')
@@ -29,11 +29,17 @@ async function restore() {
 
 async function login() {
   error.value = ''
+  session.authNotice = ''
   busy.value = true
   try {
-    signIn(await api<Session>('/auth/login', 'POST', { account: account.value, password: password.value }))
+    const result = await api<Session>('/auth/login', 'POST', { account: account.value, password: password.value })
+    if (result.user.role === 'STUDENT') {
+      await revokeToken(result.accessToken)
+      throw new Error('此管理端仅供教师和管理员使用。')
+    }
+    signIn(result)
     password.value = ''
-    await restore()
+    await loadClasses(true)
   } catch (cause) { error.value = message(cause) }
   finally { busy.value = false }
 }
@@ -73,7 +79,7 @@ onMounted(restore)
         <h1>管理后台登录</h1>
         <label>账号<input v-model.trim="account" required maxlength="254" autocomplete="username" /></label>
         <label>密码<input v-model="password" required type="password" autocomplete="current-password" /></label>
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
         <button class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
       </form>
     </main>

@@ -60,6 +60,7 @@ public class ClassScope implements WebMvcConfigurer {
                 if (authentication == null || !(authentication.getPrincipal() instanceof CurrentUser user)) return true;
                 String selected = request.getHeader(HEADER);
                 if (selected != null && !selected.isBlank()) {
+                    selected = selected.strip();
                     require(selected);
                     request.setAttribute(SCOPE, selected);
                     return true;
@@ -74,6 +75,13 @@ public class ClassScope implements WebMvcConfigurer {
                 first.ifPresent(row -> request.setAttribute(SCOPE, row.get("id")));
                 return true;
             }
-        }).addPathPatterns("/api/v1/**");
+        }).addPathPatterns("/api/v1/**")
+          .excludePathPatterns(
+              "/api/v1/health",
+              "/api/v1/auth/**",
+              "/api/v1/users/me",
+              "/api/v1/profile",
+              "/api/v1/classes/**"
+          );
     }
 }
