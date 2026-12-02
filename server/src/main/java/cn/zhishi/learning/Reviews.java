@@ -4,6 +4,7 @@ import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.*;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -93,7 +94,8 @@ public class Reviews {
     public Object comparison(@PathVariable String id) {
         var task=view(check(id,false));
         String snapshot="""
-            SELECT r.id,r.body AS text,h.rating,h.created,v.version_no AS version,r.version_id AS versionId
+            SELECT r.id,r.body AS text,r.mode,r.keyword_snapshot AS keywordSnapshot,
+                   h.rating,h.created,v.version_no AS version,r.version_id AS versionId
             FROM review_history h JOIN recitation r ON r.id=h.recitation_id
             JOIN material_version v ON r.version_id=v.id
             WHERE h.review_id=? AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND h.action IN ('ASSESS','PRACTICE')
@@ -106,25 +108,54 @@ public class Reviews {
         var latest=db.find(snapshot+" AND h.action='PRACTICE' ORDER BY h.created DESC,h.id DESC LIMIT 1",id,viewer().id());
         var result=new LinkedHashMap<String,Object>();
         result.put("task",task);
-        var first=initial.map(row -> analyzedSnapshot(row,(String)task.get("point")));
-        var last=latest.map(row -> analyzedSnapshot(row,(String)task.get("point")));
+        List<String> anchors=anchorTerms((String)task.get("point"));
+        var first=initial.map(row -> analyzedSnapshot(row,anchors));
+        var last=latest.map(row -> analyzedSnapshot(row,anchors));
         result.put("initial",first.orElse(null));
         result.put("latest",last.orElse(null));
-        result.put("diff",diff(first.map(row -> (ExpressionAnalysis.Result)row.get("analysis")).orElse(null),
-            last.map(row -> (ExpressionAnalysis.Result)row.get("analysis")).orElse(null)));
+        result.put("diff",comparisonDiff(initial.orElse(null),latest.orElse(null),anchors));
         return result;
     }
-    private Map<String,Object> analyzedSnapshot(Map<String,Object> snapshot,String point) {
-        var words=new LinkedHashSet<String>();
-        db.list("SELECT term FROM student_keyword WHERE user_id=? AND version_id=? ORDER BY created_at,id",
-            viewer().id(),snapshot.get("versionId")).forEach(row -> words.add((String)row.get("term")));
-        // Use the review point as a comparison anchor, independent of optional hint mode.
-        for(String term:point.split("[，、：:；;。\\s]+")) {
-            if(term.length()>=2 && term.length()<=120) words.add(term);
-        }
+    private Map<String,Object> analyzedSnapshot(Map<String,Object> snapshot,List<String> anchors) {
+        var words=new ArrayList<String>();
+        if("HINT".equals(snapshot.get("mode"))) words.addAll(db.listJson(snapshot.get("keywordSnapshot")));
+        words.addAll(anchors);
         var result=new LinkedHashMap<>(snapshot);
-        result.put("analysis",analysis.analyze((String)snapshot.get("text"),List.copyOf(words)));
+        result.remove("keywordSnapshot");
+        result.put("analysis",analysis.analyze(Objects.toString(snapshot.get("text"),""),uniqueTerms(words)));
         return result;
+    }
+
+    private Diff comparisonDiff(Map<String,Object> initial,Map<String,Object> latest,List<String> anchors) {
+        if(initial==null || latest==null) return new Diff(false,List.of(),List.of());
+        var words=new ArrayList<String>();
+        if("HINT".equals(initial.get("mode")) && "HINT".equals(latest.get("mode"))) {
+            words.addAll(db.listJson(initial.get("keywordSnapshot")));
+            words.addAll(db.listJson(latest.get("keywordSnapshot")));
+        }
+        words.addAll(anchors);
+        List<String> terms=uniqueTerms(words);
+        return diff(
+            analysis.analyze(Objects.toString(initial.get("text"),""),terms),
+            analysis.analyze(Objects.toString(latest.get("text"),""),terms));
+    }
+
+    private static List<String> anchorTerms(String point) {
+        if(point==null || point.isBlank()) return List.of();
+        var terms=new ArrayList<String>();
+        for(String term:point.split("[，、：:；;。\\s]+")) {
+            if(term.length()>=2 && term.length()<=120) terms.add(term);
+        }
+        return uniqueTerms(terms);
+    }
+
+    private static List<String> uniqueTerms(List<String> raw) {
+        var unique=new LinkedHashMap<String,String>();
+        for(String term:raw) {
+            if(term==null || term.isBlank()) continue;
+            unique.putIfAbsent(Normalizer.normalize(term,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT),term);
+        }
+        return List.copyOf(unique.values());
     }
 
     public record StructureEvolution(String kind,boolean initial,boolean latest,String status) {}

@@ -76,7 +76,14 @@ class InnovationTest {
             .allMatch(p->p.key().length()<=10&&p.key().chars().allMatch(c->c<128)));
     }
 
-    @Test void comparisonPreservesSnapshotsAndUsesVersionScopedPrivateKeywords() {
+    @Test void keywordFollowUpKeysRemainBoundToOriginalKeywordIndex() {
+        var insight=analysis.analyze("缓存是指临时保存数据。命中 置换",List.of("缓存","命中","置换"));
+        var prompts=FollowUp.generate(insight,List.of(),Map.of(),true);
+        assertEquals(List.of("K1","K2"),
+            prompts.stream().map(FollowUp.Prompt::key).filter(key->key.startsWith("K")).toList());
+    }
+
+    @Test void comparisonUsesHintSnapshotsAndBlocksChallengeKeywordLeak() {
         var db=new cn.zhishi.common.Store(null,null) {
             @Override public Map<String,Object> row(String sql,Object...args) {
                 assertTrue(sql.contains("owner_id=?"));
@@ -87,13 +94,17 @@ class InnovationTest {
                 assertTrue(sql.contains("r.user_id=?"));
                 assertEquals("owner",args[1]);
                 return java.util.Optional.of(Map.of("id","recitation","versionId","version","version",1,
+                    "mode","HINT","keywordSnapshot","snap",
                     "text",sql.contains("h.action='PRACTICE'")?"缓存是指临时保存数据。例如缓存热点网页。":"缓存",
                     "rating","UNSURE","created","2026-12-02"));
             }
+            @Override public List<String> listJson(Object value) {
+                assertEquals("snap",value);
+                return List.of("热点");
+            }
             @Override public List<Map<String,Object>> list(String sql,Object...args) {
-                assertTrue(sql.contains("FROM student_keyword WHERE user_id=? AND version_id=?"));
-                assertEquals(List.of("owner","version"),List.of(args));
-                return List.of(Map.of("term","热点"));
+                fail("comparison must use frozen keyword_snapshot instead of mutable student_keyword: "+sql);
+                return List.of();
             }
         };
         login();
@@ -104,10 +115,40 @@ class InnovationTest {
                 var snapshot=(Map<?,?>)result.get(field);
                 assertEquals("recitation",snapshot.get("id"));
                 assertEquals("UNSURE",snapshot.get("rating"));
+                assertFalse(snapshot.containsKey("keywordSnapshot"));
                 var insight=(ExpressionAnalysis.Result)snapshot.get("analysis");
                 assertEquals(List.of("热点","缓存"),insight.keywords().stream().map(ExpressionAnalysis.Keyword::word).toList());
             }
-            assertTrue(((Reviews.Diff)result.get("diff")).comparable());
+            var diff=(Reviews.Diff)result.get("diff");
+            assertTrue(diff.comparable());
+            assertEquals(List.of("热点","缓存"),diff.keywords().stream().map(Reviews.KeywordEvolution::word).toList());
+        } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+    }
+
+    @Test void challengeComparisonNeverLeaksPrivateHintKeywords() {
+        var db=new cn.zhishi.common.Store(null,null) {
+            @Override public Map<String,Object> row(String sql,Object...args) {
+                return new java.util.HashMap<>(Map.of("id","review","point","缓存","state","PENDING","due","2099-12-31"));
+            }
+            @Override public java.util.Optional<Map<String,Object>> find(String sql,Object...args) {
+                boolean practice=sql.contains("h.action='PRACTICE'");
+                return java.util.Optional.of(Map.of("id",practice?"p1":"d1","versionId","version","version",1,
+                    "mode",practice?"CHALLENGE":"HINT","keywordSnapshot","secret-snap",
+                    "text",practice?"缓存是指临时保存数据。例如复用热点数据。":"缓存",
+                    "rating","UNSURE","created","2026-12-02"));
+            }
+            @Override public List<String> listJson(Object value) { return List.of("绝密提示词","热点"); }
+        };
+        login();
+        try {
+            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis).comparison("review");
+            var latest=(Map<?,?>)result.get("latest");
+            var latestWords=((ExpressionAnalysis.Result)latest.get("analysis")).keywords().stream()
+                .map(ExpressionAnalysis.Keyword::word).toList();
+            assertEquals(List.of("缓存"),latestWords);
+            var diff=(Reviews.Diff)result.get("diff");
+            assertTrue(diff.comparable());
+            assertEquals(List.of("缓存"),diff.keywords().stream().map(Reviews.KeywordEvolution::word).toList());
         } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
     }
 

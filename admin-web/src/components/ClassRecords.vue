@@ -38,7 +38,7 @@ function prepareRemedy() {
   const date=[due.getFullYear(),String(due.getMonth()+1).padStart(2,'0'),String(due.getDate()).padStart(2,'0')].join('-')
   remedy.value={id:newId(),title:('定向巩固 · '+title).slice(0,140),
     notes:weakLeaders.value.map((point,index)=>(index+1)+'. '+point.pointText.slice(0,220)
-      +'（薄弱 '+(point.missed+point.unsure)+' 人 / 已评 '+point.assessed+' 人，薄弱率 '+weakRate(point)+'%）').join('\n'),
+      +'（薄弱 '+(point.missed+point.unsure)+' 人 / 已评 '+point.assessed+' 人，薄弱率 '+weakRate(point)+'%）').join('\n').slice(0,1000),
     due:date,materialId:materialId.value}
   publishError.value='';publishNotice.value=''
 }
@@ -65,6 +65,7 @@ async function run(work: (request: number) => Promise<void>) {
 
 function selectVersion() {
   progress.value = []
+  publishNotice.value = ''
   if (!versionId.value) {
     requestVersion++
     loading.value = false
@@ -80,6 +81,7 @@ function selectMaterial() {
   versions.value = []
   versionId.value = ''
   progress.value = []
+  publishNotice.value = ''
   if (!materialId.value) {
     requestVersion++
     loading.value = false

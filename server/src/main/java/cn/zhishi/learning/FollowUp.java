@@ -52,7 +52,7 @@ public class FollowUp {
             WHERE p.version_id=? ORDER BY p.position_no
             """,id,recitation.get("version_id"));
         boolean hint="HINT".equals(recitation.get("mode"));
-        var insight=analysis.analyze((String)recitation.get("body"),
+        var insight=analysis.analyze(Objects.toString(recitation.get("body"),""),
             hint?db.listJson(recitation.get("keyword_snapshot")):List.of());
         return generate(insight,points,answers,hint);
     }
@@ -71,11 +71,13 @@ public class FollowUp {
             }
         }
         if(hint) {
-            int index=0;
-            for(var keyword:insight.keywords()) {
-                if(!"EXPANSION_CUE".equals(keyword.use()) && index<2) {
-                    add(prompts,"K"+index++,"请展开解释「"+keyword.word()+"」，补充作用、原因或例子。",
+            int emitted=0;
+            for(int index=0;index<insight.keywords().size() && emitted<2;index++) {
+                var keyword=insight.keywords().get(index);
+                if(!"EXPANSION_CUE".equals(keyword.use())) {
+                    add(prompts,"K"+index,"请展开解释「"+keyword.word()+"」，补充作用、原因或例子。",
                         "NOT_FOUND".equals(keyword.use())?"关键词尚未提及":"关键词待展开",answers);
+                    emitted++;
                 }
             }
         }
