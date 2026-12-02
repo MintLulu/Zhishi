@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { api, dateLabel, message, session, type Page } from '../api/client'
+import { computed, onMounted, ref } from 'vue'
+import { api, dateLabel, message, newId, session, type Page } from '../api/client'
+import Dialog from './Dialog.vue'
 import type { Material } from '../types'
 
 type Member = { id: string; account: string; displayName: string; role: string; status: string; joinedAt: string }
@@ -18,6 +19,39 @@ const progress = ref<Progress[]>([])
 const versions = ref<MaterialVersion[]>([])
 const materialId = ref('')
 const versionId = ref('')
+const weakLeaders=computed(()=>progress.value.filter(point=>point.assessed>0&&point.missed+point.unsure>0)
+  .slice().sort((a,b)=>(b.missed+b.unsure)/b.assessed-(a.missed+a.unsure)/a.assessed
+    || (b.missed+b.unsure)-(a.missed+a.unsure)
+    || a.knowledgePointId.localeCompare(b.knowledgePointId)).slice(0,3))
+const archivedMaterial=computed(()=>!!materials.value.find(item=>item.id===materialId.value)?.archived)
+const remedy=ref<{id:string;title:string;notes:string;due:string;materialId:string}>()
+const publishing=ref(false)
+const publishError=ref('')
+const publishNotice=ref('')
+const weakRate=(point:Progress)=>Math.round((point.missed+point.unsure)/point.assessed*100)
+function prepareRemedy() {
+  if(!weakLeaders.value.length||!materialId.value||archivedMaterial.value)return
+  const title=versions.value.find(item=>item.versionId===versionId.value)?.title
+    || materials.value.find(item=>item.id===materialId.value)?.title||'班级材料'
+  const due=new Date()
+  due.setDate(due.getDate()+3)
+  const date=[due.getFullYear(),String(due.getMonth()+1).padStart(2,'0'),String(due.getDate()).padStart(2,'0')].join('-')
+  remedy.value={id:newId(),title:('定向巩固 · '+title).slice(0,140),
+    notes:weakLeaders.value.map((point,index)=>(index+1)+'. '+point.pointText.slice(0,220)
+      +'（薄弱 '+(point.missed+point.unsure)+' 人 / 已评 '+point.assessed+' 人，薄弱率 '+weakRate(point)+'%）').join('\n'),
+    due:date,materialId:materialId.value}
+  publishError.value='';publishNotice.value=''
+}
+async function publishRemedy() {
+  if(!remedy.value||publishing.value)return
+  publishing.value=true;publishError.value=''
+  try {
+    await api('/admin/assignments','POST',remedy.value)
+    remedy.value=undefined
+    publishNotice.value='定向巩固任务已发布，学生可在学习计划中加入任务。'
+  } catch(cause) {publishError.value=message(cause)}
+  finally {publishing.value=false}
+}
 let requestVersion = 0
 
 async function run(work: (request: number) => Promise<void>) {
@@ -93,6 +127,15 @@ onMounted(load)
       </table>
     </template>
     <template v-else>
+      <section v-if="weakLeaders.length" class="panel" aria-label="全班高频卡壳 Top 3">
+        <div class="section-head"><h2>全班高频卡壳 Top 3</h2><button class="primary" :disabled="archivedMaterial" @click="prepareRemedy">一键发布定向巩固任务</button></div>
+        <p v-if="archivedMaterial" class="muted">此材料已归档，恢复材料后可发布定向巩固任务。</p>
+        <div v-for="point in weakLeaders" :key="point.knowledgePointId" class="progress-row">
+          <span>{{ point.pointText }}</span><strong>{{ weakRate(point) }}%</strong>
+          <small class="muted">薄弱 {{ point.missed+point.unsure }} 人 / 已评 {{ point.assessed }} 人</small>
+        </div>
+      </section>
+      <p v-if="publishNotice" class="notice" role="status">{{ publishNotice }}</p>
       <p v-if="!progress.length" class="empty">{{ versionId ? '该版本暂无知识点自评数据' : '请选择要查看的材料版本' }}</p>
       <table v-else>
         <thead><tr><th scope="col">知识点</th><th scope="col">已掌握</th><th scope="col">遗漏</th><th scope="col">存疑</th><th scope="col">已评人数</th></tr></thead>
@@ -100,6 +143,15 @@ onMounted(load)
       </table>
     </template>
   </section>
+  <Dialog v-if="remedy" title="发布定向巩固任务" @close="!publishing && (remedy=undefined)">
+    <form @submit.prevent="publishRemedy">
+      <label>任务标题<input v-model.trim="remedy.title" maxlength="140" required :disabled="publishing" /></label>
+      <label>巩固说明<textarea v-model.trim="remedy.notes" maxlength="1000" rows="5" :disabled="publishing"></textarea></label>
+      <label>截止日期<input v-model="remedy.due" type="date" required min="2000-01-01" max="2100-12-31" :disabled="publishing" /></label>
+      <p v-if="publishError" class="error" role="alert">{{ publishError }}</p>
+      <button class="primary" :disabled="publishing">{{ publishing?'发布中…':'确认发布任务' }}</button>
+    </form>
+  </Dialog>
 </template>
 
 <style scoped>

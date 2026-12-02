@@ -7,6 +7,7 @@ import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
 import type { Trajectory } from '../learning/types'
+import { highlightKeywords } from '../learning/highlights'
 const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
 type Priority='LOW'|'NORMAL'|'HIGH'
@@ -34,8 +35,16 @@ const due = ref('')
 const state = ref('')
 const detail = ref<Review>()
 const history = ref<{created:string;action:string;rating:string;due:string;recitationId?:string}[]>([])
-type Snapshot = {id:string;text:string;rating:string;version:number;created:string}
-const comparison=ref<{task:Review;initial:Snapshot|null;latest:Snapshot|null}>()
+type Analysis = {structure:{kind:string;detected:boolean}[];keywords:{word:string;use:string}[]}
+type Evolution = {comparable:boolean;structure:{kind:string;initial:boolean;latest:boolean;status:string}[];
+  keywords:{word:string;initial:string;latest:string;status:string}[]}
+type Snapshot = {id:string;text:string;rating:string;version:number;created:string;analysis?:Analysis}
+const comparison=ref<{task:Review;initial:Snapshot|null;latest:Snapshot|null;diff?:Evolution}>()
+const structureLabels:Record<string,string>={DEFINITION:'概念定义',REASON:'运作或原因',EXAMPLE:'具体举例'}
+const evolutionLabels:Record<string,string>={GAINED:'新补全',KEPT:'已保留',REGRESSED:'本次缺失',MISSING:'待补充'}
+const improvedKeywords=computed(()=>comparison.value?.diff?.keywords.filter(item=>item.status==='IMPROVED')||[])
+const highlightedLatest=computed(()=>highlightKeywords(comparison.value?.latest?.text||'',
+  improvedKeywords.value.map(item=>item.word)))
 const archive=ref<ArchiveReview>()
 const archiveData=ref<Trajectory>()
 const loadingArchive=ref(false)
@@ -266,12 +275,23 @@ onMounted(async()=>{
   </Dialog>
   <Dialog v-if="comparison" title="薄弱点复述对照" @close="comparison=undefined">
     <p class="muted">{{ comparison.task.title }} · {{ comparison.task.point }}</p>
+    <section v-if="comparison.diff" class="panel" aria-label="认知进化对比条">
+      <h3>认知进化 Diff 仪</h3>
+      <p class="muted">表达线索供复述训练参考，知识点掌握情况请结合自评判断。</p>
+      <template v-if="comparison.diff.comparable">
+        <div class="tags"><span v-for="signal in comparison.diff.structure" :key="signal.kind" class="pill" :class="signal.status==='GAINED'?'cyan':signal.status==='REGRESSED'?'amber':''">{{ structureLabels[signal.kind] }} · {{ evolutionLabels[signal.status] }}</span></div>
+        <div v-if="improvedKeywords.length" class="tags"><span v-for="keyword in improvedKeywords" :key="keyword.word" class="pill cyan">{{ keyword.initial==='NOT_FOUND'?'新补全':'新展开' }} · {{ keyword.word }}</span></div>
+        <p v-else class="muted">本次暂未识别到新的关键词展开线索。</p>
+      </template>
+      <p v-else class="muted">首次记录和最近复习均有记录后，即可查看进化对比。</p>
+    </section>
     <div class="comparison-grid">
       <article v-for="entry in [{label:'首次记录',record:comparison.initial},{label:'最近一次复习',record:comparison.latest}]" :key="entry.label" class="comparison-card">
         <h3>{{ entry.label }}</h3>
         <template v-if="entry.record">
           <div class="tags"><span class="pill" :class="entry.record.rating==='MASTERED'?'cyan':'amber'">{{ ratingName[entry.record.rating] }}</span><small class="muted">V{{ entry.record.version }} · {{ dateLabel(entry.record.created) }}</small></div>
-          <p class="pre">{{ entry.record.text }}</p>
+          <p v-if="entry.label==='最近一次复习'" class="pre"><template v-for="(part,index) in highlightedLatest" :key="index"><mark v-if="part.highlight">{{ part.text }}</mark><span v-else>{{ part.text }}</span></template></p>
+          <p v-else class="pre">{{ entry.record.text }}</p>
           <a :href="'#recite?record='+entry.record.id" class="link">打开这次复述 <ArrowRight :size="15" /></a>
         </template>
         <p v-else class="muted">{{ entry.label==='首次记录'?'原记录已删除。':'完成一次关联复习后，这里会显示你的复述。' }}</p>
