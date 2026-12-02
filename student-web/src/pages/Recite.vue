@@ -43,6 +43,7 @@ function resetCourseware() {
   coursewareBusy.value=false
   coursewareSummary.value=''
   coursewareWarning.value=''
+  if(editMaterial.value===undefined)error.value=''
 }
 watch(editMaterial,resetCourseware,{flush:'sync'})
 onBeforeUnmount(resetCourseware)

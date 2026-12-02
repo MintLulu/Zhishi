@@ -207,4 +207,15 @@ await test('production streaming adapter rejects forged expansion sizes during i
   }
   await assert.rejects(production.parseCourseware(file('forged.docx', bytes)), /实际解压.*25|25.*MiB/);
 });
+await test('normalize handles long whitespace runs linearly without backtracking', async () => {
+  const start = performance.now();
+  assert.equal((await parseCourseware(file('spaces.txt', ' '.repeat(200_000) + 'a'))).content, 'a');
+  assert.equal((await parseCourseware(file('nl-spaces.txt', '\n' + ' '.repeat(200_000) + 'a'))).content, 'a');
+  assert.ok(performance.now() - start < 250);
+});
+await test('nested DOCX paragraphs inside shapes or text boxes preserve outer text', async () => {
+  const nested = word('<w:p><w:r><w:t>外层段落前 </w:t></w:r><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p></w:txbxContent><w:r><w:t>外层段落后</w:t></w:r></w:p>');
+  const result = await parseCourseware(file('nested.docx', zip({ 'word/document.xml': nested })), adapters);
+  assert.equal(result.content, '文本框内容\n外层段落前 外层段落后');
+});
 console.log(`Courseware parser: ${passed} checks passed.`);

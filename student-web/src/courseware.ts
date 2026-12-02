@@ -76,6 +76,16 @@ async function unzipArchive(
   }
 }
 
+function trimLineEnds(text: string): string {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    let end = lines[i].length
+    while (end > 0 && (lines[i][end - 1] === ' ' || lines[i][end - 1] === '\t')) end--
+    if (end < lines[i].length) lines[i] = lines[i].slice(0, end)
+  }
+  return lines.join('\n').trim()
+}
+
 // Vite resolves the local worker URL against each app's base.
 
 async function extractPdf(bytes: Uint8Array, maxPages: number) {
@@ -101,6 +111,7 @@ async function extractPdf(bytes: Uint8Array, maxPages: number) {
       isImageDecoderSupported: false,
     }
     task = pdfjs.getDocument(options)
+    task.promise.catch(() => {})
     const passwordRequested = new Promise<never>((_resolve, reject) => {
       task!.onPassword = () => reject(new Error('PDF 已加密或需要密码，请先移除密码后上传。'))
     })
@@ -127,7 +138,7 @@ async function extractPdf(bytes: Uint8Array, maxPages: number) {
           lines.push(item.str, item.hasEOL ? '\n' : ' ')
           previousY = item.hasEOL ? undefined : y
         }
-        const content = lines.join('').replace(/[ \t]+\n/g, '\n').trim()
+        const content = trimLineEnds(lines.join(''))
         characters += pageCharacters
         chunks.push(content)
       } finally {

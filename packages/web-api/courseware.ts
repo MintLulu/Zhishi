@@ -14,7 +14,20 @@ function utf8(bytes: Uint8Array): string {
   catch { return fail('课件文字必须使用有效的 UTF-8 编码，请转换编码后重试。'); }
 }
 function normalize(text: string): string {
-  return text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n').trim();
+  const lines = text.replace(/\r\n?/g, '\n').trim().split('\n');
+  const cleaned: string[] = [];
+  let blank = false;
+  for (const line of lines) {
+    let end = line.length;
+    while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--;
+    if (end === 0) {
+      if (cleaned.length && !blank) { cleaned.push(''); blank = true; }
+    } else {
+      cleaned.push(line.slice(0, end));
+      blank = false;
+    }
+  }
+  return cleaned.join('\n');
 }
 function selected(name: string, ext: string): boolean {
   return ext === 'docx' ? name === 'word/document.xml' : /^ppt\/slides\/slide[1-9][0-9]*\.xml$/.test(name);
@@ -151,34 +164,36 @@ function scanXml(xml: string, handler: XmlHandler): void {
 }
 
 function officeText(xml: string, ext: string): string {
-  const paragraphs: string[] = [];
-  let paragraph: { text: string; heading: number } | undefined;
+  const output: string[] = [];
+  const stack: Array<{ text: string; heading: number }> = [];
   let textDepth = 0, shapeTitle = false;
+  const tag = ext === 'docx' ? 'w:p' : 'a:p';
   scanXml(xml, {
     open(name, attrs) {
       if (name === 'p:sp') shapeTitle = false;
       if (name === 'p:ph' && (attrs.type === 'title' || attrs.type === 'ctrTitle')) shapeTitle = true;
-      if (name === (ext === 'docx' ? 'w:p' : 'a:p')) paragraph = { text: '', heading: ext === 'pptx' && shapeTitle ? 2 : 0 };
+      if (name === tag) stack.push({ text: '', heading: ext === 'pptx' && shapeTitle ? 2 : 0 });
+      const paragraph = stack[stack.length - 1];
       if (paragraph && name === 'w:pStyle') {
         const style = attrs['w:val'] || '';
         const match = /^(?:Heading|标题)\s*([1-9])?$/i.exec(style);
         if (match) paragraph.heading = Math.min(6, Number(match[1] || 1));
       }
       if (paragraph && (name === 'w:t' || name === 'a:t')) textDepth++;
-      if (paragraph && (name === 'w:tab')) paragraph.text += '\t';
+      if (paragraph && name === 'w:tab') paragraph.text += '\t';
       if (paragraph && (name === 'w:br' || name === 'a:br' || name === 'w:cr')) paragraph.text += '\n';
     },
     close(name) {
       if (name === 'w:t' || name === 'a:t') textDepth = Math.max(0, textDepth - 1);
-      if (name === (ext === 'docx' ? 'w:p' : 'a:p') && paragraph) {
-        const text = paragraph.text.trim();
-        if (text) paragraphs.push((paragraph.heading ? '#'.repeat(paragraph.heading) + ' ' : '') + text);
-        paragraph = undefined;
+      if (name === tag && stack.length) {
+        const closed = stack.pop()!;
+        const text = closed.text.trim();
+        if (text) output.push((closed.heading ? '#'.repeat(closed.heading) + ' ' : '') + text);
       }
     },
-    text(value) { if (paragraph && textDepth) paragraph.text += value; },
+    text(value) { const paragraph = stack[stack.length - 1]; if (paragraph && textDepth) paragraph.text += value; },
   });
-  return paragraphs.join('\n');
+  return output.join('\n');
 }
 
 export async function parseCourseware(file: CoursewareFile, adapters: CoursewareAdapters = {}): Promise<{ title: string; content: string; source: string; summary: string; warning: string }> {
