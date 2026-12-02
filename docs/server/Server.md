@@ -1,5 +1,16 @@
 # 后端本机运行
 
+## 一键启动（推荐）
+
+先安装 JDK 25、Maven 3.9.x、MySQL 8 和 Node.js 22.13+，并启动 MySQL。首次使用先按下文后端手册创建数据库与用户，在仓库根目录复制 `.env.example` 为 `.env`，填写与本机一致的 `DB_URL`、`DB_USER`、`DB_PASSWORD`。如需初始化演示班级和管理员，同时填写 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT`、`DEMO_ADMIN_PASSWORD`。
+
+Windows 直接双击根目录 `start-local.bat`；其他平台或终端中运行 `node scripts/dev.mjs`。启动器自动加载根目录 `.env`（已设置的外部环境变量优先），仅在依赖缺失或锁文件变化时顺序执行两端 `npm ci`，随后统一启动后端和两个 Web。MySQL 需要自行运行，启动器不安装系统环境或创建数据库。
+
+`node scripts/dev.mjs --check` 只读检查配置、命令和依赖指纹，无需数据库，不安装依赖、不检查端口、不启动服务。`node scripts/dev.mjs --open` 在三个服务就绪后自动打开浏览器。后端 `PORT` 默认 8080，学生端 5173，管理端 5174；修改后端端口时启动器会同步开发代理（显式 `API_PROXY_TARGET` 优先）。正常启动遇端口冲突会退出，后端就绪等待上限为 180 秒。
+
+首次安装需要联网下载依赖。保持启动窗口打开，按 `Ctrl+C` 统一停止本次启动的进程树；不要直接关闭窗口。`.env` 和依赖指纹均不提交 Git，启动日志会隐藏已配置的密码与密钥。`node scripts/test-dev-launcher.mjs` 可运行无需 MySQL 的启动器自测。
+
+
 以下命令使用 **PowerShell**，默认当前目录是仓库根目录；无需 Docker。先安装 JDK 25、Maven 3.9.x、MySQL 8，并确认 `java -version`、`mvn -version`、`mysql --version` 指向预期版本。后端使用 Spring Boot 3.5.16、JDBC、Spring Security 与 Flyway。
 
 ## 初始化数据库并启动
