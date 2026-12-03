@@ -25,16 +25,97 @@ class _ZhishiAppState extends State<ZhishiApp> {
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: '智识有方',
-    navigatorKey: _navigator,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF28755D)),
-      useMaterial3: true,
-      inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-    ),
-    home: AuthGate(api: widget.api ?? Api.instance, navigator: _navigator),
-  );
+  Widget build(BuildContext context) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF0B706A),
+      surface: const Color(0xFFFFFFFF),
+    );
+    return MaterialApp(
+      title: '智识有方',
+      navigatorKey: _navigator,
+      theme: ThemeData(
+        colorScheme: scheme,
+        useMaterial3: true,
+        platform: TargetPlatform.iOS,
+        scaffoldBackgroundColor: const Color(0xFFF2F2F7),
+        appBarTheme: const AppBarTheme(
+          centerTitle: true,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          backgroundColor: Color(0xF5F9F9FB),
+          foregroundColor: Color(0xFF16232E),
+          surfaceTintColor: Colors.transparent,
+          titleTextStyle: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF16232E),
+            letterSpacing: -0.3,
+          ),
+          shape: Border(bottom: BorderSide(color: Color(0x1F3C3C43), width: 0.5)),
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0x1F3C3C43), width: 0.5),
+          ),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          height: 64,
+          backgroundColor: const Color(0xF5F9F9FB),
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: const Color(0x1F0B706A),
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => TextStyle(
+              fontSize: 11,
+              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+              color: states.contains(WidgetState.selected) ? const Color(0xFF0B706A) : const Color(0xFF6B7785),
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 46),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            side: const BorderSide(color: Color(0x293C3C43)),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0x293C3C43), width: 0.8),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0x293C3C43), width: 0.8),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF0B706A), width: 1.5),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: const Color(0xFFFDFDFF),
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+        dividerTheme: const DividerThemeData(color: Color(0x1F3C3C43), thickness: 0.5, space: 1),
+      ),
+      home: AuthGate(api: widget.api ?? Api.instance, navigator: _navigator),
+    );
+  }
 }
 
 class AuthGate extends StatefulWidget {

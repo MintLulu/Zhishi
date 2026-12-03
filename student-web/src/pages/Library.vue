@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Archive, BookOpen, FileText, Layers, Plus, ScanText, StickyNote, Upload } from 'lucide-vue-next'
+import { Archive, BookOpen, FileText, Layers, Play, Plus, ScanText, StickyNote, Upload } from 'lucide-vue-next'
 import { api, message, newId } from '../api'
 import { listMaterials } from '../materials'
 import { parseCourseware } from '../courseware'
+import type { FlashcardItem } from '../../../packages/web-api/flashcards'
 import Dialog from '../components/Dialog.vue'
+import FlashcardDrill from '../components/FlashcardDrill.vue'
+import MarkdownView from '../components/MarkdownView.vue'
 import type { Material } from '../types'
 
 type Course = {id:string;title:string;description:string;archived:boolean}
@@ -20,6 +23,24 @@ const activeChapter=ref('')
 const archiveView=ref(false)
 const category=ref<'materials'|'notes'|'cards'>('materials')
 const chapter=computed(()=>selected.value?.chapters.find(item=>item.id===activeChapter.value))
+const courseCards=computed<FlashcardItem[]>(()=>(selected.value?.chapters||[])
+  .filter(item=>!item.archived)
+  .flatMap(ch=>ch.cards.map(card=>({id:card.id,question:card.question,answer:card.answer,chapterTitle:ch.title}))))
+const drillDeck=ref<{title:string;cards:FlashcardItem[]}>()
+function startChapterDrill() {
+  if(!chapter.value?.cards.length) return
+  drillDeck.value={
+    title:chapter.value.title,
+    cards:chapter.value.cards.map(card=>({id:card.id,question:card.question,answer:card.answer})),
+  }
+}
+function startCourseDrill() {
+  if(!selected.value || !courseCards.value.length) return
+  drillDeck.value={
+    title:selected.value.title+'（整门课）',
+    cards:courseCards.value,
+  }
+}
 const materials=ref<Material[]>([])
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
@@ -180,7 +201,12 @@ async function remove(kind:'notes'|'cards'|'materials',id:string) {
   try { await api('/library/chapters/'+chapter.value.id+'/'+kind+'/'+id,'DELETE'); await openCourse(selected.value.id) }
   catch(e) { error.value=message(e) }
 }
-onMounted(()=>load(new URLSearchParams(props.route?.split('?')[1]).get('course')||undefined))
+onMounted(()=>{
+  const params=new URLSearchParams(props.route?.split('?')[1])
+  const tab=params.get('tab')
+  if(tab==='materials'||tab==='notes'||tab==='cards') category.value=tab
+  void load(params.get('course')||undefined)
+})
 </script>
 
 <template>
@@ -244,16 +270,20 @@ onMounted(()=>load(new URLSearchParams(props.route?.split('?')[1]).get('course')
               <p v-if="!chapter.notes.length" class="muted">还没有章节笔记。</p>
               <article v-for="item in chapter.notes" :key="item.id" class="entry">
                 <div class="section-head"><h3>{{ item.title }}</h3><div v-if="!chapter.archived && !selected.archived" class="actions compact"><button class="link" @click="open('note',item)">编辑笔记</button><button class="link" @click="remove('notes',item.id)">删除</button></div></div>
-                <p class="pre">{{ item.body }}</p>
+                <MarkdownView :content="item.body" compact />
               </article>
             </section>
             <section v-else class="tab-panel">
-              <button v-if="!chapter.archived && !selected.archived" class="secondary" @click="open('card')"><Plus :size="15" /> 新建知识卡片</button>
-              <p v-if="!chapter.cards.length" class="muted">为难记的知识点创建问答卡片。</p>
+              <div class="actions compact">
+                <button v-if="chapter.cards.length" class="primary" @click="startChapterDrill"><Play :size="15" /> 开始闪卡刷题（{{ chapter.cards.length }} 张）</button>
+                <button v-if="courseCards.length > chapter.cards.length" class="secondary" @click="startCourseDrill"><Layers :size="15" /> 刷整门课闪卡（{{ courseCards.length }} 张）</button>
+                <button v-if="!chapter.archived && !selected.archived" class="secondary" @click="open('card')"><Plus :size="15" /> 新建知识卡片</button>
+              </div>
+              <p v-if="!chapter.cards.length" class="muted">为难记的知识点创建问答卡片，支持 3D 翻转与键盘快捷键刷题。</p>
               <div class="card-grid">
-                <article v-for="item in chapter.cards" :key="item.id" class="entry">
+                <article v-for="item in chapter.cards" :key="item.id" class="entry flashcard-tile">
                   <h3>{{ item.question }}</h3>
-                  <details><summary>查看答案</summary><p class="pre">{{ item.answer }}</p></details>
+                  <details><summary>查看答案</summary><MarkdownView :content="item.answer" compact /></details>
                   <div v-if="!chapter.archived && !selected.archived" class="actions compact"><button class="link" @click="open('card',item)">编辑卡片</button><button class="link" @click="remove('cards',item.id)">删除</button></div>
                 </article>
               </div>
@@ -264,6 +294,7 @@ onMounted(()=>load(new URLSearchParams(props.route?.split('?')[1]).get('course')
     </section>
     <div v-else class="panel empty"><ScanText :size="34" /><h2>{{ loading?'正在载入知识库…':'从一门课程开始' }}</h2></div>
   </div>
+  <FlashcardDrill v-if="drillDeck" :title="drillDeck.title" :cards="drillDeck.cards" @close="drillDeck=undefined" />
   <Dialog v-if="edit" :title="modalTitle" @close="edit=undefined">
     <form @submit.prevent="save">
       <label v-if="edit.kind==='attach'">可关联材料<select v-model="form.materialId" required><option value="">{{ busy?'正在载入…':'选择一份材料' }}</option><option v-for="item in available" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>

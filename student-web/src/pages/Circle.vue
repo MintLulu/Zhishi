@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Search, Users, X } from 'lucide-vue-next'
+import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Search, Sparkles, Users, X } from 'lucide-vue-next'
 import { api, dateLabel, message, newId, session } from '../api'
 import type { Recitation, Study } from '../types'
 import type { CircleComment, CircleNotice, CirclePost, CircleSettings } from '../circle-types'
+import { buildAutoResultCard } from '../../../packages/web-api/analytics'
 import Dialog from '../components/Dialog.vue'
 import Media from '../components/Media.vue'
 import CirclePostCard from '../components/CirclePostCard.vue'
@@ -18,7 +19,7 @@ const courses=ref<string[]>([])
 const detail=ref<CirclePost>()
 const editing=ref<CirclePost | null>()
 const recordId=ref('')
-const records=ref<{key:string;label:string}[]>([])
+const records=ref<{key:string;label:string;suggestedCard:string;suggestedCourse:string}[]>([])
 const caption=ref('')
 const sharedCourse=ref('')
 const resultCard=ref('')
@@ -67,19 +68,39 @@ async function compose(post?:CirclePost) {
       if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }
       const published=new Set(ownPosts.filter(item=>item.state!=='WITHDRAWN').map(item=>item.kind+':'+item.recordId))
       records.value=[
-        ...recitations.filter(row=>row.state==='COMPLETE').map(row=>({key:'RECITATION:'+row.id,label:row.title+' · '+dateLabel(row.updated)})),
-        ...studies.filter(row=>row.eligible).map(row=>({key:'STUDY:'+row.id,label:'自习 '+Math.floor(row.confirmedMs/1000)+' 秒 · '+dateLabel(row.updated)})),
+        ...recitations.filter(row=>row.state==='COMPLETE').map(row=>({
+          key:'RECITATION:'+row.id,
+          label:row.title+' · '+dateLabel(row.updated),
+          suggestedCard:buildAutoResultCard('RECITATION',row.title,'V'+row.version),
+          suggestedCourse:'',
+        })),
+        ...studies.filter(row=>row.eligible).map(row=>{
+          const mins=Math.max(1,Math.round(row.confirmedMs/60000))
+          return {
+            key:'STUDY:'+row.id,
+            label:'自习 '+Math.floor(row.confirmedMs/1000)+' 秒 · '+dateLabel(row.updated),
+            suggestedCard:buildAutoResultCard('STUDY',mins+' 分钟',row.objective||row.courseLabel||'达成学习目标'),
+            suggestedCourse:row.courseLabel||'',
+          }
+        }),
       ].filter(item=>!published.has(item.key))
     }
     requestId=newId()
     recordId.value=records.value.some(row=>row.key===link)?link:''
+    const picked=records.value.find(row=>row.key===recordId.value)
     caption.value=post?.text||''
-    sharedCourse.value=post?.course==='未分类'?'':post?.course||''
-    resultCard.value=post?.resultCard||''
+    sharedCourse.value=post?.course==='未分类'?'':post?.course||picked?.suggestedCourse||''
+    resultCard.value=post?.resultCard||picked?.suggestedCard||''
     tags.value=post?.tags.join('、')||''
     images.value=post?[...post.images]:[]
     editing.value=post||null
   } catch(e) {error.value=message(e)}
+}
+function applySuggestedCard(force=false) {
+  const picked=records.value.find(row=>row.key===recordId.value)
+  if(!picked) return
+  if(force || !resultCard.value.trim()) resultCard.value=picked.suggestedCard
+  if(!sharedCourse.value.trim() && picked.suggestedCourse) sharedCourse.value=picked.suggestedCourse
 }
 async function act(work:()=>Promise<void>) {
   busy.value=true;modalError.value=''
@@ -209,10 +230,11 @@ onMounted(async()=>{
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
-      <label v-if="!editing">关联有效记录<select v-model="recordId" required><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
       <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
+      <button v-if="!editing && recordId" type="button" class="link suggest-btn" @click="applySuggestedCard(true)"><Sparkles :size="14" /> 按所选记录自动生成战报卡标题</button>
       <label>标签<input v-model="tags" placeholder="使用逗号分隔，最多 8 个" /></label>
       <div v-if="images.length" class="upload-grid"><div v-for="id in images" :key="id"><Media :id="id" /><button type="button" class="icon-button" aria-label="移除图片" @click="images=images.filter(image=>image!==id)"><X :size="16" /></button></div></div>
       <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>

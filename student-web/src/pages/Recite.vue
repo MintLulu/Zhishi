@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, EyeOff, Layers3, Plus, Save } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Columns2, Eye, EyeOff, Layers, Layers3, Plus, Save, Sparkles } from 'lucide-vue-next'
 import { api, dateLabel, message, newId, session } from '../api'
 import type { Material, Recitation, Review } from '../types'
 import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
+import { highlightKeywords } from '../learning/highlights'
 import Dialog from '../components/Dialog.vue'
+import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
+import MarkdownView from '../components/MarkdownView.vue'
 import { parseCourseware } from '../courseware'
 import RecitationCoach from '../components/RecitationCoach.vue'
 import RecitationInsight from '../components/RecitationInsight.vue'
@@ -52,7 +55,10 @@ function resetCourseware() {
 watch(editMaterial,resetCourseware,{flush:'sync'})
 onBeforeUnmount(resetCourseware)
 const editingPoints = ref(false)
-const confirmPointsField = ref('')
+const editablePoints = ref<EditablePoint[]>([])
+const loadingPoints = ref(false)
+let pointsRequest = 0
+const showSourcePane = ref(true)
 const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
@@ -65,6 +71,20 @@ const removeRecord = ref(false)
 const aiEnabled = ref(false)
 const aiText = ref('')
 const aiBusy = ref(false)
+
+type LibraryCourse = { id: string; title: string; archived: boolean }
+type LibraryChapter = { id: string; title: string; archived: boolean }
+type WeakCardDraft = { pointId: string; included: boolean; question: string; answer: string }
+const flashcardModal = ref(false)
+const flashcardLoading = ref(false)
+const flashcardBusy = ref(false)
+const flashcardError = ref('')
+const flashcardDone = ref<{ count: number; courseId: string }>()
+const libraryCourses = ref<LibraryCourse[]>([])
+const libraryChapters = ref<LibraryChapter[]>([])
+const targetCourseId = ref('')
+const targetChapterId = ref('')
+const weakCardDrafts = ref<WeakCardDraft[]>([])
 const query = new URLSearchParams(props.route.split('?')[1])
 const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
 const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
@@ -91,6 +111,26 @@ const visibleMaterials = computed(() => {
     item.title.toLocaleLowerCase().includes(term))
 })
 const options = [{value:'MASTERED',label:'已掌握'},{value:'MISSED',label:'遗漏'},{value:'UNSURE',label:'存疑'}]
+const recitationSegments = computed(() => {
+  const item = record.value
+  const keywords = item?.mode === 'HINT' ? (item.keywords || []) : []
+  return highlightKeywords(text.value || '', keywords)
+})
+const assessmentStats = computed(() => {
+  const total = pointList.value.length
+  let mastered = 0, unsure = 0, missed = 0
+  for (const point of pointList.value) {
+    const val = ratings.value[point.id]
+    if (val === 'MASTERED') mastered++
+    else if (val === 'UNSURE') unsure++
+    else if (val === 'MISSED') missed++
+  }
+  const rated = mastered + unsure + missed
+  return { total, rated, mastered, unsure, missed }
+})
+const weakPoints = computed(() =>
+  pointList.value.filter(point => ratings.value[point.id] === 'MISSED' || ratings.value[point.id] === 'UNSURE'),
+)
 
 function localDraft(key: string): LocalDraft | undefined {
   try {
@@ -436,25 +476,37 @@ async function saveMaterial() {
     await choose(item)
   })
 }
-function openPointsEditor() {
+async function openPointsEditor() {
   const item = selected.value
   if (!item) return
+  const request = ++pointsRequest
   error.value = ''
-  confirmPointsField.value = item.points.join('\n')
+  editablePoints.value = item.points.map(pointText => ({ pointText, origin: 'MANUAL' }))
   editingPoints.value = true
+  loadingPoints.value = true
+  try {
+    const list = await knowledgePoints(item.versionId)
+    if (request !== pointsRequest || !editingPoints.value) return
+    editablePoints.value = list.map(point => ({ id: point.id, pointText: point.pointText, origin: point.origin }))
+  } catch (e) {
+    if (request === pointsRequest) error.value = message(e)
+  } finally {
+    if (request === pointsRequest) loadingPoints.value = false
+  }
 }
-async function saveConfirmedPoints() {
+function closePointsEditor() {
+  ++pointsRequest
+  loadingPoints.value = false
+  editingPoints.value = false
+}
+async function saveConfirmedPoints(items: { id?: string; pointText: string }[]) {
   const item = selected.value
   if (!item) return
   await act(async () => {
-    const lines = [...new Set(confirmPointsField.value.split('\n').map(x => x.trim()).filter(Boolean))]
-    if (!lines.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
-    const existing = await knowledgePoints(item.versionId)
-    const existingIds = new Map(existing.map(point => [point.pointText, point.id]))
     await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
-      items: lines.map((pointText, index) => ({
-        ...(existingIds.has(pointText) ? { id: existingIds.get(pointText) } : {}),
-        pointText, positionNo: index + 1,
+      items: items.map((entry, index) => ({
+        ...(entry.id ? { id: entry.id } : {}),
+        pointText: entry.pointText, positionNo: index + 1,
       })),
     })
     const refreshed = await api<Material>('/materials/' + item.id)
@@ -462,9 +514,78 @@ async function saveConfirmedPoints() {
       ? refreshed
       : { ...item, ...(await api<Material>('/material-versions/' + item.versionId)), id: item.id }
     materialList.value = materialList.value.map(row => row.id === refreshed.id ? refreshed : row)
-    editingPoints.value = false
+    closePointsEditor()
     await choose(updated)
   })
+}
+async function loadChaptersForCourse(courseId: string) {
+  libraryChapters.value = []
+  targetChapterId.value = ''
+  if (!courseId) return
+  const detail = await api<{ chapters: LibraryChapter[] }>('/library/courses/' + courseId)
+  libraryChapters.value = detail.chapters.filter(item => !item.archived)
+  targetChapterId.value = libraryChapters.value[0]?.id || ''
+}
+async function openWeakCardsModal() {
+  const item = record.value
+  if (!item || !weakPoints.value.length) return
+  flashcardModal.value = true
+  flashcardError.value = ''
+  flashcardDone.value = undefined
+  flashcardLoading.value = true
+  weakCardDrafts.value = weakPoints.value.map(point => ({
+    pointId: point.id,
+    included: true,
+    question: ('用自己的话解释：' + point.pointText).slice(0, 400),
+    answer: ('出处：《' + item.title + '》V' + item.version + '。请结合概念定义、因果原理与具体案例说明「' + point.pointText + '」。').slice(0, 4000),
+  }))
+  try {
+    const list = await api<LibraryCourse[]>('/library/courses?archived=false')
+    libraryCourses.value = list
+    targetCourseId.value = list[0]?.id || ''
+    if (targetCourseId.value) await loadChaptersForCourse(targetCourseId.value)
+  } catch (e) {
+    flashcardError.value = message(e)
+  } finally {
+    flashcardLoading.value = false
+  }
+}
+async function saveWeakCards() {
+  const chosen = weakCardDrafts.value.filter(item => item.included && item.question.trim() && item.answer.trim())
+  if (!chosen.length) {
+    flashcardError.value = '请至少勾选一条包含完整问题与答案的卡片。'
+    return
+  }
+  flashcardBusy.value = true
+  flashcardError.value = ''
+  try {
+    let courseId = targetCourseId.value
+    let chapterId = targetChapterId.value
+    if (!courseId) {
+      const createdCourse = await api<LibraryCourse>('/library/courses', 'POST', {
+        title: '费曼薄弱点集',
+        description: '由知识复述自评薄弱知识点一键生成的闪卡集合。',
+      })
+      courseId = createdCourse.id
+    }
+    if (!chapterId) {
+      const createdChapter = await api<LibraryChapter>('/library/courses/' + courseId + '/chapters', 'POST', {
+        title: (record.value?.title || '薄弱点卡片').slice(0, 120),
+      })
+      chapterId = createdChapter.id
+    }
+    for (const card of chosen) {
+      await api('/library/chapters/' + chapterId + '/cards', 'POST', {
+        question: card.question.trim().slice(0, 400),
+        answer: card.answer.trim().slice(0, 4000),
+      })
+    }
+    flashcardDone.value = { count: chosen.length, courseId }
+  } catch (e) {
+    flashcardError.value = message(e)
+  } finally {
+    flashcardBusy.value = false
+  }
 }
 async function chooseVersion(version: Material) {
   const item = selected.value
@@ -542,9 +663,16 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
-      <p v-if="needsPoints(selected)" class="muted" role="status">
+      <p v-if="needsPoints(selected)" class="warn-banner" role="status">
         {{ selected.parseStatus === 'PROCESSING_FAILED' ? '该版本自动提取知识点失败，请手动补充并确认知识点后再开始复述。' : '该版本尚未确认知识点，请先维护知识点。' }}
       </p>
+      <div v-if="selected.points.length" class="points-preview">
+        <div class="points-preview-head"><small class="muted">本版本评价知识点（{{ selected.points.length }} 条）</small></div>
+        <ol class="points-chip-list">
+          <li v-for="(pt, idx) in selected.points.slice(0, 6)" :key="idx"><span>{{ String(idx + 1).padStart(2, '0') }}</span>{{ pt }}</li>
+        </ol>
+        <small v-if="selected.points.length > 6" class="muted">另有 {{ selected.points.length - 6 }} 条知识点，点击“维护知识点”可查看全部。</small>
+      </div>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
       <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
@@ -574,34 +702,76 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <p v-else-if="enhancedRecord && record.state !== 'COMPLETE'" class="muted" role="status">请在 Flutter 学生端继续这次复述。</p>
     <template v-else-if="record.state==='DRAFT'">
       <p v-if="record.mode==='CHALLENGE'" class="muted">挑战进行中，请独立完成复述。</p>
+      <div class="feynman-guide" aria-label="费曼表达引导">
+        <span><Sparkles :size="14" /> 费曼三步法：</span>
+        <span class="guide-step">① 一句话讲清定义</span>
+        <span class="guide-step">② 解释原理或原因</span>
+        <span class="guide-step">③ 举一个真实案例</span>
+      </div>
       <RecitationCoach v-if="record.mode==='HINT'" :key="record.id" :keywords="record.keywords||[]" />
       <RecitationTools :key="record.id" :record-id="record.id" :disabled="busy" @append="appendVoice" />
-      <label>我的复述<textarea v-model="text" rows="9" maxlength="16000" :readonly="busy" placeholder="合上材料，从你记得的概念讲起…" @input="editText"></textarea></label>
+      <label>我的复述<textarea v-model="text" rows="9" maxlength="16000" :readonly="busy" placeholder="合上材料，像给零基础同学讲课一样，从你记得的概念讲起…" @input="editText"></textarea></label>
       <div class="section-head footer-line"><small class="muted" aria-live="polite">{{ syncing ? '正在同步…' : saved || '草稿仅自己可见' }} · {{ text.length }} / 16000</small>
         <div class="actions"><button class="secondary" :disabled="busy || syncing" @click="autosave"><Save :size="17" /> 保存草稿</button>
           <button class="primary" :disabled="busy || !text.trim()" @click="evaluate">结束复述并自评 <ArrowRight :size="18" /></button></div>
       </div>
     </template>
     <template v-else>
-      <details>
-        <summary>查看本次复述和材料快照</summary>
-        <template v-if="enhancedRecord && record.mode==='CHALLENGE'">
-          <h3>独立复述</h3><p class="pre">{{ text || '未填写' }}</p>
-          <h3>看词后的补充</h3><p class="pre">{{ record.supplementBody || '未补充' }}</p>
-        </template>
-        <template v-else>
-          <h3 v-if="enhancedRecord">提示复述</h3>
-          <h3 v-else-if="record.mode==='CHALLENGE' && record.state==='COMPLETE'">历史复述</h3>
-          <p class="pre">{{ text }}</p>
-        </template>
-        <hr /><p class="pre">{{ record.content }}</p>
-      </details>
+      <div class="workbench-bar">
+        <div class="workbench-title"><Columns2 :size="17" /> <strong>双栏对照工作台</strong><small class="muted">查看本次复述和材料快照</small></div>
+        <button type="button" class="link" @click="showSourcePane=!showSourcePane">{{ showSourcePane ? '收起原文对照' : '展开原文对照' }}</button>
+      </div>
+      <div class="workbench-split" :class="{ single: !showSourcePane }">
+        <article class="workbench-pane">
+          <div class="pane-head">
+            <strong>我的复述（已冻结）</strong>
+            <span class="pill blue">{{ text.length }} 字</span>
+          </div>
+          <div class="pane-body">
+            <template v-if="enhancedRecord && record.mode==='CHALLENGE'">
+              <h3 class="pane-subhead">独立复述</h3>
+              <p class="pre">{{ text || '未填写' }}</p>
+              <h3 class="pane-subhead">看词后的补充</h3>
+              <p class="pre">{{ record.supplementBody || '未补充' }}</p>
+            </template>
+            <template v-else>
+              <h3 v-if="enhancedRecord" class="pane-subhead">提示复述</h3>
+              <h3 v-else-if="record.mode==='CHALLENGE' && record.state==='COMPLETE'" class="pane-subhead">历史复述</h3>
+              <p class="pre"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></p>
+            </template>
+          </div>
+        </article>
+        <article v-if="showSourcePane" class="workbench-pane source-pane">
+          <div class="pane-head">
+            <strong>材料原文对照</strong>
+            <span class="pill">V{{ record.version }}</span>
+          </div>
+          <div class="pane-body">
+            <MarkdownView :content="record.content || '暂无原文快照。'" compact />
+          </div>
+        </article>
+      </div>
       <RecitationInsight v-if="!enhancedRecord" :key="record.id" :record-id="record.id" :show-keywords="record.mode==='HINT'" />
       <FollowUpTraining v-if="!enhancedRecord" :key="record.id" :record-id="record.id" />
-      <div class="section-head subhead"><h2>知识点自评</h2><span v-if="record.state==='COMPLETE'" class="pill cyan"><Check :size="16" /> 已完成</span></div>
-      <p class="muted">遗漏和存疑会进入复习中心。</p>
-      <div v-for="point in pointList" :key="point.id" class="assessment"><strong>{{ point.pointText }}</strong>
-        <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="{chosen:ratings[point.id]===option.value}" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
+      <div class="section-head subhead"><h2>知识点自评</h2><span v-if="record.state==='COMPLETE'" class="pill cyan"><Check :size="16" /> 已完成</span><span v-else class="pill blue">已评 {{ assessmentStats.rated }} / {{ assessmentStats.total }}</span></div>
+      <div v-if="assessmentStats.total" class="assess-summary">
+        <div class="assess-track" aria-hidden="true">
+          <i class="seg-mastered" :style="{ width: (assessmentStats.mastered / assessmentStats.total * 100) + '%' }"></i>
+          <i class="seg-unsure" :style="{ width: (assessmentStats.unsure / assessmentStats.total * 100) + '%' }"></i>
+          <i class="seg-missed" :style="{ width: (assessmentStats.missed / assessmentStats.total * 100) + '%' }"></i>
+        </div>
+        <div class="assess-legend">
+          <small class="muted">遗漏和存疑会进入复习中心。</small>
+          <span class="legend-counts">
+            <b class="c-mastered">已掌握 {{ assessmentStats.mastered }}</b>
+            <b class="c-unsure">存疑 {{ assessmentStats.unsure }}</b>
+            <b class="c-missed">遗漏 {{ assessmentStats.missed }}</b>
+          </span>
+        </div>
+      </div>
+      <div v-for="(point, idx) in pointList" :key="point.id" class="assessment assessment-card" :class="ratings[point.id] ? 'rated-' + ratings[point.id].toLowerCase() : ''">
+        <div class="assessment-label"><span class="point-no">{{ String(idx + 1).padStart(2, '0') }}</span><strong>{{ point.pointText }}</strong></div>
+        <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
       </div>
       <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
       <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div><p v-if="aiText" class="pre">{{ aiText }}</p>
@@ -611,6 +781,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
           <a v-if="nextReview" class="primary" :href="nextReview">继续下一个知识点</a>
           <a :class="nextReview?'secondary':'primary'" href="#review">查看复习计划</a>
           <template v-if="!enhancedRecord">
+            <button v-if="weakPoints.length" type="button" class="secondary weak-card-cta" @click="openWeakCardsModal"><Layers :size="15" /> 将 {{ weakPoints.length }} 个薄弱点转成闪卡</button>
             <a v-if="record.reviewId" class="secondary" :href="'#review?compare='+record.reviewId">复述对照</a>
             <a class="secondary" :href="'#circle?recitation='+record.id">发布学习成果</a>
             <button class="secondary" :disabled="exporting" @click="exportRecitation">{{ exporting?'正在导出…':'导出复述' }}</button>
@@ -623,20 +794,62 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
     <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy || coursewareBusy">保存材料</button></form>
   </Dialog>
-  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="editingPoints=false">
-    <form @submit.prevent="saveConfirmedPoints">
-      <p class="muted">每行一条知识点；若该版本已有复述记录，请改为“编辑材料”发布新版本。</p>
-      <label>知识点列表（每行一条）<textarea v-model="confirmPointsField" rows="5" required></textarea></label>
-      <p v-if="error" class="error">{{ error }}</p>
-      <button class="primary" :disabled="busy">确认并保存知识点</button>
-    </form>
+  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="closePointsEditor">
+    <KnowledgePointEditor
+      :points="editablePoints"
+      :loading="loadingPoints"
+      :busy="busy"
+      :error="error"
+      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请改为“编辑材料”发布新版本。"
+      @save="saveConfirmedPoints"
+    />
   </Dialog>
-  <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><p class="pre">{{ selected.content }}</p></Dialog>
-  <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><p class="pre">{{ version.content }}</p><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>
+  <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><MarkdownView :content="selected.content" /></Dialog>
+  <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><MarkdownView :content="version.content" compact /><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>
   <Dialog v-if="editingWords" title="编辑提示关键词" @close="editingWords=false">
     <form @submit.prevent="saveKeywords">
       <p class="muted">已开始的复述保留原关键词。</p><div v-for="(_,index) in currentWords" :key="index" class="field-row"><input v-model="currentWords[index]" :aria-label="'关键词 '+(index+1)" maxlength="120" /><button type="button" class="secondary" @click="currentWords.splice(index,1)">删除</button></div>
       <p v-if="error" class="error">{{ error }}</p><div class="actions"><button type="button" class="secondary" :disabled="currentWords.length>=30" @click="currentWords.push('')"><Plus :size="16" /> 添加关键词</button><button class="primary" :disabled="busy">保存关键词</button></div>
+    </form>
+  </Dialog>
+  <Dialog v-if="flashcardModal" title="将薄弱知识点转成知识卡片" @close="flashcardModal=false">
+    <div v-if="flashcardDone" class="weak-done">
+      <p class="notice" role="status">已将 {{ flashcardDone.count }} 张闪卡存入知识库！</p>
+      <div class="actions compact">
+        <a class="primary" :href="'#library?course=' + flashcardDone.courseId + '&tab=cards'" @click="flashcardModal=false">前往知识库刷闪卡 <ArrowRight :size="16" /></a>
+        <button type="button" class="secondary" @click="flashcardModal=false">留在当前页</button>
+      </div>
+    </div>
+    <form v-else class="weak-form" @submit.prevent="saveWeakCards">
+      <p class="muted">把本次“遗漏”或“存疑”的知识点一键转为问答闪卡，随时进入翻转刷题模式巩固。</p>
+      <p v-if="flashcardLoading" class="muted">正在读取知识库课程…</p>
+      <template v-else>
+        <div class="weak-targets">
+          <label>存入课程
+            <select v-model="targetCourseId" @change="loadChaptersForCourse(targetCourseId)">
+              <option value="">自动新建“费曼薄弱点集”</option>
+              <option v-for="c in libraryCourses" :key="c.id" :value="c.id">{{ c.title }}</option>
+            </select>
+          </label>
+          <label v-if="targetCourseId">存入章节
+            <select v-model="targetChapterId">
+              <option value="">自动新建章节（以材料命名）</option>
+              <option v-for="ch in libraryChapters" :key="ch.id" :value="ch.id">{{ ch.title }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="weak-draft-list">
+          <div v-for="(draft, idx) in weakCardDrafts" :key="draft.pointId" class="weak-draft-card">
+            <label class="checkbox"><input v-model="draft.included" type="checkbox" /> <strong>卡片 {{ idx + 1 }}</strong></label>
+            <label>问题<input v-model="draft.question" maxlength="400" :disabled="!draft.included || flashcardBusy" /></label>
+            <label>参考答案<textarea v-model="draft.answer" rows="2" maxlength="4000" :disabled="!draft.included || flashcardBusy"></textarea></label>
+          </div>
+        </div>
+        <p v-if="flashcardError" class="error" role="alert">{{ flashcardError }}</p>
+        <div class="actions compact">
+          <button class="primary" :disabled="flashcardBusy">{{ flashcardBusy ? '正在生成闪卡…' : '一键存入知识库' }}</button>
+        </div>
+      </template>
     </form>
   </Dialog>
   <Dialog v-if="removeRecord" title="删除这条复述？" @close="removeRecord=false"><p>如果已发布关联成果，删除时将一并撤回分享。</p><p v-if="error" class="error">{{ error }}</p><button class="danger-button" :disabled="busy" @click="remove">确认删除</button></Dialog>
@@ -646,5 +859,54 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
 .material-filters{display:grid;grid-template-columns:1fr minmax(110px,.7fr);gap:.55rem;margin:.65rem 0}
 .material-filters label{margin:0}
 .material-filters input,.material-filters select{min-width:0}
+.warn-banner{margin:.75rem 0;padding:.65rem .85rem;border-radius:10px;border:1px solid #f0d49b;background:#fff9eb;color:#8a560f;font-size:13px;font-weight:600}
+.points-preview{margin:.8rem 0;padding:.75rem .9rem;border:1px solid #e1ebf4;border-radius:12px;background:#f8fbfe}
+.points-preview-head{margin-bottom:.45rem}
+.points-chip-list{list-style:none;padding:0;margin:0;display:grid;gap:.35rem}
+.points-chip-list li{display:flex;align-items:baseline;gap:.45rem;font-size:13px;color:#223a54;line-height:1.45}
+.points-chip-list li span{font-size:11px;font-weight:700;color:#2361b8;background:#e8f1ff;padding:1px 6px;border-radius:999px;font-variant-numeric:tabular-nums}
+.feynman-guide{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.7rem 0 .85rem;padding:.55rem .8rem;border-radius:11px;border:1px solid #d5e7f5;background:#f2f8ff;font-size:12.5px;color:#1e4d7b;font-weight:600}
+.feynman-guide svg{vertical-align:text-bottom}
+.guide-step{padding:2px 8px;border-radius:999px;background:#fff;border:1px solid #d7e5f2;color:#2d4f73;font-weight:500}
+.workbench-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin:.85rem 0 .55rem}
+.workbench-title{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;color:#153657}
+.workbench-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem;margin-bottom:1rem}
+.workbench-split.single{grid-template-columns:1fr}
+.workbench-pane{display:flex;flex-direction:column;border:1px solid #d9e7f2;border-radius:14px;background:#fbfdff;overflow:hidden;min-width:0}
+.source-pane{background:#f7fbfc;border-color:#cde5ea}
+.pane-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem .9rem;border-bottom:1px solid #e3edf5;background:#f3f8fc;font-size:13px;color:#1b3b5d}
+.source-pane .pane-head{background:#ecf7f8;border-bottom-color:#d4e8ec;color:#144d5c}
+.pane-body{padding:.85rem .95rem;max-height:340px;overflow-y:auto;font-size:13.5px;line-height:1.7}
+.pane-subhead{margin:.5rem 0 .25rem;font-size:13.5px;color:#1b4668}
+.pane-subhead:first-child{margin-top:0}
+.kw-mark{background:#fff0b3;color:#6b4500;padding:0 3px;border-radius:4px;font-weight:600}
+.assess-summary{margin:.55rem 0 .8rem;padding:.75rem .9rem;border:1px solid #dfe9f2;border-radius:12px;background:#f9fcff}
+.assess-track{display:flex;height:8px;border-radius:999px;background:#e7eff7;overflow:hidden;margin-bottom:.5rem}
+.assess-track i{display:block;height:100%;transition:width .25s ease}
+.seg-mastered{background:#129c85}
+.seg-unsure{background:#e59d2c}
+.seg-missed{background:#d94a63}
+.assess-legend{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;font-size:12.5px}
+.legend-counts{display:flex;flex-wrap:wrap;gap:.75rem;font-variant-numeric:tabular-nums}
+.c-mastered{color:#0e7a68}
+.c-unsure{color:#a86b08}
+.c-missed{color:#b62c46}
+.assessment-card{padding:12px 14px;margin:.45rem 0;border:1px solid #e1ebf4;border-radius:12px;background:#fff;transition:border-color .15s,background .15s}
+.assessment-card.rated-mastered{border-color:#a8dfd6;background:#f5fcfb}
+.assessment-card.rated-unsure{border-color:#efd49d;background:#fffcf4}
+.assessment-card.rated-missed{border-color:#f0bcc7;background:#fff7f8}
+.assessment-label{display:flex;align-items:baseline;gap:.5rem;min-width:0;flex:1 1 220px}
+.point-no{font-size:11px;font-weight:700;color:#547091;background:#edf3fa;padding:2px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.segments button.rate-mastered.chosen{background:#0f8f7b;color:#fff}
+.segments button.rate-unsure.chosen{background:#d98b18;color:#fff}
+.segments button.rate-missed.chosen{background:#c93a54;color:#fff}
+.weak-card-cta{border-color:#98c4f4;background:#eef5ff;color:#1750b0}
+.weak-targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:.5rem 0}
+.weak-targets label{margin:0}
+.weak-draft-list{display:grid;gap:.65rem;max-height:280px;overflow-y:auto;margin:.6rem 0}
+.weak-draft-card{padding:.65rem .8rem;border:1px solid #dce7f0;border-radius:10px;background:#f9fcff;display:grid;gap:.4rem}
+.weak-draft-card label{margin:0}
+.weak-done{display:grid;gap:.85rem}
+@media(max-width:820px){.workbench-split{grid-template-columns:1fr}.weak-targets{grid-template-columns:1fr}}
 @media(max-width:370px){.material-filters{grid-template-columns:1fr}}
 </style>

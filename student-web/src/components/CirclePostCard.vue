@@ -43,6 +43,12 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
 .card-course{max-width:180px;overflow-wrap:anywhere;white-space:normal;text-align:left}
 .card-actions{margin-top:12px;padding-top:9px;border-top:1px solid var(--line)}
 .card-actions .link[aria-pressed=true]{color:#087f82}
-.result-card{display:grid;gap:5px;padding:11px 14px;margin-top:13px;border-left:3px solid #1eabae;border-radius:8px;background:#eaf7fa;overflow-wrap:anywhere}
-.result-card span{display:flex;gap:5px;align-items:center;color:#186a75;font-size:12px}
+.result-card{
+  display:grid;gap:6px;padding:12px 15px;margin-top:13px;
+  border:1px solid #c3e4e6;border-left:4px solid #0e8b85;border-radius:12px;
+  background:linear-gradient(135deg,#ecf8f8,#f7fcfd 75%);
+  box-shadow:inset 0 1px 0 #ffffffc0;overflow-wrap:anywhere;
+}
+.result-card span{display:flex;gap:5px;align-items:center;color:#0e6c70;font-size:12px;font-weight:650}
+.result-card strong{font-size:14.5px;color:#123341}
 </style>
