@@ -36,7 +36,7 @@ test('管理端 · 工作台统计周期、公开活动和课程分类联动', a
   await expect(page.getByRole('list',{name:'班级公开活动 · 成果'}).getByRole('listitem')).toHaveCount(14)
   await page.getByRole('button',{name:'评论',exact:true}).click()
   await expect(page.getByRole('list',{name:'班级公开活动 · 评论'}).getByRole('listitem')).toHaveCount(14)
-  await page.getByRole('button',{name:/数据结构.*份/}).click()
+  await page.getByRole('button',{name:/^数据结构\s+\d+\s*份$/}).click()
   await expect(page.getByLabel('课程筛选')).toHaveValue('数据结构')
   await expect(page.getByRole('row').filter({hasText:'栈与队列'}).first()).toBeVisible()
   await expect(page.getByRole('row').filter({hasText:'需求分析'})).toHaveCount(0)
