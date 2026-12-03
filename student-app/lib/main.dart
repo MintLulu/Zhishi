@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'learning_api.dart';
 import 'materials.dart';
+import 'password_rules.dart';
 import 'recitation.dart';
 import 'study.dart';
 import 'ui.dart';
@@ -302,11 +303,12 @@ class _AuthPageState extends State<AuthPage> {
   bool _register = false;
   bool _busy = false;
   String? _error;
+  String? _success;
 
   @override
   void initState() {
     super.initState();
-    _apiBase = TextEditingController(text: widget.api.baseUrl?.toString());
+    _apiBase = TextEditingController(text: widget.api.baseUrl?.toString() ?? Api.defaultSite);
   }
 
   @override
@@ -325,14 +327,29 @@ class _AuthPageState extends State<AuthPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _success = null;
     });
     final code = _joinCode.text.trim();
     try {
       await widget.api.saveBase(Api.parseBase(_apiBase.text)!);
+      if (_register) {
+        await widget.api.register(
+          account: _account.text.trim(),
+          password: _password.text,
+          displayName: _name.text.trim(),
+        );
+        if (!mounted) return;
+        _password.clear();
+        setState(() {
+          _register = false;
+          _busy = false;
+          _success = '注册成功，请登录';
+        });
+        return;
+      }
       final student = await widget.api.signIn(
         account: _account.text.trim(),
         password: _password.text,
-        displayName: _register ? _name.text.trim() : null,
       );
       if (student.role != 'STUDENT') {
         await widget.api.signOut();
@@ -351,7 +368,7 @@ class _AuthPageState extends State<AuthPage> {
     } catch (error) {
       if (mounted) setState(() => _error = errorText(error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && _busy) setState(() => _busy = false);
     }
   }
 
@@ -359,7 +376,10 @@ class _AuthPageState extends State<AuthPage> {
     TextEditingController controller,
     String label, {
     bool secret = false,
+    IconData? icon,
     TextInputType? keyboard,
+    String? helper,
+    int? maxLength,
     String? Function(String?)? validator,
     Iterable<String>? autofillHints,
   }) => Padding(
@@ -368,55 +388,117 @@ class _AuthPageState extends State<AuthPage> {
       controller: controller,
       enabled: !_busy,
       obscureText: secret,
+      obscuringCharacter: '*',
       autocorrect: !secret,
+      enableSuggestions: !secret,
+      maxLength: maxLength,
       keyboardType: keyboard,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helper,
+        helperMaxLines: 2,
+        prefixIcon: icon == null ? null : Icon(icon, size: 20),
+        counterText: '',
+      ),
       validator: validator,
       autofillHints: autofillHints,
     ),
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_register ? '创建学习账号' : '登录智识有方')),
-    body: Form(
-      key: _form,
-      child: AutofillGroup(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            _field(_account, '账号',
-              validator: (value) => value!.trim().isEmpty ? '请输入账号。' : null,
-              autofillHints: const [AutofillHints.username]),
-            if (_register)
-              _field(_name, '显示名',
-                validator: (value) => value!.trim().isEmpty ? '请输入显示名。' : null),
-            _field(_password, '密码', secret: true,
-              validator: (value) => value!.isEmpty ? '请输入密码。' : null,
-              autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password]),
-            _field(_joinCode, '班级码（可选）'),
-            _field(_apiBase, 'API 地址（可只填网站，如 http://主机:8088）',
-              keyboard: TextInputType.url,
-              validator: (value) => Api.parseBase(value!) == null
-                  ? '请输入 http 或 https 地址，例如 http://120.78.121.213:8088'
-                  : null),
-            ErrorText(_error ?? widget.initialMessage),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: Text(_busy ? '请稍候…' : (_register ? '注册' : '登录')),
-            ),
-            TextButton(
-              onPressed: _busy ? null : () => setState(() {
-                _register = !_register;
-                _error = null;
-              }),
-              child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final banner = _success ?? _error ?? widget.initialMessage;
+    final ok = _success != null;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F7F6),
+      appBar: AppBar(
+        title: Text(_register ? '创建学习账号' : '登录智识有方'),
+        backgroundColor: const Color(0xFFF3F7F6),
+      ),
+      body: Form(
+        key: _form,
+        child: AutofillGroup(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Icon(Icons.menu_book_rounded, color: Colors.white, size: 36),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '智识有方',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _register ? '用学号或邮箱创建账号，设置登录密码' : '用学号或邮箱登录，继续复述与自习',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, color: Color(0xFF5B6B73)),
+              ),
+              const SizedBox(height: 28),
+              _field(_account, '学号或邮箱',
+                icon: Icons.person_outline,
+                validator: (value) => value!.trim().isEmpty ? '请输入学号或邮箱。' : null,
+                autofillHints: const [AutofillHints.username]),
+              if (_register)
+                _field(_name, '显示名',
+                  icon: Icons.badge_outlined,
+                  validator: (value) => value!.trim().isEmpty ? '请输入显示名。' : null),
+              _field(_password, '密码',
+                secret: true,
+                icon: Icons.lock_outline,
+                helper: _register ? PasswordRules.hint : null,
+                maxLength: _register ? 25 : null,
+                validator: (value) => PasswordRules.validate(value, registering: _register),
+                autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password]),
+              if (!_register) _field(_joinCode, '班级码（可选）', icon: Icons.group_outlined),
+              _field(_apiBase, 'API 地址（可只填网站，如 http://主机:8088）',
+                icon: Icons.dns_outlined,
+                keyboard: TextInputType.url,
+                validator: (value) => Api.parseBase(value!) == null
+                    ? '请输入 http 或 https 地址，例如 http://120.78.121.213:8088'
+                    : null),
+              if (banner != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    banner,
+                    style: TextStyle(color: ok ? scheme.primary : scheme.error, fontSize: 14),
+                  ),
+                ),
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(_busy ? '请稍候…' : (_register ? '注册' : '登录')),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => setState(() {
+                  _register = !_register;
+                  _error = null;
+                  _success = null;
+                }),
+                child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class HomeScreen extends StatefulWidget {

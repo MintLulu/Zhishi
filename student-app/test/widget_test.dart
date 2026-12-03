@@ -23,6 +23,87 @@ void main() {
 
     expect(find.text('登录智识有方'), findsOneWidget);
     expect(find.text('没有账号，去注册'), findsOneWidget);
+    expect(find.text('学号或邮箱'), findsOneWidget);
+  });
+
+  testWidgets('register success stays on login without a session', (tester) async {
+    var registered = 0;
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/auth/register')) {
+          registered++;
+          return _response({
+            'accessToken': 'must-not-store',
+            'refreshToken': 'must-not-store',
+            'user': {'id': 'student', 'displayName': '名芝', 'role': 'STUDENT'},
+          }, status: 201);
+        }
+        fail('unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+
+    await tester.pumpWidget(ZhishiApp(api: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('没有账号，去注册'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '2021270251');
+    await tester.enterText(fields.at(1), '名芝');
+    await tester.enterText(fields.at(2), 'Ab1!xxxx');
+    await tester.tap(find.widgetWithText(FilledButton, '注册'));
+    await tester.pumpAndSettle();
+
+    expect(registered, 1);
+    expect(api.hasSession, isFalse);
+    expect(find.text('注册成功，请登录'), findsOneWidget);
+    expect(find.text('登录智识有方'), findsOneWidget);
+  });
+
+  testWidgets('invalid register password stays on this page', (tester) async {
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async => fail('server must not be called')),
+    );
+
+    await tester.pumpWidget(ZhishiApp(api: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('没有账号，去注册'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '2021270251');
+    await tester.enterText(fields.at(1), '名芝');
+    await tester.enterText(fields.at(2), 'short');
+    await tester.tap(find.widgetWithText(FilledButton, '注册'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('8 至 25'), findsWidgets);
+    expect(find.text('创建学习账号'), findsOneWidget);
+    expect(api.hasSession, isFalse);
+  });
+
+  testWidgets('wrong password stays on the login page', (tester) async {
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async {
+        expect(request.url.path.endsWith('/auth/login'), isTrue);
+        return _response(null, status: 401, code: 'INVALID_CREDENTIALS', message: '账号或密码错误');
+      }),
+    );
+
+    await tester.pumpWidget(ZhishiApp(api: api));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'student');
+    await tester.enterText(fields.at(1), 'wrongpass');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账号或密码错误'), findsOneWidget);
+    expect(find.text('登录智识有方'), findsOneWidget);
+    expect(api.hasSession, isFalse);
   });
 
   testWidgets('a rejected join code preserves sign-in and opens the class tab', (tester) async {

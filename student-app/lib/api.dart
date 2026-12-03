@@ -50,6 +50,7 @@ class Api {
       _baseUrl = baseUrl ?? parseBase(const String.fromEnvironment('ZHISHI_API_BASE_URL'));
 
   static final Api instance = Api();
+  static const defaultSite = 'http://120.78.121.213:8088';
   static const _credentials = FlutterSecureStorage();
   static const _sessionKey = 'studentSessionV1';
 
@@ -118,21 +119,36 @@ class Api {
     _baseUrl = url;
   }
 
-  Future<Student> signIn({
+  Future<void> register({
     required String account,
     required String password,
-    String? displayName,
+    required String displayName,
   }) async {
-    final endpoint = _baseUrl;
-    final epoch = _sessionEpoch;
-    final data = await call(
-      displayName == null ? '/auth/login' : '/auth/register',
+    await call(
+      '/auth/register',
       method: 'POST',
       auth: false,
       body: {
         'account': account,
         'password': password,
-        if (displayName != null) 'displayName': displayName,
+        'displayName': displayName,
+      },
+    );
+  }
+
+  Future<Student> signIn({
+    required String account,
+    required String password,
+  }) async {
+    final endpoint = _baseUrl;
+    final epoch = _sessionEpoch;
+    final data = await call(
+      '/auth/login',
+      method: 'POST',
+      auth: false,
+      body: {
+        'account': account,
+        'password': password,
       },
     ) as Json;
     final student = Student.fromJson(data['user'] as Json);

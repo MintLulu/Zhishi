@@ -54,6 +54,29 @@ void main() {
     expect(refreshes, 1);
   });
 
+  test('register does not persist a session', () async {
+    var registered = 0;
+    final api = Api(client: MockClient((request) async {
+      expect(request.url.path, '/api/v1/auth/register');
+      expect(request.method, 'POST');
+      expect(jsonDecode(request.body), {
+        'account': '2021270251',
+        'password': 'Ab1!xxxx',
+        'displayName': '名芝',
+      });
+      registered++;
+      return response(201, {
+        'accessToken': 'must-not-store',
+        'refreshToken': 'must-not-store',
+        'user': {'id': 'student', 'displayName': '名芝', 'role': 'STUDENT'},
+      });
+    }));
+    await api.saveBase(Uri.parse('http://120.78.121.213:8088/api/v1'));
+    await api.register(account: '2021270251', password: 'Ab1!xxxx', displayName: '名芝');
+    expect(registered, 1);
+    expect(api.hasSession, isFalse);
+  });
+
   test('parseBase accepts the website origin and http demo hosts', () {
     expect(
       Api.parseBase('http://120.78.121.213:8088/'),
