@@ -395,10 +395,10 @@ class _AuthPageState extends State<AuthPage> {
               validator: (value) => value!.isEmpty ? '请输入密码。' : null,
               autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password]),
             _field(_joinCode, '班级码（可选）'),
-            _field(_apiBase, 'API 地址',
+            _field(_apiBase, 'API 地址（可只填网站，如 http://主机:8088）',
               keyboard: TextInputType.url,
               validator: (value) => Api.parseBase(value!) == null
-                  ? '请输入有效的服务端地址，路径以 /api/v1 结尾。'
+                  ? '请输入 http 或 https 地址，例如 http://120.78.121.213:8088'
                   : null),
             ErrorText(_error ?? widget.initialMessage),
             FilledButton(

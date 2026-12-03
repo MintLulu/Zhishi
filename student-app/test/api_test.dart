@@ -54,6 +54,22 @@ void main() {
     expect(refreshes, 1);
   });
 
+  test('parseBase accepts the website origin and http demo hosts', () {
+    expect(
+      Api.parseBase('http://120.78.121.213:8088/'),
+      Uri.parse('http://120.78.121.213:8088/api/v1'),
+    );
+    expect(
+      Api.parseBase('http://120.78.121.213:8088'),
+      Uri.parse('http://120.78.121.213:8088/api/v1'),
+    );
+    expect(
+      Api.parseBase('http://120.78.121.213:8088/api/v1'),
+      Uri.parse('http://120.78.121.213:8088/api/v1'),
+    );
+    expect(Api.parseBase('not-a-url'), isNull);
+  });
+
   test('changing the API origin clears tokens before sending another request', () async {
     final api = Api(client: MockClient((request) async {
       if (request.url.path.endsWith('/auth/login')) {

@@ -67,15 +67,21 @@ class Api {
   static Uri? parseBase(String input) {
     final url = Uri.tryParse(input.trim());
     if (url == null ||
-        (url.scheme != 'https' && (url.scheme != 'http' || kReleaseMode)) ||
+        (url.scheme != 'https' && url.scheme != 'http') ||
         url.host.isEmpty ||
         url.userInfo.isNotEmpty ||
         url.hasQuery ||
         url.hasFragment) {
       return null;
     }
-    final path = url.path.replaceFirst(RegExp(r'/+$'), '');
-    if (!path.endsWith('/api/v1')) return null;
+    var path = url.path.replaceFirst(RegExp(r'/+$'), '');
+    if (path.isEmpty) {
+      path = '/api/v1';
+    } else if (path == '/api') {
+      path = '/api/v1';
+    } else if (!path.endsWith('/api/v1')) {
+      path = '$path/api/v1';
+    }
     return url.replace(path: path);
   }
 
