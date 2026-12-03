@@ -58,7 +58,11 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
     } else if (path === '/material-versions/'+item.versionId+'/knowledge-points') {
       data = {items:[point]}
     } else if (path === '/recitations/'+item.id+'/assessments') {
-      data = {items:[{knowledgePointId:point.id,result:'MASTERED'}]}
+      data = {revision:item.revision,items:[{knowledgePointId:point.id,result:'MASTERED'}]}
+    } else if (path.endsWith('/preassessment')) {
+      data = {available:false,revision:item.revision,items:[]}
+    } else if (path.endsWith('/challenge-keywords')) {
+      data = {terms:[]}
     }
     await route.fulfill({json:{code:'OK',message:'',data}})
   })
@@ -66,7 +70,7 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
   return mutations
 }
 
-test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续', async ({page}) => {
+test('F3 草稿复核期间不自动保存，旧本地文本保留且可显式重载补充', async ({page}) => {
   let releaseDetail!: () => void
   let detailStarted!: () => void
   const holdDetail = new Promise<void>(resolve => releaseDetail = resolve)
@@ -84,23 +88,27 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
   } finally {
     releaseDetail()
   }
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByText('旧网页本地草稿',{exact:true})).toBeVisible({timeout:2500})
   expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toBeNull()
-  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
+  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toContain('旧网页本地草稿')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'重新加载服务器草稿'}).click()
+  await expect(page.getByLabel('补充复述')).toHaveValue('第二段原文')
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await page.getByRole('button',{name:'返回材料'}).click()
   await expect(page.getByRole('heading',{name:'复述记录'})).toBeVisible()
   expect(mutations).toEqual([])
 })
 
-test('F3 待自评草稿只提示在 Flutter 继续', async ({page}) => {
+test('已有新版提示复述在 Vue 可继续自评', async ({page}) => {
   const mutations = await openRecitation(page, {...record, id:'f3-assess', flow:'F3_V02', stage:'ASSESS',
     mode:'HINT', body:'提示稿'})
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByRole('heading',{name:'知识点自评'})).toBeVisible({timeout:2500})
+  await expect(page.getByRole('group',{name:point.pointText})).toBeVisible()
   await expect(page.getByRole('button',{name:'提交自评'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'获取 AI 建议'})).toHaveCount(0)
-  expect(mutations).toEqual([])
+  expect(mutations.filter(method=>!method.endsWith('/preassessment'))).toEqual([])
 })
 
 test('F3 已完成挑战在 Web 分开显示独立复述和补充', async ({page}) => {

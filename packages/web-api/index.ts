@@ -142,7 +142,10 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
         method,
         headers,
         body: form ? data : data === undefined ? undefined : JSON.stringify(data),
-        signal: AbortSignal.timeout(path.startsWith('/ai/') ? 20000 : 8000),
+        signal: AbortSignal.timeout(
+          /^\/recitations\/[^/]+\/(?:preassessment|assessment-chat)$/.test(path) ? 45000
+            : path.startsWith('/ai/') ? 20000 : 8000,
+        ),
       })
     } catch (error) {
       const timedOut = error instanceof DOMException && error.name === 'TimeoutError'

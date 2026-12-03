@@ -2,6 +2,7 @@ package cn.zhishi.learning;
 
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
+import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.text.Normalizer;
@@ -16,10 +17,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/reviews")
 public class Reviews {
     private static final String SELECT = """
-        SELECT r.id,r.version_id AS versionId,v.material_id AS materialId,
+        SELECT r.id,r.version_id AS versionId,v.material_id AS materialId,m.class_id AS classId,
                COALESCE(kp.point_text,'') AS point,r.point_idx AS pointIndex,
                v.title,v.version_no AS version,r.rating,r.due,r.stage,r.state,r.note,r.priority,r.intervals
-        FROM reviews r JOIN material_version v ON r.version_id=v.id
+        FROM reviews r JOIN material_version v ON r.version_id=v.id JOIN material m ON v.material_id=m.id
         LEFT JOIN knowledge_point kp ON kp.version_id=r.version_id AND kp.position_no=r.point_idx+1
         """;
     private final Store db;
@@ -91,7 +92,14 @@ public class Reviews {
     }
     @GetMapping("/{id}/comparison")
     @Transactional(readOnly=true)
-    public Object comparison(@PathVariable String id) {
+    public Object comparison(@PathVariable String id,
+                             @RequestParam(defaultValue="false") boolean firstRounds,
+                             @RequestParam(required=false) String recitationId) {
+        if (!firstRounds) return comparison(id);
+        return firstRoundComparison(id, recitationId, ClassScope.currentClass());
+    }
+
+    Object comparison(String id) {
         var task=view(check(id,false));
         String snapshot="""
             SELECT r.id,r.body AS text,r.mode,r.keyword_snapshot AS keywordSnapshot,
@@ -116,6 +124,64 @@ public class Reviews {
         result.put("diff",comparisonDiff(initial.orElse(null),latest.orElse(null),anchors));
         return result;
     }
+    Map<String,Object> firstRoundComparison(String id,String recitationId,String classId) {
+        var task=view(check(id,false));
+        if (!classId.equals(task.get("classId"))) throw missing();
+
+        String snapshot="""
+            SELECT r.id,r.body AS text,r.mode,r.f3_flow AS flow,r.supplement_body AS supplementBody,
+                   r.challenge_sealed AS challengeSealed,h.id AS historyId,h.rating,h.created,
+                   v.version_no AS version,r.version_id AS versionId
+            FROM review_history h JOIN recitation r ON r.id=h.recitation_id
+            JOIN material_version v ON r.version_id=v.id JOIN material m ON v.material_id=m.id
+            WHERE h.review_id=? AND r.user_id=? AND m.class_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
+            """;
+        String practice=snapshot+" AND h.action='PRACTICE' AND r.review_id=h.review_id";
+        String recent=" ORDER BY h.created DESC,h.id DESC LIMIT 1";
+        String owner=viewer().id();
+        var current=recitationId==null ? db.find(practice+recent,id,owner,classId).orElse(null)
+            : db.row(practice+" AND r.id=?",id,owner,classId,identifier(recitationId,"recitationId"));
+        Map<String,Object> previous=null;
+        if (current!=null) {
+            previous=db.find(snapshot+"""
+                AND (h.action='ASSESS' OR (h.action='PRACTICE' AND r.review_id=h.review_id))
+                AND (h.created<? OR (h.created=? AND h.id<?))
+                """+recent,id,owner,classId,current.get("created"),current.get("created"),current.get("historyId"))
+                .orElse(null);
+        } else {
+            current=db.find(snapshot+" AND h.action='ASSESS'"+recent,id,owner,classId).orElse(null);
+        }
+
+        var result=new LinkedHashMap<String,Object>();
+        result.put("task",task);
+        result.put("previous",firstRoundSnapshot(previous));
+        result.put("current",firstRoundSnapshot(current));
+        result.put("challengeDiff",challengeDiff(previous,current,task.get("versionId"),anchorTerms((String)task.get("point"))));
+        return result;
+    }
+
+    private static Map<String,Object> firstRoundSnapshot(Map<String,Object> record) {
+        if (record==null) return null;
+        var snapshot=new LinkedHashMap<>(record);
+        snapshot.remove("historyId");
+        snapshot.remove("challengeSealed");
+        return snapshot;
+    }
+
+    Diff challengeDiff(Map<String,Object> previous,Map<String,Object> current,Object versionId,List<String> anchors) {
+        if (!hasIndependentRound(previous,versionId) || !hasIndependentRound(current,versionId)
+                || Objects.equals(previous.get("id"),current.get("id"))) return new Diff(false,List.of(),List.of());
+        return diff(analysis.analyze((String)previous.get("text"),anchors),
+                    analysis.analyze((String)current.get("text"),anchors));
+    }
+
+    private static boolean hasIndependentRound(Map<String,Object> record,Object versionId) {
+        return record!=null && versionId!=null && versionId.equals(record.get("versionId"))
+            && Recitations.F3_FLOW.equals(record.get("flow")) && "CHALLENGE".equals(record.get("mode"))
+            && Store.bool(record.get("challengeSealed"))
+            && record.get("text") instanceof String text && !text.isBlank();
+    }
+
     private Map<String,Object> analyzedSnapshot(Map<String,Object> snapshot,List<String> anchors) {
         var words=new ArrayList<String>();
         if("HINT".equals(snapshot.get("mode"))) words.addAll(db.listJson(snapshot.get("keywordSnapshot")));
