@@ -155,7 +155,31 @@ class _DraftEditor extends StatefulWidget {
   State<_DraftEditor> createState() => _DraftEditorState();
 }
 
+typedef _SealAttempt = ({
+  Recitation before,
+  String text,
+  bool skipFirst,
+  int editGeneration,
+});
+
 class _DraftEditorState extends State<_DraftEditor> {
+  // Match Java Character.isWhitespace, including its exclusions for non-breaking spaces.
+  static final _javaWhitespace = RegExp(
+    r'[\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]',
+  );
+
+  static String _stripLikeServer(String text) {
+    var start = 0;
+    var end = text.length;
+    while (start < end && _javaWhitespace.matchAsPrefix(text, start) != null) {
+      start++;
+    }
+    while (end > start && _javaWhitespace.matchAsPrefix(text, end - 1) != null) {
+      end--;
+    }
+    return text.substring(start, end);
+  }
+
   late Recitation _draft = widget.draft;
   late final TextEditingController _body = TextEditingController(text: _draft.editableBody);
   List<String>? _hints;
@@ -166,7 +190,11 @@ class _DraftEditorState extends State<_DraftEditor> {
   String? _error;
   String? _hintError;
 
+  _SealAttempt? _unconfirmedSeal;
+  int _editGeneration = 0;
+
   bool get _dirty => _body.text != _draft.editableBody;
+  bool get _draftWriteAllowed => !_conflict && _unconfirmedSeal == null;
 
   @override
   void initState() {
@@ -227,6 +255,7 @@ class _DraftEditorState extends State<_DraftEditor> {
   }
 
   Future<bool> _save() async {
+    if (!_draftWriteAllowed) return false;
     if (!_dirty) return true;
     final text = _body.text;
     try {
@@ -246,22 +275,93 @@ class _DraftEditorState extends State<_DraftEditor> {
     }
   }
 
-  Future<void> _sealFirst({required bool skipFirst}) async {
-    if (_busy || _conflict) return;
-    final text = _body.text;
-    if (skipFirst != text.trim().isEmpty) return;
+  void _showSealedFirst(Recitation sealed) {
+    if (!mounted) return;
+    setState(() {
+      _unconfirmedSeal = null;
+      _draft = sealed;
+      _body.text = sealed.editableBody;
+    });
+    _loadChallengeKeywords();
+  }
+
+  Future<void> _readBackSeal(_SealAttempt attempt) async {
+    final before = attempt.before;
+    Recitation? current;
+    try {
+      current = await widget.learning.recitation(before.id);
+    } catch (_) {
+      // A failed lookup can't establish whether the write succeeded.
+    }
+    if (!mounted) return;
+    if (current == null ||
+        current.id != before.id ||
+        current.versionId != before.versionId ||
+        !current.isTwoStageChallenge ||
+        !const {'DRAFT', 'SUPPLEMENT', 'ASSESS', 'COMPLETE'}.contains(current.stage) ||
+        current.revision < before.revision) {
+      setState(() => _error = '暂时无法确认首轮是否已封存。请联网后核对封存状态。');
+      return;
+    }
+
+    final edited = _editGeneration != attempt.editGeneration || _body.text != attempt.text;
+    final submitted = attempt.skipFirst ? '' : _stripLikeServer(attempt.text);
+    if (!edited &&
+        current.isSupplement &&
+        current.canEditBody &&
+        current.revision > before.revision &&
+        current.body == submitted) {
+      _showSealedFirst(current);
+      return;
+    }
+
+    _unconfirmedSeal = null;
+    if (current.isIndependent &&
+        current.canEditBody &&
+        current.revision == before.revision &&
+        current.body == before.body) {
+      setState(() => _error = '服务器尚未封存首轮，可以重新提交。');
+    } else {
+      _showDraftError(ApiException(409, 'REVISION_CONFLICT', '服务器已有更新版本。'));
+    }
+  }
+
+  Future<void> _checkSealStatus() async {
+    final attempt = _unconfirmedSeal;
+    if (_busy || attempt == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final sealed = await widget.learning.sealFirst(_draft, skipFirst ? '' : text, skipFirst: skipFirst);
+      await _readBackSeal(attempt);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sealFirst({required bool skipFirst}) async {
+    if (_busy || !_draftWriteAllowed) return;
+    final text = _body.text;
+    if (skipFirst != text.trim().isEmpty) return;
+    final attempt = (before: _draft, text: text, skipFirst: skipFirst, editGeneration: _editGeneration);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final sealed = await widget.learning.sealFirst(
+        attempt.before, skipFirst ? '' : text, skipFirst: skipFirst,
+      );
+      _showSealedFirst(sealed);
+    } on ApiException catch (error) {
       if (!mounted) return;
-      setState(() {
-        _draft = sealed;
-        _body.text = sealed.editableBody;
-      });
-      _loadChallengeKeywords();
+      if (error.status == 0 && (error.code == 'OFFLINE' || error.code == 'TIMEOUT')) {
+        _unconfirmedSeal = attempt;
+        await _readBackSeal(attempt);
+      } else {
+        _showDraftError(error);
+      }
     } catch (error) {
       _showDraftError(error);
     } finally {
@@ -345,7 +445,7 @@ class _DraftEditorState extends State<_DraftEditor> {
       context,
       title: '离开复述',
       message: '还有未保存的编辑。',
-      canSave: !_conflict,
+      canSave: _draftWriteAllowed,
     );
     if (!mounted || choice == null) return;
     if (choice == UnsavedExit.save) {
@@ -372,6 +472,15 @@ class _DraftEditorState extends State<_DraftEditor> {
           Text(_draft.title, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           ErrorText(_error),
+          if (_unconfirmedSeal != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : _checkSealStatus,
+                icon: const Icon(Icons.refresh),
+                label: const Text('核对封存状态'),
+              ),
+            ),
           if (_conflict)
             Align(
               alignment: Alignment.centerLeft,
@@ -427,7 +536,7 @@ class _DraftEditorState extends State<_DraftEditor> {
               labelText: _draft.isIndependent ? '独立复述' : _draft.isSupplement ? '后续补充' : '我的复述',
               alignLabelWithHint: true,
             ),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _editGeneration++),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -435,23 +544,23 @@ class _DraftEditorState extends State<_DraftEditor> {
             runSpacing: 8,
             children: [
               OutlinedButton(
-                onPressed: _busy || _conflict || !_dirty ? null : _saveDraft,
+                onPressed: _busy || !_draftWriteAllowed || !_dirty ? null : _saveDraft,
                 child: const Text('保存草稿'),
               ),
               if (_draft.isIndependent) ...[
                 FilledButton(
-                  onPressed: _busy || _conflict || _body.text.trim().isEmpty
+                  onPressed: _busy || !_draftWriteAllowed || _body.text.trim().isEmpty
                       ? null : () => _sealFirst(skipFirst: false),
                   child: const Text('完成首轮，看提示'),
                 ),
                 OutlinedButton(
-                  onPressed: _busy || _conflict || _body.text.trim().isNotEmpty
+                  onPressed: _busy || !_draftWriteAllowed || _body.text.trim().isNotEmpty
                       ? null : () => _sealFirst(skipFirst: true),
                   child: const Text('暂时想不起来，看提示'),
                 ),
               ] else
                 FilledButton(
-                  onPressed: _busy || _conflict ? null : _continueToAssessment,
+                  onPressed: _busy || !_draftWriteAllowed ? null : _continueToAssessment,
                   child: Text(_draft.isSupplement && _body.text.trim().isEmpty && _draft.body.trim().isNotEmpty
                       ? '跳过补充，进入自评' : '进入自评'),
                 ),
