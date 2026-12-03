@@ -36,9 +36,16 @@ public class Library {
     }
     @PostMapping("/courses") @Transactional
     public Object createCourse(@RequestBody Map<String,Object> input) {
-        String id=uuid();
+        String id=creationId(input), title=str(input,"title",80,true), description=str(input,"description",400,false);
+        if(input.containsKey("id")) {
+            var prior=db.find("SELECT id,owner_id,title,description FROM library_courses WHERE id=?",id);
+            if(prior.isPresent()) {
+                requireReplay(prior.get(),Map.of("owner_id",viewer().id(),"title",title,"description",description));
+                return course(id,false,false);
+            }
+        }
         db.run("INSERT INTO library_courses(id,owner_id,title,description) VALUES(?,?,?,?)",
-            id,viewer().id(),str(input,"title",80,true),str(input,"description",400,false));
+            id,viewer().id(),title,description);
         return course(id,false,false);
     }
     @GetMapping("/courses/{id}") @Transactional(readOnly=true)
@@ -93,9 +100,16 @@ public class Library {
     }
     @PostMapping("/courses/{id}/chapters") @Transactional
     public Object addChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String chapter=creationId(input), title=str(input,"title",120,true);
         course(id,true,true);
-        String chapter=uuid();
-        db.run("INSERT INTO library_chapters(id,course_id,title) VALUES(?,?,?)",chapter,id,str(input,"title",120,true));
+        if(input.containsKey("id")) {
+            var prior=db.find("SELECT id,course_id,title FROM library_chapters WHERE id=?",chapter);
+            if(prior.isPresent()) {
+                requireReplay(prior.get(),Map.of("course_id",id,"title",title));
+                return db.booleans(db.row(CHAPTER+" WHERE id=?",chapter),"archived");
+            }
+        }
+        db.run("INSERT INTO library_chapters(id,course_id,title) VALUES(?,?,?)",chapter,id,title);
         return db.booleans(db.row(CHAPTER+" WHERE id=?",chapter),"archived");
     }
     @PutMapping("/chapters/{id}") @Transactional
@@ -154,7 +168,20 @@ public class Library {
     @DeleteMapping("/chapters/{id}/notes/{item}") @Transactional
     public Object removeNote(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"library_notes"); }
     @PostMapping("/chapters/{id}/cards") @Transactional
-    public Object addCard(@PathVariable String id,@RequestBody Map<String,Object> input) { return card(id,null,input); }
+    public Object addCard(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String item=creationId(input);
+        chapter(id,true);
+        String question=str(input,"question",400,true), answer=str(input,"answer",4000,true);
+        if(input.containsKey("id")) {
+            var prior=db.find("SELECT id,chapter_id,question,answer FROM library_cards WHERE id=?",item);
+            if(prior.isPresent()) {
+                requireReplay(prior.get(),Map.of("chapter_id",id,"question",question,"answer",answer));
+                return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,id);
+            }
+        }
+        db.run("INSERT INTO library_cards(id,chapter_id,question,answer) VALUES(?,?,?,?)",item,id,question,answer);
+        return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,id);
+    }
     @PutMapping("/chapters/{id}/cards/{item}") @Transactional
     public Object editCard(@PathVariable String id,@PathVariable String item,@RequestBody Map<String,Object> input) {return card(id,item,input);}
     @DeleteMapping("/chapters/{id}/cards/{item}") @Transactional
@@ -188,6 +215,17 @@ public class Library {
         chapter(chapter,true);
         db.run("DELETE FROM "+table+" WHERE id=? AND chapter_id=?",item,chapter);
         return ok();
+    }
+    private String creationId(Map<String,Object> input) {
+        if(!input.containsKey("id")) return uuid();
+        String id=identifier(input,"id");
+        // Serialize client-ID creates for this owner for the whole transaction, including first inserts.
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
+        return id;
+    }
+    private void requireReplay(Map<String,Object> prior,Map<String,Object> expected) {
+        if(expected.entrySet().stream().anyMatch(entry->!Objects.equals(prior.get(entry.getKey()),entry.getValue())))
+            throw conflict("此创建操作已用于其他内容，请使用新的 id");
     }
     private Map<String,Object> course(String id,boolean lock,boolean active) {
         return db.booleans(db.row(COURSE+" WHERE id=? AND owner_id=?"+(active?" AND archived=FALSE":"")+(lock?" FOR UPDATE":""),

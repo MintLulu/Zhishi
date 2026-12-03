@@ -48,10 +48,11 @@ public class Preferences {
     public Object export() {
         String owner=viewer().id();
         var recitations=db.list("""
-            SELECT id,body AS text,version_id,
+            SELECT id,body AS text,version_id,mode,supplement_body AS supplementBody,
+                   f3_flow AS flow,challenge_sealed AS challengeSealed,
                    CASE WHEN state='COMPLETED' THEN 'COMPLETE' WHEN assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state
             FROM recitation WHERE user_id=? AND deleted=FALSE
-            """,owner);
+            """,owner).stream().map(row->db.booleans(row,"challengeSealed")).toList();
         if (!recitations.isEmpty()) {
             Object[] ids=recitations.stream().map(r->r.get("id")).toArray();
             String bind=String.join(",",Collections.nCopies(ids.length,"?"));

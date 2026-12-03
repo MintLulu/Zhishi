@@ -48,6 +48,7 @@ const validCount = computed(() => {
 })
 
 function switchMode(toBulk: boolean) {
+  if (toBulk === bulkMode.value) return
   localError.value = ''
   if (toBulk) {
     bulkText.value = rows.value.map(item => item.pointText.trim()).filter(Boolean).join('\n')

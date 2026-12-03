@@ -74,9 +74,16 @@ const aiBusy = ref(false)
 
 type LibraryCourse = { id: string; title: string; archived: boolean }
 type LibraryChapter = { id: string; title: string; archived: boolean }
-type WeakCardDraft = { pointId: string; included: boolean; question: string; answer: string }
+type WeakCardDraft = { pointId: string; included: boolean; question: string; answer: string; id?: string }
+type WeakCardBatch = {
+  courseId: string; chapterId: string
+  course?: { id: string; title: string; description: string }
+  chapter?: { id: string; title: string }
+  cards: { id: string; question: string; answer: string; saved: boolean }[]
+}
 const flashcardModal = ref(false)
 const flashcardLoading = ref(false)
+const flashcardChapterLoading = ref(false)
 const flashcardBusy = ref(false)
 const flashcardError = ref('')
 const flashcardDone = ref<{ count: number; courseId: string }>()
@@ -85,6 +92,20 @@ const libraryChapters = ref<LibraryChapter[]>([])
 const targetCourseId = ref('')
 const targetChapterId = ref('')
 const weakCardDrafts = ref<WeakCardDraft[]>([])
+const weakCardBatch = ref<WeakCardBatch>()
+let flashcardSession = 0
+let chapterRequest = 0
+let weakCourseCreateId = ''
+let weakChapterCreateId = ''
+function invalidateWeakCards() {
+  ++flashcardSession
+  ++chapterRequest
+  flashcardBusy.value = false
+  flashcardLoading.value = false
+  flashcardChapterLoading.value = false
+}
+watch(flashcardModal, open => { if (!open) invalidateWeakCards() }, { flush: 'sync' })
+onBeforeUnmount(invalidateWeakCards)
 const query = new URLSearchParams(props.route.split('?')[1])
 const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
 const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
@@ -519,21 +540,45 @@ async function saveConfirmedPoints(items: { id?: string; pointText: string }[]) 
   })
 }
 async function loadChaptersForCourse(courseId: string) {
+  const request = ++chapterRequest, generation = flashcardSession
   libraryChapters.value = []
   targetChapterId.value = ''
+  flashcardChapterLoading.value = false
   if (!courseId) return
-  const detail = await api<{ chapters: LibraryChapter[] }>('/library/courses/' + courseId)
-  libraryChapters.value = detail.chapters.filter(item => !item.archived)
-  targetChapterId.value = libraryChapters.value[0]?.id || ''
+  flashcardChapterLoading.value = true
+  flashcardError.value = ''
+  const current = () => flashcardModal.value && generation === flashcardSession && request === chapterRequest && courseId === targetCourseId.value
+  try {
+    const detail = await api<{ chapters: LibraryChapter[] }>('/library/courses/' + courseId)
+    if (!current()) return
+    libraryChapters.value = detail.chapters.filter(item => !item.archived)
+    targetChapterId.value = libraryChapters.value[0]?.id || ''
+  } catch (e) {
+    if (current()) flashcardError.value = message(e)
+  } finally {
+    if (current()) flashcardChapterLoading.value = false
+  }
 }
 async function openWeakCardsModal() {
   const item = record.value
   if (!item || !weakPoints.value.length) return
+  const generation = ++flashcardSession
+  ++chapterRequest
   flashcardModal.value = true
+  flashcardBusy.value = false
+  flashcardChapterLoading.value = false
+  weakCardBatch.value = undefined
+  weakCourseCreateId = newId()
+  weakChapterCreateId = newId()
+  targetCourseId.value = ''
+  targetChapterId.value = ''
+  libraryCourses.value = []
+  libraryChapters.value = []
   flashcardError.value = ''
   flashcardDone.value = undefined
   flashcardLoading.value = true
   weakCardDrafts.value = weakPoints.value.map(point => ({
+    id: newId(),
     pointId: point.id,
     included: true,
     question: ('用自己的话解释：' + point.pointText).slice(0, 400),
@@ -541,50 +586,59 @@ async function openWeakCardsModal() {
   }))
   try {
     const list = await api<LibraryCourse[]>('/library/courses?archived=false')
+    if (!flashcardModal.value || generation !== flashcardSession) return
     libraryCourses.value = list
     targetCourseId.value = list[0]?.id || ''
     if (targetCourseId.value) await loadChaptersForCourse(targetCourseId.value)
   } catch (e) {
-    flashcardError.value = message(e)
+    if (generation === flashcardSession) flashcardError.value = message(e)
   } finally {
-    flashcardLoading.value = false
+    if (generation === flashcardSession) flashcardLoading.value = false
   }
 }
 async function saveWeakCards() {
+  if (!flashcardModal.value || flashcardBusy.value || flashcardLoading.value || flashcardChapterLoading.value || flashcardDone.value) return
   const chosen = weakCardDrafts.value.filter(item => item.included && item.question.trim() && item.answer.trim())
-  if (!chosen.length) {
+  if (!weakCardBatch.value && !chosen.length) {
     flashcardError.value = '请至少勾选一条包含完整问题与答案的卡片。'
     return
   }
   flashcardBusy.value = true
   flashcardError.value = ''
+  const generation = flashcardSession
+  const current = () => flashcardModal.value && generation === flashcardSession
+  if (!weakCardBatch.value) {
+    weakCardBatch.value = {
+      courseId: targetCourseId.value,
+      chapterId: targetChapterId.value,
+      course: targetCourseId.value ? undefined : { id: weakCourseCreateId, title: '费曼薄弱点集', description: '由知识复述自评薄弱知识点一键生成的闪卡集合。' },
+      chapter: targetChapterId.value ? undefined : { id: weakChapterCreateId, title: (record.value?.title || '薄弱点卡片').slice(0, 120) },
+      cards: chosen.map(card => ({ id: card.id || newId(), question: card.question.trim().slice(0, 400), answer: card.answer.trim().slice(0, 4000), saved: false })),
+    }
+  }
+  const batch = weakCardBatch.value
   try {
-    let courseId = targetCourseId.value
-    let chapterId = targetChapterId.value
-    if (!courseId) {
-      const createdCourse = await api<LibraryCourse>('/library/courses', 'POST', {
-        title: '费曼薄弱点集',
-        description: '由知识复述自评薄弱知识点一键生成的闪卡集合。',
-      })
-      courseId = createdCourse.id
+    if (!batch.courseId && batch.course) {
+      const createdCourse = await api<LibraryCourse>('/library/courses', 'POST', batch.course)
+      if (!current()) return
+      batch.courseId = createdCourse.id
     }
-    if (!chapterId) {
-      const createdChapter = await api<LibraryChapter>('/library/courses/' + courseId + '/chapters', 'POST', {
-        title: (record.value?.title || '薄弱点卡片').slice(0, 120),
-      })
-      chapterId = createdChapter.id
+    if (!batch.chapterId && batch.chapter) {
+      const createdChapter = await api<LibraryChapter>('/library/courses/' + batch.courseId + '/chapters', 'POST', batch.chapter)
+      if (!current()) return
+      batch.chapterId = createdChapter.id
     }
-    for (const card of chosen) {
-      await api('/library/chapters/' + chapterId + '/cards', 'POST', {
-        question: card.question.trim().slice(0, 400),
-        answer: card.answer.trim().slice(0, 4000),
-      })
+    for (const card of batch.cards) {
+      if (card.saved) continue
+      await api('/library/chapters/' + batch.chapterId + '/cards', 'POST', { id: card.id, question: card.question, answer: card.answer })
+      if (!current()) return
+      card.saved = true
     }
-    flashcardDone.value = { count: chosen.length, courseId }
+    flashcardDone.value = { count: batch.cards.length, courseId: batch.courseId }
   } catch (e) {
-    flashcardError.value = message(e)
+    if (current()) flashcardError.value = message(e)
   } finally {
-    flashcardBusy.value = false
+    if (current()) flashcardBusy.value = false
   }
 }
 async function chooseVersion(version: Material) {
@@ -826,28 +880,30 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <template v-else>
         <div class="weak-targets">
           <label>存入课程
-            <select v-model="targetCourseId" @change="loadChaptersForCourse(targetCourseId)">
+            <select v-model="targetCourseId" :disabled="flashcardBusy || !!weakCardBatch" @change="loadChaptersForCourse(targetCourseId)">
               <option value="">自动新建“费曼薄弱点集”</option>
               <option v-for="c in libraryCourses" :key="c.id" :value="c.id">{{ c.title }}</option>
             </select>
           </label>
           <label v-if="targetCourseId">存入章节
-            <select v-model="targetChapterId">
+            <select v-model="targetChapterId" :disabled="flashcardChapterLoading || flashcardBusy || !!weakCardBatch">
               <option value="">自动新建章节（以材料命名）</option>
               <option v-for="ch in libraryChapters" :key="ch.id" :value="ch.id">{{ ch.title }}</option>
             </select>
           </label>
         </div>
+        <p v-if="flashcardChapterLoading" class="muted">正在读取章节…</p>
+        <p v-if="weakCardBatch && !flashcardBusy" class="muted">本批内容已锁定。重试将继续保存原内容，并跳过已保存的卡片；如需编辑，请先完成本批，再到知识库修改。</p>
         <div class="weak-draft-list">
           <div v-for="(draft, idx) in weakCardDrafts" :key="draft.pointId" class="weak-draft-card">
-            <label class="checkbox"><input v-model="draft.included" type="checkbox" /> <strong>卡片 {{ idx + 1 }}</strong></label>
-            <label>问题<input v-model="draft.question" maxlength="400" :disabled="!draft.included || flashcardBusy" /></label>
-            <label>参考答案<textarea v-model="draft.answer" rows="2" maxlength="4000" :disabled="!draft.included || flashcardBusy"></textarea></label>
+            <label class="checkbox"><input v-model="draft.included" type="checkbox" :disabled="flashcardBusy || !!weakCardBatch" /> <strong>卡片 {{ idx + 1 }}</strong></label>
+            <label>问题<input v-model="draft.question" maxlength="400" :disabled="!draft.included || flashcardBusy || !!weakCardBatch" /></label>
+            <label>参考答案<textarea v-model="draft.answer" rows="2" maxlength="4000" :disabled="!draft.included || flashcardBusy || !!weakCardBatch"></textarea></label>
           </div>
         </div>
         <p v-if="flashcardError" class="error" role="alert">{{ flashcardError }}</p>
         <div class="actions compact">
-          <button class="primary" :disabled="flashcardBusy">{{ flashcardBusy ? '正在生成闪卡…' : '一键存入知识库' }}</button>
+          <button class="primary" :disabled="flashcardBusy || flashcardLoading || flashcardChapterLoading">{{ flashcardBusy ? '正在生成闪卡…' : weakCardBatch ? '继续保存本批闪卡' : '一键存入知识库' }}</button>
         </div>
       </template>
     </form>
