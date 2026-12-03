@@ -1,0 +1,140 @@
+package cn.zhishi.learning;
+
+import cn.zhishi.ai.AiRequestLimit;
+import cn.zhishi.ai.DifyWorkflow;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import static cn.zhishi.account.Security.viewer;
+import static cn.zhishi.core.Api.*;
+
+@RestController
+@RequestMapping("/api/v1/recitations/{id}")
+public class AssessmentAssistant {
+    private final Recitations recitations;
+    private final Materials materials;
+    private final DifyWorkflow workflow;
+    private final AiRequestLimit limits;
+
+    public AssessmentAssistant(Recitations recitations, Materials materials, DifyWorkflow workflow,
+                               AiRequestLimit limits) {
+        this.recitations = recitations;
+        this.materials = materials;
+        this.workflow = workflow;
+        this.limits = limits;
+    }
+
+    @PostMapping("/preassessment")
+    public Object preassessment(@PathVariable String id, @RequestBody Map<String, Object> input) {
+        int revision = integer(input, "revision", 1, Integer.MAX_VALUE - 1);
+        var draft = assessmentDraft(id, revision);
+        var points = materials.pointRows((String) draft.get("versionId"));
+        var request = request("PREASSESS", draft, points);
+        if (!workflow.configured()) return unavailable(revision, true, "AI 预评尚未配置，可继续手选");
+        var result = runWorkflow(request);
+        assessmentDraft(id, revision);
+        if (result.isEmpty() || !result.get().path("items").isArray()) {
+            return unavailable(revision, true, "AI 预评暂不可用，可重试或继续手选");
+        }
+        var passages = "HINT".equals(draft.get("mode"))
+            ? Map.of("HINT", content(draft, "body"))
+            : Map.of("INDEPENDENT", content(draft, "body"), "SUPPLEMENT", content(draft, "supplementBody"));
+        var suggestions = AssessmentWorkflowContract.suggestions(result.get(), points, passages);
+        return Map.of("available", true, "revision", revision, "items", suggestions);
+    }
+
+    @PostMapping("/assessment-chat")
+    public Object chat(@PathVariable String id, @RequestBody Map<String, Object> input) {
+        int revision = integer(input, "revision", 1, Integer.MAX_VALUE - 1);
+        var draft = assessmentDraft(id, revision);
+        var points = materials.pointRows((String) draft.get("versionId"));
+        String message = str(input, "message", 2000, true);
+        String target = input.containsKey("targetKnowledgePointId") ? identifier(input, "targetKnowledgePointId") : null;
+        if (target != null && points.stream().noneMatch(point -> target.equals(point.get("id")))) {
+            throw bad("知识点不属于当前版本");
+        }
+        var selections = Recitations.assessmentChoices(points, input.get("selections"));
+        var scope = AssessmentWorkflowContract.chatScope(message, target, points);
+        if (!workflow.configured()) return unavailable(revision, false, "AI 对话尚未配置，可继续手选");
+
+        var request = request("CHAT", draft, points);
+        request.put("message", message);
+        request.put("selections", selectionItems(selections, scope.target()));
+        request.put("allowedAction", scope.action());
+        if (scope.target() != null) request.put("targetKnowledgePointId", scope.target());
+        if (scope.result() != null) request.put("requestedResult", scope.result());
+        var result = runWorkflow(request)
+            .flatMap(reply -> AssessmentWorkflowContract.chatReply(reply, scope));
+        assessmentDraft(id, revision);
+        if (result.isEmpty()) return unavailable(revision, false, "AI 对话暂不可用，可重试或继续手选");
+        var reply = new LinkedHashMap<String, Object>(result.get());
+        reply.put("available", true);
+        reply.put("revision", revision);
+        return reply;
+    }
+
+    private Optional<JsonNode> runWorkflow(Map<String, Object> request) {
+        String userId = viewer().id();
+        return limits.run(userId, () -> workflow.run(workflow.anonymousUser(userId), request));
+    }
+
+    private Map<String, Object> assessmentDraft(String id, int revision) {
+        var record = recitations.detail(id);
+        if (!Recitations.F3_FLOW.equals(record.get("flow")) || !"ASSESS".equals(record.get("stage"))) {
+            throw conflict("请在新版复述的自评阶段使用 AI");
+        }
+        if (revision != ((Number) record.get("revision")).intValue()) {
+            throw new cn.zhishi.common.ApiSupport.ApiProblem(409, "REVISION_CONFLICT", "草稿已更新，请重新载入后继续");
+        }
+        return record;
+    }
+
+    private static Map<String, Object> request(String operation, Map<String, Object> draft,
+                                               List<Map<String, Object>> points) {
+        var input = new LinkedHashMap<String, Object>();
+        input.put("operation", operation);
+        input.put("mode", draft.get("mode"));
+        input.put("reference", referenceExcerpt(content(draft, "content")));
+        input.put("points", points.stream().map(point -> Map.of(
+            "knowledgePointId", point.get("id"), "pointText", point.get("pointText"))).toList());
+        if ("HINT".equals(draft.get("mode"))) {
+            input.put("hintBody", content(draft, "body"));
+        } else {
+            input.put("independentBody", content(draft, "body"));
+            input.put("supplementBody", content(draft, "supplementBody"));
+        }
+        return input;
+    }
+
+    private static List<Map<String, String>> selectionItems(Map<String, String> selections, String target) {
+        var items = new ArrayList<Map<String, String>>();
+        selections.forEach((id, result) -> {
+            if (target == null || target.equals(id)) items.add(Map.of("knowledgePointId", id, "result", result));
+        });
+        return items;
+    }
+
+    private static String referenceExcerpt(String reference) {
+        int length = Math.min(reference.length(), 12000);
+        if (length < reference.length() && Character.isHighSurrogate(reference.charAt(length - 1))) length--;
+        return reference.substring(0, length);
+    }
+
+    private static String content(Map<String, Object> draft, String field) {
+        return Objects.toString(draft.get(field), "");
+    }
+
+    private static Map<String, Object> unavailable(int revision, boolean preassessment, String message) {
+        if (preassessment) return Map.of("available", false, "revision", revision, "message", message, "items", List.of());
+        return Map.of("available", false, "revision", revision, "message", message);
+    }
+}

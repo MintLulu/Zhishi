@@ -1,5 +1,8 @@
 import 'api.dart';
 
+const _f3Flow = 'F3_V02';
+const _assessmentTimeout = Duration(seconds: 45);
+
 enum MaterialVisibility {
   private('OWNER_AND_TEACHERS', '仅自己与本班教师'),
   classwide('CLASS', '本班成员');
@@ -44,6 +47,13 @@ enum Assessment {
 
   static Assessment fromWire(Object? value) =>
       values.firstWhere((result) => result.wire == value);
+
+  static Assessment? tryFromWire(Object? value) {
+    for (final result in values) {
+      if (result.wire == value) return result;
+    }
+    return null;
+  }
 }
 
 class Classroom {
@@ -133,7 +143,9 @@ class Recitation {
       state = json['state'] as String,
       stage = json['stage'] as String? ?? (json['state'] == 'ASSESS' ? 'ASSESS' : json['state'] == 'COMPLETE' || json['state'] == 'COMPLETED' ? 'COMPLETE' : 'DRAFT'),
       revision = json['revision'] as int,
-      body = json['body'] as String;
+      body = json['body'] as String,
+      supplementBody = json['supplementBody'] as String? ?? '',
+      enhanced = json['flow'] == _f3Flow;
 
   final String id;
   final String versionId;
@@ -142,10 +154,115 @@ class Recitation {
   final String stage;
   final int revision;
   final String body;
+  final String supplementBody;
+  final bool enhanced;
 
   bool get isDraft => state == 'DRAFT' || state == 'ASSESS';
-  bool get canEditBody => isDraft && stage == 'DRAFT';
+  bool get isTwoStageChallenge => enhanced && mode == RecitationMode.challenge;
+  bool get isIndependent => isTwoStageChallenge && stage == 'DRAFT';
+  bool get isSupplement => isTwoStageChallenge && stage == 'SUPPLEMENT';
+  bool get canEditBody => isDraft && (stage == 'DRAFT' || isSupplement);
+  String get editableBody => isSupplement ? supplementBody : body;
+  String get title => _recitationTitle(mode, enhanced);
 }
+
+class AssessmentSnapshot {
+  AssessmentSnapshot.fromJson(Json json)
+    : items = _assessmentItems(json), revision = json['revision'] as int;
+
+  final Map<String, Assessment> items;
+  final int revision;
+}
+
+class AssessmentSuggestion {
+  const AssessmentSuggestion(this.pointId, this.result, this.reason, this.source, this.quote);
+
+  final String pointId;
+  final Assessment result;
+  final String reason;
+  final String source;
+  final String quote;
+
+  String get sourceLabel => switch (source) {
+    'INDEPENDENT' => '独立复述',
+    'SUPPLEMENT' => '后续补充',
+    'HINT' => '提示复述',
+    _ => '未找到对应内容',
+  };
+
+  static AssessmentSuggestion? tryFromJson(Object? item, Recitation record) {
+    if (item is! Json) return null;
+    final id = item['knowledgePointId'];
+    final result = Assessment.tryFromWire(item['result']);
+    final reason = item['reason'];
+    final source = item['source'];
+    final quote = item['quote'];
+    if (id is! String ||
+        result == null ||
+        reason is! String ||
+        reason.trim().isEmpty ||
+        source is! String ||
+        quote is! String) {
+      return null;
+    }
+    if (source == 'NOT_FOUND') {
+      if (quote.isNotEmpty || result != Assessment.missed) return null;
+    } else {
+      final text = switch (source) {
+        'INDEPENDENT' when record.isTwoStageChallenge => record.body,
+        'SUPPLEMENT' when record.isTwoStageChallenge => record.supplementBody,
+        'HINT' when record.mode == RecitationMode.hint => record.body,
+        _ => '',
+      };
+      if (quote.trim().isEmpty || !text.contains(quote)) return null;
+    }
+    return AssessmentSuggestion(id, result, reason, source, quote);
+  }
+}
+
+class Preassessment {
+  Preassessment.fromJson(Json json, Recitation record)
+    : available = json['available'] == true,
+      revision = json['revision'] as int,
+      message = json['message'] as String?,
+      suggestions = [
+        for (final item in json['items'] as List? ?? const [])
+          if (AssessmentSuggestion.tryFromJson(item, record) case final suggestion?)
+            suggestion,
+      ];
+
+  final bool available;
+  final int revision;
+  final String? message;
+  final List<AssessmentSuggestion> suggestions;
+}
+
+class AssessmentReply {
+  AssessmentReply.fromJson(Json json)
+    : available = json['available'] == true,
+      revision = json['revision'] as int,
+      kind = json['kind'] as String?,
+      message = json['message'] as String? ?? '',
+      pointId = json['knowledgePointId'] as String?,
+      result = Assessment.tryFromWire(json['result']);
+
+  final bool available;
+  final int revision;
+  final String? kind;
+  final String message;
+  final String? pointId;
+  final Assessment? result;
+}
+
+Map<String, Assessment> _assessmentItems(Object? data) => {
+  for (final item in _objects(data))
+    item['knowledgePointId'] as String: Assessment.fromWire(item['result']),
+};
+
+List<Json> _wireSelections(Map<String, Assessment> selections) => [
+  for (final entry in selections.entries)
+    {'knowledgePointId': entry.key, 'result': entry.value.wire},
+];
 
 class RecitationSummary {
   RecitationSummary.fromJson(Json json)
@@ -154,7 +271,8 @@ class RecitationSummary {
       version = json['version'] as int,
       mode = RecitationMode.fromWire(json['mode']),
       state = json['state'] as String,
-      updatedAt = _serverTime(json['updated']);
+      updatedAt = _serverTime(json['updated']),
+      enhanced = json['flow'] == _f3Flow;
 
   final String id;
   final String title;
@@ -162,9 +280,14 @@ class RecitationSummary {
   final RecitationMode mode;
   final String state;
   final DateTime? updatedAt;
+  final bool enhanced;
 
   bool get isDraft => state == 'DRAFT' || state == 'ASSESS';
+  String get displayMode => _recitationTitle(mode, enhanced);
 }
+
+String _recitationTitle(RecitationMode mode, bool enhanced) =>
+    !enhanced && mode == RecitationMode.challenge ? '历史复述' : mode.label;
 
 DateTime? _serverTime(Object? value) => switch (value) {
   String raw => DateTime.tryParse(raw),
@@ -300,12 +423,22 @@ class LearningApi {
     await _api.call('/material-versions/$versionId/my-keywords', method: 'PUT', body: {'terms': terms});
   }
 
-  Future<Recitation> createDraft(String versionId, RecitationMode mode) async =>
-      Recitation.fromJson(await _api.call(
-        '/recitations',
-        method: 'POST',
-        body: {'versionId': versionId, 'mode': mode.wire, 'body': ''},
-      ) as Json);
+  Future<Recitation> createDraft(
+    String versionId,
+    RecitationMode mode, {
+    bool enhanced = false,
+    String? id,
+  }) async => Recitation.fromJson(await _api.call(
+    '/recitations',
+    method: 'POST',
+    body: {
+      if (id != null) 'id': id,
+      if (enhanced) 'flow': _f3Flow,
+      'versionId': versionId,
+      'mode': mode.wire,
+      'body': '',
+    },
+  ) as Json);
 
   Future<List<RecitationSummary>> drafts(String classId) async =>
       _objects(await _api.call('/recitations', query: {'classId': classId}))
@@ -320,36 +453,89 @@ class LearningApi {
       Recitation.fromJson(await _api.call(
         '/recitations/${draft.id}',
         method: 'PATCH',
-        body: {'revision': draft.revision, 'body': body},
+        body: {
+          if (draft.enhanced) 'flow': _f3Flow,
+          'revision': draft.revision,
+          draft.isSupplement ? 'supplementBody' : 'body': body,
+        },
       ) as Json);
+
+  Future<Recitation> sealFirst(Recitation draft, String body, {required bool skipFirst}) async =>
+      Recitation.fromJson(await _api.call(
+        '/recitations/${draft.id}/seal-first',
+        method: 'POST',
+        body: {'revision': draft.revision, 'body': body, 'skipFirst': skipFirst},
+      ) as Json);
+
+  Future<List<String>> challengeKeywords(String id) async {
+    final data = await _api.call('/recitations/$id/challenge-keywords') as Json;
+    return (data['terms'] as List).cast<String>();
+  }
 
   Future<Recitation> startAssessment(Recitation draft) async =>
       Recitation.fromJson(await _api.call(
         '/recitations/${draft.id}/evaluate',
         method: 'POST',
-        body: {'revision': draft.revision},
+        body: {
+          if (draft.enhanced) 'flow': _f3Flow,
+          'revision': draft.revision,
+        },
       ) as Json);
 
-  Future<Map<String, Assessment>> assessments(String id) async => {
-    for (final entry in _objects(await _api.call('/recitations/$id/assessments')))
-      entry['knowledgePointId'] as String: Assessment.fromWire(entry['result']),
-  };
+  Future<Map<String, Assessment>> assessments(String id) async =>
+      _assessmentItems(await _api.call('/recitations/$id/assessments'));
 
-  Future<void> saveAssessments(String id, Map<String, Assessment> assessments) async {
-    await _api.call(
+  Future<AssessmentSnapshot> assessmentSnapshot(String id) async =>
+      AssessmentSnapshot.fromJson(await _api.call('/recitations/$id/assessments') as Json);
+
+  Future<AssessmentSnapshot?> saveAssessments(
+    String id,
+    Map<String, Assessment> assessments, {
+    int? revision,
+  }) async {
+    final response = await _api.call(
       '/recitations/$id/assessments',
       method: 'PUT',
       body: {
-        'items': [
-          for (final entry in assessments.entries)
-            {'knowledgePointId': entry.key, 'result': entry.value.wire},
-        ],
+        'items': _wireSelections(assessments),
+        if (revision != null) 'revision': revision,
       },
     );
+    return revision == null ? null : AssessmentSnapshot.fromJson(response as Json);
   }
 
-  Future<Recitation> complete(String id) async =>
-      Recitation.fromJson(await _api.call('/recitations/$id/complete', method: 'POST') as Json);
+  Future<Recitation> complete(String id, {int? revision}) async =>
+      Recitation.fromJson(await _api.call(
+        '/recitations/$id/complete',
+        method: 'POST',
+        body: revision == null ? null : {'revision': revision},
+      ) as Json);
+
+  Future<Preassessment> preassessment(Recitation record, int revision) async =>
+      Preassessment.fromJson(await _api.call(
+        '/recitations/${record.id}/preassessment',
+        method: 'POST',
+        body: {'revision': revision},
+        timeout: _assessmentTimeout,
+      ) as Json, record);
+
+  Future<AssessmentReply> assessmentChat(
+    String id, {
+    required int revision,
+    required String message,
+    required Map<String, Assessment> selections,
+    String? targetPointId,
+  }) async => AssessmentReply.fromJson(await _api.call(
+    '/recitations/$id/assessment-chat',
+    method: 'POST',
+    body: {
+      'revision': revision,
+      'message': message,
+      'selections': _wireSelections(selections),
+      if (targetPointId != null) 'targetKnowledgePointId': targetPointId,
+    },
+    timeout: _assessmentTimeout,
+  ) as Json);
 
   Future<PageData<WeakPoint>> weakPoints(int page, String classId) async =>
       PageData.fromJson(

@@ -180,6 +180,7 @@ class Api {
     Json? body,
     Map<String, String>? query,
     bool auth = true,
+    Duration timeout = const Duration(seconds: 12),
   }) async {
     final endpoint = _baseUrl;
     if (endpoint == null) {
@@ -189,7 +190,7 @@ class Api {
     final epoch = _sessionEpoch;
     final uri = endpoint.replace(path: '${endpoint.path}$path', queryParameters: query);
     try {
-      return await _send(uri, method, body, sent?.access);
+      return await _send(uri, method, body, sent?.access, timeout: timeout);
     } on ApiException catch (error) {
       if (sent == null || error.status != 401) rethrow;
       if (_sessionEpoch != epoch || _session == null) throw _signedOut();
@@ -198,7 +199,7 @@ class Api {
       }
       if (_sessionEpoch != epoch || _session == null) throw _signedOut();
       try {
-        return await _send(uri, method, body, _session!.access);
+        return await _send(uri, method, body, _session!.access, timeout: timeout);
       } on ApiException catch (retryError) {
         if (retryError.status == 401 && _sessionEpoch == epoch) {
           await _expire();
@@ -249,8 +250,9 @@ class Api {
     Uri uri,
     String method,
     Json? body,
-    String? bearer,
-  ) async {
+    String? bearer, {
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
     final request = http.Request(method, uri)
       ..followRedirects = false
       ..headers.addAll({
@@ -263,7 +265,7 @@ class Api {
     final http.Response raw;
     try {
       raw = await _client.send(request).then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 12));
+          .timeout(timeout);
     } on TimeoutException {
       throw ApiException(0, 'TIMEOUT', '请求超时，请重试。');
     } on http.ClientException {

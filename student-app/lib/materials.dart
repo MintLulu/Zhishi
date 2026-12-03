@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -287,6 +289,7 @@ class _VersionPanel extends StatefulWidget {
 
 class _VersionPanelState extends State<_VersionPanel> {
   late Future<(MaterialVersion, List<KnowledgePoint>)> _snapshot;
+  final _pendingDrafts = <RecitationMode, String>{};
   bool _starting = false;
   String? _error;
 
@@ -310,17 +313,41 @@ class _VersionPanelState extends State<_VersionPanel> {
       _error = null;
     });
     try {
-      final draft = await widget.learning.createDraft(widget.versionId, mode);
+      final draft = await widget.learning.createDraft(
+        widget.versionId,
+        mode,
+        enhanced: true,
+        id: _pendingDrafts.putIfAbsent(mode, _newDraftId),
+      );
+      _pendingDrafts.remove(mode);
       if (!mounted) return;
       await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => RecitationPage(
         learning: widget.learning,
         recitationId: draft.id,
       )));
     } catch (error) {
+      if (error is ApiException && error.status >= 400 && error.status < 500) {
+        _pendingDrafts.remove(mode);
+      }
       if (mounted) setState(() => _error = errorText(error));
     } finally {
       if (mounted) setState(() => _starting = false);
     }
+  }
+
+  static String _newDraftId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return [
+      hex.substring(0, 8),
+      hex.substring(8, 12),
+      hex.substring(12, 16),
+      hex.substring(16, 20),
+      hex.substring(20),
+    ].join('-');
   }
 
   Future<void> _editPoints(List<KnowledgePoint> points) async {
