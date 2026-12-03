@@ -132,6 +132,10 @@ jobs:
       - run: node scripts/test-courseware-parser.mjs
       - run: node scripts/test-dev-launcher.mjs
       - run: node scripts/test-phase1-workbench.mjs
+      - run: node scripts/test-knowledge-point-editor.mjs
+      - run: node scripts/test-weak-card-save.mjs
+      - run: node scripts/test-seed-demo.mjs
+      - run: node scripts/test-workbench-fixes.mjs
       - run: npx playwright install --with-deps chrome
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome

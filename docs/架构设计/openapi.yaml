@@ -3022,7 +3022,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: GET /settings/export
       operationId: getsettings_export
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: 仅导出当前用户数据。recitations 保留 text（首轮正文），并增量返回 mode、flow、supplementBody（补充正文）、challengeSealed（布尔），完整保留新版两阶段复述内容。仅 STUDENT 可用，班级资源另校验有效成员关系。
       parameters:
       - name: X-Request-Id
         in: header
@@ -4402,7 +4402,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /library/courses
       operationId: postlibrary_courses
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。创建时可选传客户端 UUID id；同一归属与相同内容重复提交返回已创建资源，归属或内容冲突返回 409。不传 id 保持原有行为。
       parameters:
       - name: X-Request-Id
         in: header
@@ -4423,6 +4423,10 @@ paths:
             schema:
               type: object
               properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: 可选幂等创建编号；重试必须沿用同一编号与载荷。
                 title:
                   type: string
                   maxLength: 80
@@ -4713,7 +4717,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /library/courses/{id}/chapters
       operationId: postlibrary_courses_id_chapters
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。创建时可选传客户端 UUID id；同一归属与相同内容重复提交返回已创建资源，归属或内容冲突返回 409。不传 id 保持原有行为。
       parameters:
       - name: id
         in: path
@@ -4738,6 +4742,10 @@ paths:
             schema:
               type: object
               properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: 可选幂等创建编号；重试必须沿用同一编号与载荷。
                 title:
                   type: string
                   maxLength: 120
@@ -5440,7 +5448,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /library/chapters/{id}/cards
       operationId: postlibrary_chapters_id_cards
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。创建时可选传客户端 UUID id；同一归属与相同内容重复提交返回已创建资源，归属或内容冲突返回 409。不传 id 保持原有行为。
       parameters:
       - name: id
         in: path
@@ -5465,6 +5473,10 @@ paths:
             schema:
               type: object
               properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: 可选幂等创建编号；重试必须沿用同一编号与载荷。
                 question:
                   type: string
                   maxLength: 400

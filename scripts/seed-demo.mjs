@@ -77,6 +77,9 @@ async function loginOrRegisterStudent({ account, password, displayName }) {
 }
 
 async function ensureStudentClass(token) {
+  if (joinCode) {
+    return (await api('/classes/join', 'POST', { joinCode }, token)).class.id
+  }
   const classes = await api('/classes/mine', 'GET', undefined, token)
   if (classes.length) return classes[0].class.id
   if (!joinCode) {
@@ -109,19 +112,21 @@ async function run() {
   const studentAuth = await loginOrRegisterStudent(DEMO_STUDENTS[0])
   const peerAuth = await loginOrRegisterStudent(DEMO_STUDENTS[1])
   const studentClassId = await ensureStudentClass(studentAuth.accessToken)
-  await ensureStudentClass(peerAuth.accessToken)
-  if (!classId) classId = studentClassId
+  const peerClassId = await ensureStudentClass(peerAuth.accessToken)
+  if (peerClassId !== studentClassId) throw new Error('演示学生未进入同一班级，请配置明确的 DEMO_JOIN_CODE。')
+  classId = studentClassId
   console.log(`✓ 演示学生账号已就绪：${DEMO_STUDENTS[0].account} / ${DEMO_STUDENTS[1].account}`)
 
   // 3. Seed teacher class materials (idempotent by title)
   let stackMaterial
   let tcpMaterial
   const existingMaterials = await api(`/materials?archived=false&classId=${encodeURIComponent(classId)}&page=1&size=100`, 'GET', undefined, studentAuth.accessToken, classId)
-  const findMat = title => existingMaterials.items.find(m => m.title === title)
+  // Never publish or overwrite an existing private material, even when its title matches.
+  const findMat = title => existingMaterials.items.find(m => m.title === title && m.visibility === 'CLASS' && m.parseStatus === 'READY')
 
   const matOwnerToken = adminToken || studentAuth.accessToken
   const matSource = adminToken ? 'TEACHER_CLASS' : 'STUDENT_PERSONAL'
-  const matVisibility = adminToken ? 'CLASS' : 'OWNER_AND_TEACHERS'
+  const matVisibility = 'CLASS' // The demo peer must be able to read the demonstration materials.
 
   stackMaterial = findMat('数据结构 · 栈与队列核心原理')
   if (!stackMaterial) {
@@ -214,7 +219,8 @@ async function run() {
 
   // 5. Seed student keywords + before/after recitations + Socratic follow-up + cognitive diff
   const existingRecitations = await api(`/recitations?classId=${encodeURIComponent(classId)}`, 'GET', undefined, studentAuth.accessToken, classId)
-  let completedRecitationId = existingRecitations.find(r => r.state === 'COMPLETE')?.id
+  let completedRecitationId = existingRecitations.find(r => r.state === 'COMPLETE'
+    && r.versionId === stackMaterial.versionId && !r.flow)?.id
 
   if (!completedRecitationId && stackMaterial) {
     const versionId = stackMaterial.versionId || stackMaterial.currentVersionId
@@ -302,16 +308,18 @@ async function run() {
 
   // 7. Seed Learning Plan tasks
   const plan = await api('/learning-plan', 'GET', undefined, studentAuth.accessToken, classId)
-  if (!plan.tasks.length) {
+  {
     const dueDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
-    const mainTask = await api('/learning-plan/tasks', 'POST', {
-      title: '完成《栈与队列》费曼复述并刷完 6 张闪卡',
+    const taskTitle = '完成《栈与队列》费曼复述并刷完 6 张闪卡'
+    const mainTask = plan.tasks.find(task => task.title === taskTitle && !task.parentId) || await api('/learning-plan', 'POST', {
+      id: crypto.randomUUID(),
+      title: taskTitle,
       kind: 'TASK',
       priority: 'HIGH',
       due: dueDate,
-      materialId: stackMaterial?.id,
     }, studentAuth.accessToken, classId)
-    await api('/learning-plan/tasks', 'POST', {
+    if (!plan.tasks.some(task => task.parentId === mainTask.id && task.title === '整理循环队列判满条件的两种写法')) await api('/learning-plan', 'POST', {
+      id: crypto.randomUUID(),
       title: '整理循环队列判满条件的两种写法',
       kind: 'TASK',
       priority: 'NORMAL',
@@ -345,20 +353,20 @@ async function run() {
 
   // 9. Seed Teacher Announcement if admin available
   if (adminToken) {
-    const announcements = await api('/admin/announcements', 'GET', undefined, adminToken, classId).catch(() => [])
+    const announcements = await api('/admin/announcements', 'GET', undefined, adminToken, classId)
     if (Array.isArray(announcements) && !announcements.length) {
       await api('/admin/announcements', 'POST', {
         id: crypto.randomUUID(),
         title: '本周学习任务：完成《栈与队列》费曼自评与闪卡巩固',
         body: '请同学们先通读课程材料，合上资料独立复述并如实自评；遗漏或存疑的知识点建议一键转为闪卡反复刷熟。',
-      }, adminToken, classId).catch(() => {})
+      }, adminToken, classId)
       console.log('✓ 已发布 1 条班级示范公告')
     }
   }
 
   console.log('\n🎉 本地演示数据填充完成！')
-  console.log('   学生演示账号：demo_student  /  DemoStudent2026!（林知行）')
-  console.log('   同学演示账号：demo_peer     /  DemoPeer2026!（陈思远）')
+  console.log('   学生演示账号：demo_student（林知行）')
+  console.log('   同学演示账号：demo_peer（陈思远）')
   if (adminAccount) console.log(`   管理端账号：  ${adminAccount}（使用 .env 中配置的密码）`)
   console.log('   打开学生端 http://localhost:5173 与管理端 http://localhost:5174/admin/ 即可体验完整成品效果。')
 }

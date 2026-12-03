@@ -66,6 +66,8 @@ npm --prefix admin-web run build
 node scripts/test-courseware-parser.mjs
 node scripts/test-web-keepalive.mjs
 node scripts/test-innovation-ui.mjs
+node scripts/test-knowledge-point-editor.mjs
+node scripts/test-weak-card-save.mjs
 ```
 
 两个 build 均先执行 vue-tsc 类型检查，再输出各自 `dist/`。三个 Node 脚本依赖已安装的学生端依赖，分别验证课件解析、带班级与认证头的 keepalive、关键词高亮；不需要启动后端。
@@ -85,3 +87,11 @@ Playwright 默认会自行启动/复用两个 Vite 开发服务器，后端需�
 根目录 `scripts/` 中的其他 API/跨班级场景不是同一套 Playwright fixture：`test-image-lifecycle.mjs` 还明确要求 `TEST_TEACHER_ACCOUNT`、`TEST_TEACHER_PASSWORD`、`TEST_FOREIGN_TEACHER_ACCOUNT`、`TEST_FOREIGN_TEACHER_PASSWORD`，对应本班与外班教师；跨班级脚本还可能读取 `TEST_OTHER_COHORT_URL`、`TEST_OTHER_CLASS_JOIN_CODE`，负载脚本读取 `TEST_STUDENT_ACCOUNT`、`TEST_STUDENT_PASSWORD`，目标地址通常使用 `TEST_URL`（含 `/api/v1`）。仅演示 ADMIN + 一个班级不足以覆盖这些场景。需按各脚本预置真实角色、成员关系及第二班级；仓库没有自动生成完整这套数据的 seed 命令，不应把最小演示配置当作全套验收条件。
 
 事实来源：两端 `package.json`、`package-lock.json`、`vite.config.ts`，`packages/web-api/courseware.ts`、`packages/web-api/index.ts`，两端课件导入组件，`student-web/playwright.config.ts`、`student-web/tests/fixtures.ts`、`student-web/tests/courseware.spec.ts`，以及上述 `scripts/` 文件。
+
+## 修复回归与演示填充
+
+`test-knowledge-point-editor.mjs` 验证双端知识点草稿切换，`test-weak-card-save.mjs` 验证闪卡课程切换竞态、响应丢失及重试；两者无需数据库。知识库课程、章节与卡片创建接口可选传客户端 UUID `id`，重试沿用同一编号及相同内容，服务端校验资源归属；旧客户端不传编号的行为保留。
+
+先在隔离测试库启动后端，配置 `TEST_URL`（含 `/api/v1`）、`TEST_ADMIN_ACCOUNT`、`TEST_ADMIN_PASSWORD`、`TEST_CLASS_JOIN_CODE`，再运行 `node scripts/test-seed-demo.mjs`。该回归通过真实接口填充两次，检查学习计划、成果、评论、公告和闪卡不重复，不可对生产数据库执行。仅需本机演示时可手动运行 `node scripts/seed-demo.mjs`，读取根目录 `.env` 的数据库端口及演示班级/管理员配置，生成的材料对演示班级可见。个人数据导出同时保留首轮 `text` 与新版挑战的 `supplementBody`，不会合并或覆盖首轮正文。
+
+相同隔离环境还可运行 `node scripts/test-workbench-fixes.mjs`，覆盖真实 MySQL 下课程/章节/卡片各 10 个并发重复请求、载荷与归属冲突，以及新版挑战补充正文导出与隐私隔离。
