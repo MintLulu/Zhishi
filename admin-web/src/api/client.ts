@@ -1,17 +1,9 @@
-const baseUrl = import.meta.env.VITE_API_BASE_URL ?? ''
+import { reactive } from 'vue'
+import { createClient, initialState } from '../../../packages/web-api'
+export { RequestError, dateLabel, message, newId } from '../../../packages/web-api'
+export type { Classroom, Membership, Page, Session, User, UserProfile } from '../../../packages/web-api'
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${baseUrl}/api/v1${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: '请求失败' }))
-    throw new Error(error.message ?? `HTTP ${response.status}`)
-  }
-  return response.json() as Promise<T>
-}
+const key = 'zhishi.admin'
+export const session = reactive(initialState(key))
+export const { api, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass } =
+  createClient(session, key, import.meta.env.VITE_API_BASE_URL)

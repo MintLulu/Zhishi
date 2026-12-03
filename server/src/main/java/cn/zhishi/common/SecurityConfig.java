@@ -1,20 +1,95 @@
 package cn.zhishi.common;
 
+import cn.zhishi.account.AuthService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
 public class SecurityConfig {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        return http
-            .csrf(AbstractHttpConfigurer::disable)
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/health", "/error").permitAll()
-                .anyRequest().denyAll())
+    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http,AuthService auth,ObjectMapper json,
+                                           @Value("${app.cors.allowed-origins}") String origins) throws Exception {
+        var cors=new UrlBasedCorsConfigurationSource();
+        var configuration=new CorsConfiguration();
+        configuration.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::strip).filter(s->!s.isBlank()).toList());
+        configuration.setAllowedMethods(List.of("GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization","Content-Type","X-Request-Id","X-Class-Id"));
+        configuration.setExposedHeaders(List.of(ApiSupport.REQUEST_ID));
+        cors.registerCorsConfiguration("/api/**",configuration);
+
+        return http.csrf(AbstractHttpConfigurer::disable)
+            .cors(c->c.configurationSource(cors))
+            .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(rules->rules
+                .requestMatchers(HttpMethod.GET,"/api/v1/health").permitAll()
+                .requestMatchers(HttpMethod.HEAD,"/api/v1/health").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/auth/register","/api/v1/auth/login","/api/v1/auth/refresh").permitAll()
+                .requestMatchers("/api/v1/admin/**").hasAnyRole("TEACHER","ADMIN")
+                .requestMatchers("/api/v1/admin/**").hasAnyRole("TEACHER","ADMIN")
+                .requestMatchers(HttpMethod.POST,"/api/v1/images").hasRole("STUDENT")
+                .requestMatchers("/api/v1/recitations","/api/v1/recitations/**","/api/v1/weak-points","/api/v1/studies","/api/v1/studies/**",
+                    "/api/v1/posts/**","/api/v1/library/**","/api/v1/learning-plan/**","/api/v1/reviews/**",
+                    "/api/v1/overview/**","/api/v1/ai/**","/api/v1/notices/**","/api/v1/settings/**").hasRole("STUDENT")
+                .requestMatchers("/api/**").authenticated()
+                .anyRequest().permitAll())
+            .exceptionHandling(errors->errors
+                .authenticationEntryPoint((req,res,ex)->write(json,res,401,"UNAUTHENTICATED","请先登录"))
+                .accessDeniedHandler((req,res,ex)->write(json,res,403,"FORBIDDEN","没有操作权限")))
+            .addFilterBefore(new OncePerRequestFilter() {
+                @Override
+                protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)
+                        throws IOException,ServletException {
+                    String header=req.getHeader("Authorization");
+                    if (header!=null && header.regionMatches(true,0,"Bearer ",0,7)) {
+                        auth.authenticate(header.substring(7).strip()).ifPresent(user->
+                            SecurityContextHolder.getContext().setAuthentication(
+                                new UsernamePasswordAuthenticationToken(user,null,
+                                    List.of(new SimpleGrantedAuthority("ROLE_"+user.role())))));
+                    }
+                    chain.doFilter(req,res);
+                }
+            },AnonymousAuthenticationFilter.class)
             .build();
+    }
+
+    private static void write(ObjectMapper json,HttpServletResponse response,int status,String code,String message) throws IOException {
+        String id=response.getHeader(ApiSupport.REQUEST_ID);
+        if (id==null) id=java.util.UUID.randomUUID().toString();
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.setHeader(ApiSupport.REQUEST_ID,id);
+        var body=new LinkedHashMap<String,Object>();
+        body.put("code",code);
+        body.put("message",message);
+        body.put("data",null);
+        body.put("requestId",id);
+        json.writeValue(response.getWriter(),body);
     }
 }

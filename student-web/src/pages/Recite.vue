@@ -1,0 +1,968 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Columns2, Eye, EyeOff, Layers, Layers3, Plus, Save, Sparkles } from 'lucide-vue-next'
+import { api, dateLabel, message, newId, session } from '../api'
+import type { Material, Recitation, Review } from '../types'
+import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
+import { highlightKeywords } from '../learning/highlights'
+import Dialog from '../components/Dialog.vue'
+import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
+import MarkdownView from '../components/MarkdownView.vue'
+import { parseCourseware } from '../courseware'
+import RecitationCoach from '../components/RecitationCoach.vue'
+import RecitationInsight from '../components/RecitationInsight.vue'
+import RecitationTools from '../components/RecitationTools.vue'
+import FollowUpTraining from '../components/FollowUpTraining.vue'
+
+const props = defineProps<{route:string}>()
+const materialList = ref<Material[]>([])
+const history = ref<Recitation[]>([])
+const selected = ref<Material>()
+const mode = ref('HINT')
+const words = ref<string[]>([])
+const course = ref('')
+const category = ref('')
+const archiveView = ref(false)
+const materialFilter = ref('')
+const record = ref<RecitationDetail>()
+const text = ref('')
+const pointList = ref<KnowledgePoint[]>([])
+const ratings = ref<Record<string, string>>({})
+type RecitationDetail = Recitation & { flow?: string | null; supplementBody?: string | null }
+type ApiRecitation = RecitationDetail & { body?: string; stage?: 'DRAFT' | 'SUPPLEMENT' | 'ASSESS' | 'COMPLETE' }
+type Assessment = { knowledgePointId: string; result: string }
+const keepReview = ref(false)
+const saved = ref('')
+const error = ref('')
+const busy = ref(false)
+const syncing = ref(false)
+const loading = ref(true)
+const checkingDraft = ref(false)
+const enhancedRecord = computed(() => record.value?.flow === 'F3_V02')
+const editableDraft = computed(() => record.value?.state === 'DRAFT' && !enhancedRecord.value && !checkingDraft.value)
+const editMaterial = ref<Material | null>()
+const coursewareBusy=ref(false)
+const coursewareSummary=ref('')
+const coursewareWarning=ref('')
+let coursewareRequest=0
+function resetCourseware() {
+  ++coursewareRequest
+  coursewareBusy.value=false
+  coursewareSummary.value=''
+  coursewareWarning.value=''
+  if(editMaterial.value===undefined)error.value=''
+}
+watch(editMaterial,resetCourseware,{flush:'sync'})
+onBeforeUnmount(resetCourseware)
+const editingPoints = ref(false)
+const editablePoints = ref<EditablePoint[]>([])
+const loadingPoints = ref(false)
+let pointsRequest = 0
+const showSourcePane = ref(true)
+const showVersions = ref<Material[]>()
+const reading = ref(false)
+const editingWords = ref(false)
+const currentWords = ref<string[]>([])
+const titleField = ref('')
+const contentField = ref('')
+const pointsField = ref('')
+const parseMode = ref('MANUAL')
+const removeRecord = ref(false)
+const aiEnabled = ref(false)
+const aiText = ref('')
+const aiBusy = ref(false)
+
+type LibraryCourse = { id: string; title: string; archived: boolean }
+type LibraryChapter = { id: string; title: string; archived: boolean }
+type WeakCardDraft = { pointId: string; included: boolean; question: string; answer: string; id?: string }
+type WeakCardBatch = {
+  courseId: string; chapterId: string
+  course?: { id: string; title: string; description: string }
+  chapter?: { id: string; title: string }
+  cards: { id: string; question: string; answer: string; saved: boolean }[]
+}
+const flashcardModal = ref(false)
+const flashcardLoading = ref(false)
+const flashcardChapterLoading = ref(false)
+const flashcardBusy = ref(false)
+const flashcardError = ref('')
+const flashcardDone = ref<{ count: number; courseId: string }>()
+const libraryCourses = ref<LibraryCourse[]>([])
+const libraryChapters = ref<LibraryChapter[]>([])
+const targetCourseId = ref('')
+const targetChapterId = ref('')
+const weakCardDrafts = ref<WeakCardDraft[]>([])
+const weakCardBatch = ref<WeakCardBatch>()
+let flashcardSession = 0
+let chapterRequest = 0
+let weakCourseCreateId = ''
+let weakChapterCreateId = ''
+function invalidateWeakCards() {
+  ++flashcardSession
+  ++chapterRequest
+  flashcardBusy.value = false
+  flashcardLoading.value = false
+  flashcardChapterLoading.value = false
+}
+watch(flashcardModal, open => { if (!open) invalidateWeakCards() }, { flush: 'sync' })
+onBeforeUnmount(invalidateWeakCards)
+const query = new URLSearchParams(props.route.split('?')[1])
+const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
+const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
+const planLink=computed(()=>{
+  const id=query.get('task')||record.value?.taskId
+  return id?'#plan?'+new URLSearchParams({task:id}):''
+})
+const exporting=ref(false)
+const classId = session.classId
+const recitationsPath = '/recitations?classId=' + encodeURIComponent(classId)
+const legacyStorage = 'zhishi.recite.' + session.user?.id
+const storage = legacyStorage + '.' + classId
+type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number }
+let timer: ReturnType<typeof setTimeout> | undefined
+let pending: Promise<RecitationDetail> | undefined
+const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
+const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
+const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
+const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
+  .sort((a,b)=>a.localeCompare(b,'zh-CN')))
+const visibleMaterials = computed(() => {
+  const term=materialFilter.value.trim().toLocaleLowerCase()
+  return materialList.value.filter(item=>(!category.value || (item.course || '未分类')===category.value) &&
+    item.title.toLocaleLowerCase().includes(term))
+})
+const options = [{value:'MASTERED',label:'已掌握'},{value:'MISSED',label:'遗漏'},{value:'UNSURE',label:'存疑'}]
+const recitationSegments = computed(() => {
+  const item = record.value
+  const keywords = item?.mode === 'HINT' ? (item.keywords || []) : []
+  return highlightKeywords(text.value || '', keywords)
+})
+const assessmentStats = computed(() => {
+  const total = pointList.value.length
+  let mastered = 0, unsure = 0, missed = 0
+  for (const point of pointList.value) {
+    const val = ratings.value[point.id]
+    if (val === 'MASTERED') mastered++
+    else if (val === 'UNSURE') unsure++
+    else if (val === 'MISSED') missed++
+  }
+  const rated = mastered + unsure + missed
+  return { total, rated, mastered, unsure, missed }
+})
+const weakPoints = computed(() =>
+  pointList.value.filter(point => ratings.value[point.id] === 'MISSED' || ratings.value[point.id] === 'UNSURE'),
+)
+
+function localDraft(key: string): LocalDraft | undefined {
+  try {
+    const reviewId = query.get('review')
+    const id = query.get('record') || localStorage.getItem(reviewId ? key+'.review.'+reviewId : key)
+    if (!id) return undefined
+    const draft: LocalDraft | null = JSON.parse(localStorage.getItem(key+'.draft.'+id) || 'null')
+    if (draft?.id === id && (!reviewId || reviewId === draft.reviewId)
+        && (!query.get('task') || query.get('task') === draft.taskId)
+        && (!query.get('material') || query.get('material') === draft.materialId)) return draft
+  }
+  catch { return undefined }
+}
+async function verifyLegacyDraft(draft: LocalDraft): Promise<{ remote?: ApiRecitation } | undefined> {
+  if (history.value.some(item => item.id === draft.id && item.versionId === draft.versionId)) return {}
+  // The class history is capped, so an older draft can still be verified by its material version.
+  try {
+    const remote = await api<ApiRecitation>('/recitations/' + draft.id)
+    if (remote.versionId !== draft.versionId || remote.materialId !== draft.materialId) return undefined
+    const material = await api<{classId: string}>('/material-versions/' + remote.versionId)
+    if (material.classId === classId) return { remote }
+  } catch { /* Keep the old draft until its class can be verified. */ }
+}
+function clearStoredDraft(key: string, id: string, reviewId?: string) {
+  localStorage.removeItem(key+'.draft.'+id)
+  if (localStorage.getItem(key) === id) localStorage.removeItem(key)
+  if (reviewId) {
+    const pointer = key+'.review.'+reviewId
+    if (localStorage.getItem(pointer) === id) localStorage.removeItem(pointer)
+  }
+}
+function migrateLegacyDraft(draft: LocalDraft) {
+  try {
+    const key = storage+'.draft.'+draft.id
+    if (localStorage.getItem(key) !== null) return
+    localStorage.setItem(key, JSON.stringify(draft))
+    if (!localStorage.getItem(storage) && localStorage.getItem(legacyStorage) === draft.id) {
+      localStorage.setItem(storage, draft.id)
+    }
+    if (draft.reviewId) {
+      const pointer = '.review.'+draft.reviewId
+      if (!localStorage.getItem(storage+pointer) && localStorage.getItem(legacyStorage+pointer) === draft.id) {
+        localStorage.setItem(storage+pointer, draft.id)
+      }
+    }
+    clearStoredDraft(legacyStorage, draft.id, draft.reviewId)
+  } catch { /* The original copy remains available if the new copy could not be saved. */ }
+}
+function restoreDraft(draft:LocalDraft) {
+  checkingDraft.value = true
+  record.value = { ...draft, state:'DRAFT', revision:draft.revision || 0, updated:'' }
+  text.value = draft.text
+  saved.value = '已恢复本地草稿'
+}
+function keepLocal() {
+  const item = record.value
+  if (!item || !editableDraft.value) return
+  try {
+    localStorage.setItem(storage+'.draft.'+item.id, JSON.stringify({ id:item.id, materialId:item.materialId, versionId:item.versionId,
+      mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined, title:item.title, version:item.version }))
+    localStorage.setItem(storage,item.id)
+    if(item.reviewId) localStorage.setItem(storage+'.review.'+item.reviewId,item.id)
+  }
+  catch { saved.value = '浏览器存储空间不足，请手动同步' }
+}
+function clearLocal() {
+  const item=record.value
+  if(!item) return
+  clearStoredDraft(storage, item.id, item.reviewId)
+  localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+classId+'.'+item.id)
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  let local = localDraft(storage)
+  const legacy = local ? undefined : localDraft(legacyStorage)
+  if (local) restoreDraft(local)
+  try {
+    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api(recitationsPath)])
+    const verified = legacy && await verifyLegacyDraft(legacy)
+    if (legacy && verified) {
+      local = legacy
+      restoreDraft(legacy)
+    }
+    if (local && record.value?.id === local.id) {
+      try {
+        const remote = normalize(verified?.remote ?? await api<ApiRecitation>('/recitations/' + local.id))
+        if (remote.flow === 'F3_V02' || remote.state !== 'DRAFT') {
+          await openRecord(remote)
+          if (verified) clearStoredDraft(legacyStorage, local.id, local.reviewId)
+        } else {
+          if (verified) migrateLegacyDraft(local)
+          checkingDraft.value = false
+          if (remote.revision === local.revision || remote.text === local.text.trim()) {
+            record.value = remote
+            text.value = local.text
+          }
+          else error.value = '服务端草稿已在其他页面更新。可复制此处文字，或打开服务端记录。'
+        }
+      } catch (e) {
+        if (!(e instanceof Error && 'status' in e && e.status === 404)) throw e
+        error.value = '未找到服务端草稿。已保留本地文字。'
+      }
+    } else if (query.get('record')) await openRecord(await api('/recitations/' + query.get('record')))
+    else if (query.get('review')) {
+      const linkedId=query.get('review')
+      const existing=await api<{id?:string}>('/reviews/'+linkedId+'/practice-draft')
+      if(existing.id) {
+        await openRecord(await api('/recitations/'+existing.id))
+        return
+      }
+      const reviews = await api<Review[]>('/reviews')
+      const task = reviews.find(row => row.id === linkedId && row.state === 'PENDING')
+      if (task) {
+        await openRecord(await api<ApiRecitation>('/recitations', 'POST', {
+          id: newId(), versionId: task.versionId, mode: 'CHALLENGE', body: '', reviewId: task.id,
+          taskId: query.get('task') || undefined,
+        }))
+        keepLocal()
+      }
+      else throw new Error('此任务已更新，请从复习中心重新打开')
+    } else {
+      const match = materialList.value.find(item => item.id === query.get('material'))
+      if (match) await choose(match)
+    }
+  } catch(e) { error.value = message(e) }
+  finally {
+    loading.value = false
+    api<{enabled:boolean}>('/ai').then(result => aiEnabled.value=result.enabled).catch(() => {})
+  }
+}
+function normalize(item: ApiRecitation): RecitationDetail {
+  return { ...item, text: item.body ?? item.text, state: item.stage ?? (item.state === 'COMPLETED' ? 'COMPLETE' : item.state) }
+}
+async function openRecord(data: ApiRecitation) {
+  const item = normalize(data)
+  const showAssessments = item.state === 'COMPLETE' || (item.state === 'ASSESS' && item.flow !== 'F3_V02')
+  const [points, items] = showAssessments ? await Promise.all([
+    knowledgePoints(item.versionId),
+    api<{items: Assessment[]}>('/recitations/' + item.id + '/assessments').then(result => result.items),
+  ]) : [[], []]
+  if (showAssessments && !points.length) throw new Error('该版本缺少可评知识点。')
+  clearTimeout(timer)
+  checkingDraft.value = false
+  pointList.value = points
+  ratings.value = Object.fromEntries(items.map(entry => [entry.knowledgePointId, entry.result]))
+  record.value = item
+  text.value = item.text
+  keepReview.value = false
+  saved.value = ''
+  aiText.value = ''
+  if (item.state !== 'DRAFT' || item.flow === 'F3_V02') clearLocal()
+}
+async function loadKeywords(item: Material) {
+  words.value = []
+  if(item.archived || mode.value === 'CHALLENGE') return
+  try {
+    const result=await api<{terms:string[]}>('/material-versions/' + item.versionId + '/my-keywords')
+    if(selected.value?.versionId===item.versionId && mode.value=== 'HINT') words.value=result.terms
+  }
+  catch(e) { error.value = message(e) }
+}
+async function choose(item: Material) {
+  selected.value = item
+  await loadKeywords(item)
+}
+watch(mode, () => {
+  if (selected.value && !record.value) void loadKeywords(selected.value)
+})
+async function saveKeywords() {
+  const item = selected.value
+  if (!item || mode.value !== 'HINT') return
+  await act(async () => {
+    const result = await api<{terms:string[]}>('/material-versions/' + item.versionId + '/my-keywords', 'PUT', {
+      terms: currentWords.value.map(term => term.trim()).filter(Boolean),
+    })
+    words.value = result.terms
+    editingWords.value = false
+  })
+}
+async function toggleArchive() {
+  archiveView.value=!archiveView.value
+  category.value=''
+  materialFilter.value=''
+  selected.value=undefined
+  loading.value=true
+  error.value=''
+  try { materialList.value=await listMaterials(archiveView.value) }
+  catch(e) { error.value=message(e); archiveView.value=!archiveView.value }
+  finally { loading.value=false }
+}
+async function act(work:()=>Promise<void>) {
+  busy.value = true
+  error.value = ''
+  try { await work() }
+  catch (e) { error.value = message(e) }
+  finally { busy.value = false }
+}
+async function start() {
+  const material = selected.value
+  if (!material) return
+  await act(async () => {
+    await openRecord(await api<ApiRecitation>('/recitations', 'POST', {
+      id: newId(), versionId: material.versionId, mode: mode.value, body: '', taskId: query.get('task') || undefined,
+    }))
+    keepLocal()
+  })
+}
+async function sync() {
+  while (pending) await pending
+  const item = record.value
+  if (!item || !editableDraft.value) return
+  const submitted = text.value
+  syncing.value = true
+  const operation = api<ApiRecitation>('/recitations/' + item.id, 'PATCH', { revision: item.revision, body: submitted }).then(normalize)
+  pending = operation
+  try {
+    const next = await operation
+    if (record.value?.id !== item.id) return
+    if (next.state !== 'DRAFT' || next.flow === 'F3_V02') { await openRecord(next); return }
+    record.value = next
+    keepLocal()
+    saved.value = submitted===text.value ? '已同步' : '待同步'
+  } finally { syncing.value = false; if (pending === operation) pending = undefined }
+}
+async function autosave() {
+  if (!editableDraft.value) return
+  try { await sync(); error.value='' }
+  catch(e) { saved.value = '草稿已保存在本机'; error.value = message(e) }
+}
+function editText() {
+  if (!editableDraft.value) return
+  keepLocal()
+  saved.value = '待同步'
+  clearTimeout(timer)
+  timer = setTimeout(autosave,900)
+}
+function appendVoice(transcript:string) {
+  text.value=(text.value+(text.value?' ':'')+transcript).slice(0,16000)
+  editText()
+}
+async function exportRecitation() {
+  const item=record.value
+  if (!item || item.state !== 'COMPLETE' || enhancedRecord.value) return
+  exporting.value=true
+  error.value=''
+  try {
+    const followups=await api<{question:string;answer:string}[]>('/recitations/'+item.id+'/follow-up')
+    const assessed=pointList.value.map(point=>'- '+point.pointText+'：'+(options.find(option=>option.value===ratings.value[point.id])?.label||''))
+    const answered=followups.filter(prompt=>prompt.answer).map(prompt=>'### '+prompt.question+'\n\n'+prompt.answer)
+    const markdown=['# '+item.title,'材料版本：'+item.version,'## 我的复述',item.text,'## 知识点自评',assessed.join('\n'),
+      ...(answered.length?['## 追问训练',answered.join('\n\n')]:[])].join('\n\n')
+    const url=URL.createObjectURL(new Blob([markdown],{type:'text/markdown;charset=utf-8'}))
+    const link=document.createElement('a')
+    link.href=url;link.download=item.title.replace(/[\\/:*?"<>|]/g,'_')+'-复述.md'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),1000)
+  } catch(e) { error.value=message(e) }
+  finally { exporting.value=false }
+}
+watch(() => record.value?.state, state => { if (state && state !== 'DRAFT') clearTimeout(timer) })
+async function evaluate() {
+  if (!editableDraft.value) return
+  await act(async () => {
+    clearTimeout(timer)
+    await sync()
+    if (!editableDraft.value) return
+    await openRecord(await api('/recitations/' + record.value?.id + '/evaluate','POST',{revision:record.value?.revision}))
+  })
+}
+async function complete() {
+  if (enhancedRecord.value) return
+  await act(async () => {
+    const item = record.value
+    if (!item || !pointList.value.length || pointList.value.some(point => !ratings.value[point.id])) return
+    const path = '/recitations/' + item.id
+    await api(path + '/assessments', 'PUT', {
+      items: pointList.value.map(point => ({ knowledgePointId: point.id, result: ratings.value[point.id] })),
+    })
+    await openRecord(await api(path + '/complete', 'POST', keepReview.value ? { keepReview: true } : undefined))
+  })
+}
+async function feedback() {
+  if (!window.confirm('将本次复述和评价知识点发送给配置的 AI 服务，继续吗？')) return
+  aiBusy.value = true
+  try {
+    const result = await api<{available:boolean;suggestion?:string;message?:string}>('/ai/recitations/' + record.value?.id,'POST',{})
+    aiText.value = result.suggestion || result.message || ''
+  } catch(e) { aiText.value = message(e) }
+  finally { aiBusy.value = false }
+}
+function materialForm(item: Material | null) {
+  resetCourseware()
+  error.value=''
+  editMaterial.value = item
+  titleField.value = item?.title || ''
+  course.value = item?.course && item.course!=='未分类' ? item.course : ''
+  contentField.value = item?.content || ''
+  pointsField.value = item?.points.join('\n') || ''
+  parseMode.value = 'MANUAL'
+}
+async function readCourseware(event:Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  const request=++coursewareRequest
+  coursewareBusy.value=true
+  coursewareSummary.value='';coursewareWarning.value='';error.value=''
+  try {
+    const result=await parseCourseware(file)
+    if(request!==coursewareRequest||editMaterial.value===undefined)return
+    contentField.value=result.content
+    if(!titleField.value)titleField.value=result.title.slice(0,160)
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!pointsField.value.trim())parseMode.value='AUTO'
+    coursewareSummary.value=result.summary
+    coursewareWarning.value=result.warning
+  } catch(cause) {
+    if(request===coursewareRequest)error.value=message(cause)
+  } finally {
+    if(request===coursewareRequest)coursewareBusy.value=false
+  }
+}
+async function saveMaterial() {
+  if(coursewareBusy.value)return
+  await act(async () => {
+    const editing = editMaterial.value
+    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
+    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+    const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
+      ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
+      parseMode: parseMode.value,
+      title:titleField.value,course:course.value,content:contentField.value,points,
+      expectedVersionId:editing?.versionId,
+    })
+    const item = editing ? await api<Material>('/materials/' + editing.id) : data
+    if(archiveView.value) await toggleArchive()
+    category.value=''
+    materialFilter.value=''
+    materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
+    editMaterial.value = undefined
+    await choose(item)
+  })
+}
+async function openPointsEditor() {
+  const item = selected.value
+  if (!item) return
+  const request = ++pointsRequest
+  error.value = ''
+  editablePoints.value = item.points.map(pointText => ({ pointText, origin: 'MANUAL' }))
+  editingPoints.value = true
+  loadingPoints.value = true
+  try {
+    const list = await knowledgePoints(item.versionId)
+    if (request !== pointsRequest || !editingPoints.value) return
+    editablePoints.value = list.map(point => ({ id: point.id, pointText: point.pointText, origin: point.origin }))
+  } catch (e) {
+    if (request === pointsRequest) error.value = message(e)
+  } finally {
+    if (request === pointsRequest) loadingPoints.value = false
+  }
+}
+function closePointsEditor() {
+  ++pointsRequest
+  loadingPoints.value = false
+  editingPoints.value = false
+}
+async function saveConfirmedPoints(items: { id?: string; pointText: string }[]) {
+  const item = selected.value
+  if (!item) return
+  await act(async () => {
+    await api('/material-versions/' + item.versionId + '/knowledge-points', 'PUT', {
+      items: items.map((entry, index) => ({
+        ...(entry.id ? { id: entry.id } : {}),
+        pointText: entry.pointText, positionNo: index + 1,
+      })),
+    })
+    const refreshed = await api<Material>('/materials/' + item.id)
+    const updated = refreshed.versionId === item.versionId
+      ? refreshed
+      : { ...item, ...(await api<Material>('/material-versions/' + item.versionId)), id: item.id }
+    materialList.value = materialList.value.map(row => row.id === refreshed.id ? refreshed : row)
+    closePointsEditor()
+    await choose(updated)
+  })
+}
+async function loadChaptersForCourse(courseId: string) {
+  const request = ++chapterRequest, generation = flashcardSession
+  libraryChapters.value = []
+  targetChapterId.value = ''
+  flashcardChapterLoading.value = false
+  if (!courseId) return
+  flashcardChapterLoading.value = true
+  flashcardError.value = ''
+  const current = () => flashcardModal.value && generation === flashcardSession && request === chapterRequest && courseId === targetCourseId.value
+  try {
+    const detail = await api<{ chapters: LibraryChapter[] }>('/library/courses/' + courseId)
+    if (!current()) return
+    libraryChapters.value = detail.chapters.filter(item => !item.archived)
+    targetChapterId.value = libraryChapters.value[0]?.id || ''
+  } catch (e) {
+    if (current()) flashcardError.value = message(e)
+  } finally {
+    if (current()) flashcardChapterLoading.value = false
+  }
+}
+async function openWeakCardsModal() {
+  const item = record.value
+  if (!item || !weakPoints.value.length) return
+  const generation = ++flashcardSession
+  ++chapterRequest
+  flashcardModal.value = true
+  flashcardBusy.value = false
+  flashcardChapterLoading.value = false
+  weakCardBatch.value = undefined
+  weakCourseCreateId = newId()
+  weakChapterCreateId = newId()
+  targetCourseId.value = ''
+  targetChapterId.value = ''
+  libraryCourses.value = []
+  libraryChapters.value = []
+  flashcardError.value = ''
+  flashcardDone.value = undefined
+  flashcardLoading.value = true
+  weakCardDrafts.value = weakPoints.value.map(point => ({
+    id: newId(),
+    pointId: point.id,
+    included: true,
+    question: ('用自己的话解释：' + point.pointText).slice(0, 400),
+    answer: ('出处：《' + item.title + '》V' + item.version + '。请结合概念定义、因果原理与具体案例说明「' + point.pointText + '」。').slice(0, 4000),
+  }))
+  try {
+    const list = await api<LibraryCourse[]>('/library/courses?archived=false')
+    if (!flashcardModal.value || generation !== flashcardSession) return
+    libraryCourses.value = list
+    targetCourseId.value = list[0]?.id || ''
+    if (targetCourseId.value) await loadChaptersForCourse(targetCourseId.value)
+  } catch (e) {
+    if (generation === flashcardSession) flashcardError.value = message(e)
+  } finally {
+    if (generation === flashcardSession) flashcardLoading.value = false
+  }
+}
+async function saveWeakCards() {
+  if (!flashcardModal.value || flashcardBusy.value || flashcardLoading.value || flashcardChapterLoading.value || flashcardDone.value) return
+  const chosen = weakCardDrafts.value.filter(item => item.included && item.question.trim() && item.answer.trim())
+  if (!weakCardBatch.value && !chosen.length) {
+    flashcardError.value = '请至少勾选一条包含完整问题与答案的卡片。'
+    return
+  }
+  flashcardBusy.value = true
+  flashcardError.value = ''
+  const generation = flashcardSession
+  const current = () => flashcardModal.value && generation === flashcardSession
+  if (!weakCardBatch.value) {
+    weakCardBatch.value = {
+      courseId: targetCourseId.value,
+      chapterId: targetChapterId.value,
+      course: targetCourseId.value ? undefined : { id: weakCourseCreateId, title: '费曼薄弱点集', description: '由知识复述自评薄弱知识点一键生成的闪卡集合。' },
+      chapter: targetChapterId.value ? undefined : { id: weakChapterCreateId, title: (record.value?.title || '薄弱点卡片').slice(0, 120) },
+      cards: chosen.map(card => ({ id: card.id || newId(), question: card.question.trim().slice(0, 400), answer: card.answer.trim().slice(0, 4000), saved: false })),
+    }
+  }
+  const batch = weakCardBatch.value
+  try {
+    if (!batch.courseId && batch.course) {
+      const createdCourse = await api<LibraryCourse>('/library/courses', 'POST', batch.course)
+      if (!current()) return
+      batch.courseId = createdCourse.id
+    }
+    if (!batch.chapterId && batch.chapter) {
+      const createdChapter = await api<LibraryChapter>('/library/courses/' + batch.courseId + '/chapters', 'POST', batch.chapter)
+      if (!current()) return
+      batch.chapterId = createdChapter.id
+    }
+    for (const card of batch.cards) {
+      if (card.saved) continue
+      await api('/library/chapters/' + batch.chapterId + '/cards', 'POST', { id: card.id, question: card.question, answer: card.answer })
+      if (!current()) return
+      card.saved = true
+    }
+    flashcardDone.value = { count: batch.cards.length, courseId: batch.courseId }
+  } catch (e) {
+    if (current()) flashcardError.value = message(e)
+  } finally {
+    if (current()) flashcardBusy.value = false
+  }
+}
+async function chooseVersion(version: Material) {
+  const item = selected.value
+  if (!item) return
+  await act(async () => {
+    const detail = await api<Material>('/material-versions/' + version.versionId)
+    showVersions.value = undefined
+    await choose({ ...item, ...detail, id: item.id })
+  })
+}
+async function archiveMaterial() {
+  const item=selected.value
+  if (!item || (!item.archived && !window.confirm('归档这份材料？既往复述仍可查看。'))) return
+  await act(async()=>{
+    await api('/materials/'+item.id+'/archive','PUT',{archived:!item.archived})
+    materialList.value=materialList.value.filter(row=>row.id!==item.id)
+    if(category.value && !categories.value.includes(category.value)) category.value=''
+    selected.value=undefined
+  })
+}
+async function remove() {
+  if (enhancedRecord.value || checkingDraft.value) return
+  await act(async () => {
+    await api('/recitations/' + record.value?.id,'DELETE')
+    clearLocal(); removeRecord.value=false; record.value=undefined
+    history.value = await api(recitationsPath)
+    location.hash='recite'
+  })
+}
+async function back() {
+  if (editableDraft.value) {
+    keepLocal()
+    await autosave()
+  }
+  record.value=undefined
+  checkingDraft.value=false
+  error.value=''
+  history.value=await api<Recitation[]>(recitationsPath).catch(()=>history.value)
+  if (query.has('record') || query.has('review')) location.hash='recite'
+}
+function reconnect() { if (editableDraft.value) void autosave() }
+onMounted(()=>{ void load(); window.addEventListener('online',reconnect) })
+onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListener('online',reconnect) })
+</script>
+
+<template>
+  <div class="page-title"><div><h1>知识复述</h1><p>用自己的话讲一遍，再按知识点自评。</p></div>
+    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><button v-if="!record" class="primary" @click="materialForm(null)"><Plus :size="18" /> 添加材料</button></div>
+  </div>
+  <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!record" class="link" @click="load">重试</button></p>
+  <div v-if="loading && !record" class="panel empty">正在载入…</div>
+  <div v-else-if="!record" class="split-layout">
+    <section class="panel">
+      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
+      <div class="material-filters">
+        <label>搜索材料<input v-model="materialFilter" type="search" placeholder="输入材料标题" /></label>
+        <label>课程分类<select v-model="category"><option value="">全部课程</option><option v-for="item in categories" :key="item" :value="item">{{ item }}</option></select></label>
+      </div>
+      <p v-if="!visibleMaterials.length" class="empty">{{ archiveView?'没有符合条件的归档材料。':materialList.length?'没有符合条件的材料。':'还没有材料，添加一份课程笔记开始练习。' }}</p>
+      <button v-for="item in visibleMaterials" :key="item.id" class="material-row selectable" :class="{chosen:selected?.id===item.id}" @click="choose(item)">
+        <span class="motion-icon blue"><Layers3 :size="19" /></span><span><strong>{{ item.title }}</strong><small>{{ item.course || '未分类' }} · 版本 {{ item.version }} · {{ item.points.length }} 个知识点</small></span><ArrowRight :size="17" />
+      </button>
+      <div class="section-head subhead"><h2>复述记录</h2></div>
+      <p v-if="!history.length" class="empty">完成首次复述后，记录会保存在这里。</p>
+      <button v-for="item in history" :key="item.id" class="material-row selectable" @click="act(async()=>openRecord(await api('/recitations/'+item.id)))">
+        <span class="motion-icon cyan"><BookOpen :size="18" /></span><span><strong>{{ item.title }}</strong><small>{{ dateLabel(item.updated) }} · {{ item.state==='COMPLETE'?'已完成':item.state==='ASSESS'?'待自评':'草稿' }}</small></span><ArrowRight :size="17" />
+      </button>
+    </section>
+    <section v-if="selected" class="panel">
+      <div class="section-head"><h2>{{ selected.title }}</h2><span class="pill">V{{ selected.version }}</span></div>
+      <div class="actions compact">
+        <button class="secondary" @click="reading=true">阅读材料</button>
+        <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
+        <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
+        <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
+        <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
+      </div>
+      <p v-if="needsPoints(selected)" class="warn-banner" role="status">
+        {{ selected.parseStatus === 'PROCESSING_FAILED' ? '该版本自动提取知识点失败，请手动补充并确认知识点后再开始复述。' : '该版本尚未确认知识点，请先维护知识点。' }}
+      </p>
+      <div v-if="selected.points.length" class="points-preview">
+        <div class="points-preview-head"><small class="muted">本版本评价知识点（{{ selected.points.length }} 条）</small></div>
+        <ol class="points-chip-list">
+          <li v-for="(pt, idx) in selected.points.slice(0, 6)" :key="idx"><span>{{ String(idx + 1).padStart(2, '0') }}</span>{{ pt }}</li>
+        </ol>
+        <small v-if="selected.points.length > 6" class="muted">另有 {{ selected.points.length - 6 }} 条知识点，点击“维护知识点”可查看全部。</small>
+      </div>
+      <template v-if="!selected.archived">
+      <template v-if="mode === 'HINT'">
+      <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
+      <div v-if="words.length" class="tags"><span v-for="word in words" :key="word" class="pill blue">{{ word }}</span></div>
+      <p v-else class="muted">你还没有为此版本设置关键词。</p>
+      </template>
+      <div class="section-head subhead"><h2>选择模式</h2></div>
+      <div class="option-grid">
+        <button class="option" :class="{chosen:mode==='HINT'}" @click="mode='HINT'"><Eye :size="20" /><strong>提示模式</strong><small>复述时显示关键词</small></button>
+        <button class="option" :class="{chosen:mode==='CHALLENGE'}" @click="mode='CHALLENGE'"><EyeOff :size="20" /><strong>挑战模式</strong><small>独立回忆后按知识点自评</small></button>
+      </div>
+      <button class="primary block" :disabled="busy || needsPoints(selected)" @click="start">开始复述 <ArrowRight :size="18" /></button>
+      </template>
+    </section>
+    <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
+  </div>
+  <section v-else class="panel editor">
+    <div class="section-head"><button class="link" :disabled="checkingDraft && loading" @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
+    <h2>{{ record.title }} <small class="muted">V{{ record.version }}</small></h2>
+    <div v-if="checkingDraft">
+      <p v-if="loading" class="muted" role="status">正在确认服务端草稿…</p>
+      <template v-else>
+        <p class="pre">{{ text }}</p>
+        <button class="secondary" @click="load">重新确认草稿</button>
+      </template>
+    </div>
+    <p v-else-if="enhancedRecord && record.state !== 'COMPLETE'" class="muted" role="status">请在 Flutter 学生端继续这次复述。</p>
+    <template v-else-if="record.state==='DRAFT'">
+      <p v-if="record.mode==='CHALLENGE'" class="muted">挑战进行中，请独立完成复述。</p>
+      <div class="feynman-guide" aria-label="费曼表达引导">
+        <span><Sparkles :size="14" /> 费曼三步法：</span>
+        <span class="guide-step">① 一句话讲清定义</span>
+        <span class="guide-step">② 解释原理或原因</span>
+        <span class="guide-step">③ 举一个真实案例</span>
+      </div>
+      <RecitationCoach v-if="record.mode==='HINT'" :key="record.id" :keywords="record.keywords||[]" />
+      <RecitationTools :key="record.id" :record-id="record.id" :disabled="busy" @append="appendVoice" />
+      <label>我的复述<textarea v-model="text" rows="9" maxlength="16000" :readonly="busy" placeholder="合上材料，像给零基础同学讲课一样，从你记得的概念讲起…" @input="editText"></textarea></label>
+      <div class="section-head footer-line"><small class="muted" aria-live="polite">{{ syncing ? '正在同步…' : saved || '草稿仅自己可见' }} · {{ text.length }} / 16000</small>
+        <div class="actions"><button class="secondary" :disabled="busy || syncing" @click="autosave"><Save :size="17" /> 保存草稿</button>
+          <button class="primary" :disabled="busy || !text.trim()" @click="evaluate">结束复述并自评 <ArrowRight :size="18" /></button></div>
+      </div>
+    </template>
+    <template v-else>
+      <div class="workbench-bar">
+        <div class="workbench-title"><Columns2 :size="17" /> <strong>双栏对照工作台</strong><small class="muted">查看本次复述和材料快照</small></div>
+        <button type="button" class="link" @click="showSourcePane=!showSourcePane">{{ showSourcePane ? '收起原文对照' : '展开原文对照' }}</button>
+      </div>
+      <div class="workbench-split" :class="{ single: !showSourcePane }">
+        <article class="workbench-pane">
+          <div class="pane-head">
+            <strong>我的复述（已冻结）</strong>
+            <span class="pill blue">{{ text.length }} 字</span>
+          </div>
+          <div class="pane-body">
+            <template v-if="enhancedRecord && record.mode==='CHALLENGE'">
+              <h3 class="pane-subhead">独立复述</h3>
+              <p class="pre">{{ text || '未填写' }}</p>
+              <h3 class="pane-subhead">看词后的补充</h3>
+              <p class="pre">{{ record.supplementBody || '未补充' }}</p>
+            </template>
+            <template v-else>
+              <h3 v-if="enhancedRecord" class="pane-subhead">提示复述</h3>
+              <h3 v-else-if="record.mode==='CHALLENGE' && record.state==='COMPLETE'" class="pane-subhead">历史复述</h3>
+              <p class="pre"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></p>
+            </template>
+          </div>
+        </article>
+        <article v-if="showSourcePane" class="workbench-pane source-pane">
+          <div class="pane-head">
+            <strong>材料原文对照</strong>
+            <span class="pill">V{{ record.version }}</span>
+          </div>
+          <div class="pane-body">
+            <MarkdownView :content="record.content || '暂无原文快照。'" compact />
+          </div>
+        </article>
+      </div>
+      <RecitationInsight v-if="!enhancedRecord" :key="record.id" :record-id="record.id" :show-keywords="record.mode==='HINT'" />
+      <FollowUpTraining v-if="!enhancedRecord" :key="record.id" :record-id="record.id" />
+      <div class="section-head subhead"><h2>知识点自评</h2><span v-if="record.state==='COMPLETE'" class="pill cyan"><Check :size="16" /> 已完成</span><span v-else class="pill blue">已评 {{ assessmentStats.rated }} / {{ assessmentStats.total }}</span></div>
+      <div v-if="assessmentStats.total" class="assess-summary">
+        <div class="assess-track" aria-hidden="true">
+          <i class="seg-mastered" :style="{ width: (assessmentStats.mastered / assessmentStats.total * 100) + '%' }"></i>
+          <i class="seg-unsure" :style="{ width: (assessmentStats.unsure / assessmentStats.total * 100) + '%' }"></i>
+          <i class="seg-missed" :style="{ width: (assessmentStats.missed / assessmentStats.total * 100) + '%' }"></i>
+        </div>
+        <div class="assess-legend">
+          <small class="muted">遗漏和存疑会进入复习中心。</small>
+          <span class="legend-counts">
+            <b class="c-mastered">已掌握 {{ assessmentStats.mastered }}</b>
+            <b class="c-unsure">存疑 {{ assessmentStats.unsure }}</b>
+            <b class="c-missed">遗漏 {{ assessmentStats.missed }}</b>
+          </span>
+        </div>
+      </div>
+      <div v-for="(point, idx) in pointList" :key="point.id" class="assessment assessment-card" :class="ratings[point.id] ? 'rated-' + ratings[point.id].toLowerCase() : ''">
+        <div class="assessment-label"><span class="point-no">{{ String(idx + 1).padStart(2, '0') }}</span><strong>{{ point.pointText }}</strong></div>
+        <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
+      </div>
+      <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
+      <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div><p v-if="aiText" class="pre">{{ aiText }}</p>
+      <div class="actions subhead">
+        <button v-if="record.state!=='COMPLETE'" class="primary" :disabled="busy || !pointList.length || pointList.some(point=>!ratings[point.id])" @click="complete">提交自评</button>
+        <template v-else>
+          <a v-if="nextReview" class="primary" :href="nextReview">继续下一个知识点</a>
+          <a :class="nextReview?'secondary':'primary'" href="#review">查看复习计划</a>
+          <template v-if="!enhancedRecord">
+            <button v-if="weakPoints.length" type="button" class="secondary weak-card-cta" @click="openWeakCardsModal"><Layers :size="15" /> 将 {{ weakPoints.length }} 个薄弱点转成闪卡</button>
+            <a v-if="record.reviewId" class="secondary" :href="'#review?compare='+record.reviewId">复述对照</a>
+            <a class="secondary" :href="'#circle?recitation='+record.id">发布学习成果</a>
+            <button class="secondary" :disabled="exporting" @click="exportRecitation">{{ exporting?'正在导出…':'导出复述' }}</button>
+          </template>
+        </template>
+      </div>
+    </template>
+    <button v-if="!enhancedRecord && !checkingDraft" class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
+  </section>
+  <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
+    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy || coursewareBusy">保存材料</button></form>
+  </Dialog>
+  <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="closePointsEditor">
+    <KnowledgePointEditor
+      :points="editablePoints"
+      :loading="loadingPoints"
+      :busy="busy"
+      :error="error"
+      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请改为“编辑材料”发布新版本。"
+      @save="saveConfirmedPoints"
+    />
+  </Dialog>
+  <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><MarkdownView :content="selected.content" /></Dialog>
+  <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><MarkdownView :content="version.content" compact /><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>
+  <Dialog v-if="editingWords" title="编辑提示关键词" @close="editingWords=false">
+    <form @submit.prevent="saveKeywords">
+      <p class="muted">已开始的复述保留原关键词。</p><div v-for="(_,index) in currentWords" :key="index" class="field-row"><input v-model="currentWords[index]" :aria-label="'关键词 '+(index+1)" maxlength="120" /><button type="button" class="secondary" @click="currentWords.splice(index,1)">删除</button></div>
+      <p v-if="error" class="error">{{ error }}</p><div class="actions"><button type="button" class="secondary" :disabled="currentWords.length>=30" @click="currentWords.push('')"><Plus :size="16" /> 添加关键词</button><button class="primary" :disabled="busy">保存关键词</button></div>
+    </form>
+  </Dialog>
+  <Dialog v-if="flashcardModal" title="将薄弱知识点转成知识卡片" @close="flashcardModal=false">
+    <div v-if="flashcardDone" class="weak-done">
+      <p class="notice" role="status">已将 {{ flashcardDone.count }} 张闪卡存入知识库！</p>
+      <div class="actions compact">
+        <a class="primary" :href="'#library?course=' + flashcardDone.courseId + '&tab=cards'" @click="flashcardModal=false">前往知识库刷闪卡 <ArrowRight :size="16" /></a>
+        <button type="button" class="secondary" @click="flashcardModal=false">留在当前页</button>
+      </div>
+    </div>
+    <form v-else class="weak-form" @submit.prevent="saveWeakCards">
+      <p class="muted">把本次“遗漏”或“存疑”的知识点一键转为问答闪卡，随时进入翻转刷题模式巩固。</p>
+      <p v-if="flashcardLoading" class="muted">正在读取知识库课程…</p>
+      <template v-else>
+        <div class="weak-targets">
+          <label>存入课程
+            <select v-model="targetCourseId" :disabled="flashcardBusy || !!weakCardBatch" @change="loadChaptersForCourse(targetCourseId)">
+              <option value="">自动新建“费曼薄弱点集”</option>
+              <option v-for="c in libraryCourses" :key="c.id" :value="c.id">{{ c.title }}</option>
+            </select>
+          </label>
+          <label v-if="targetCourseId">存入章节
+            <select v-model="targetChapterId" :disabled="flashcardChapterLoading || flashcardBusy || !!weakCardBatch">
+              <option value="">自动新建章节（以材料命名）</option>
+              <option v-for="ch in libraryChapters" :key="ch.id" :value="ch.id">{{ ch.title }}</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="flashcardChapterLoading" class="muted">正在读取章节…</p>
+        <p v-if="weakCardBatch && !flashcardBusy" class="muted">本批内容已锁定。重试将继续保存原内容，并跳过已保存的卡片；如需编辑，请先完成本批，再到知识库修改。</p>
+        <div class="weak-draft-list">
+          <div v-for="(draft, idx) in weakCardDrafts" :key="draft.pointId" class="weak-draft-card">
+            <label class="checkbox"><input v-model="draft.included" type="checkbox" :disabled="flashcardBusy || !!weakCardBatch" /> <strong>卡片 {{ idx + 1 }}</strong></label>
+            <label>问题<input v-model="draft.question" maxlength="400" :disabled="!draft.included || flashcardBusy || !!weakCardBatch" /></label>
+            <label>参考答案<textarea v-model="draft.answer" rows="2" maxlength="4000" :disabled="!draft.included || flashcardBusy || !!weakCardBatch"></textarea></label>
+          </div>
+        </div>
+        <p v-if="flashcardError" class="error" role="alert">{{ flashcardError }}</p>
+        <div class="actions compact">
+          <button class="primary" :disabled="flashcardBusy || flashcardLoading || flashcardChapterLoading">{{ flashcardBusy ? '正在生成闪卡…' : weakCardBatch ? '继续保存本批闪卡' : '一键存入知识库' }}</button>
+        </div>
+      </template>
+    </form>
+  </Dialog>
+  <Dialog v-if="removeRecord" title="删除这条复述？" @close="removeRecord=false"><p>如果已发布关联成果，删除时将一并撤回分享。</p><p v-if="error" class="error">{{ error }}</p><button class="danger-button" :disabled="busy" @click="remove">确认删除</button></Dialog>
+</template>
+
+<style scoped>
+.material-filters{display:grid;grid-template-columns:1fr minmax(110px,.7fr);gap:.55rem;margin:.65rem 0}
+.material-filters label{margin:0}
+.material-filters input,.material-filters select{min-width:0}
+.warn-banner{margin:.75rem 0;padding:.65rem .85rem;border-radius:10px;border:1px solid #f0d49b;background:#fff9eb;color:#8a560f;font-size:13px;font-weight:600}
+.points-preview{margin:.8rem 0;padding:.75rem .9rem;border:1px solid #e1ebf4;border-radius:12px;background:#f8fbfe}
+.points-preview-head{margin-bottom:.45rem}
+.points-chip-list{list-style:none;padding:0;margin:0;display:grid;gap:.35rem}
+.points-chip-list li{display:flex;align-items:baseline;gap:.45rem;font-size:13px;color:#223a54;line-height:1.45}
+.points-chip-list li span{font-size:11px;font-weight:700;color:#2361b8;background:#e8f1ff;padding:1px 6px;border-radius:999px;font-variant-numeric:tabular-nums}
+.feynman-guide{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.7rem 0 .85rem;padding:.55rem .8rem;border-radius:11px;border:1px solid #d5e7f5;background:#f2f8ff;font-size:12.5px;color:#1e4d7b;font-weight:600}
+.feynman-guide svg{vertical-align:text-bottom}
+.guide-step{padding:2px 8px;border-radius:999px;background:#fff;border:1px solid #d7e5f2;color:#2d4f73;font-weight:500}
+.workbench-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin:.85rem 0 .55rem}
+.workbench-title{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;color:#153657}
+.workbench-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem;margin-bottom:1rem}
+.workbench-split.single{grid-template-columns:1fr}
+.workbench-pane{display:flex;flex-direction:column;border:1px solid #d9e7f2;border-radius:14px;background:#fbfdff;overflow:hidden;min-width:0}
+.source-pane{background:#f7fbfc;border-color:#cde5ea}
+.pane-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem .9rem;border-bottom:1px solid #e3edf5;background:#f3f8fc;font-size:13px;color:#1b3b5d}
+.source-pane .pane-head{background:#ecf7f8;border-bottom-color:#d4e8ec;color:#144d5c}
+.pane-body{padding:.85rem .95rem;max-height:340px;overflow-y:auto;font-size:13.5px;line-height:1.7}
+.pane-subhead{margin:.5rem 0 .25rem;font-size:13.5px;color:#1b4668}
+.pane-subhead:first-child{margin-top:0}
+.kw-mark{background:#fff0b3;color:#6b4500;padding:0 3px;border-radius:4px;font-weight:600}
+.assess-summary{margin:.55rem 0 .8rem;padding:.75rem .9rem;border:1px solid #dfe9f2;border-radius:12px;background:#f9fcff}
+.assess-track{display:flex;height:8px;border-radius:999px;background:#e7eff7;overflow:hidden;margin-bottom:.5rem}
+.assess-track i{display:block;height:100%;transition:width .25s ease}
+.seg-mastered{background:#129c85}
+.seg-unsure{background:#e59d2c}
+.seg-missed{background:#d94a63}
+.assess-legend{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;font-size:12.5px}
+.legend-counts{display:flex;flex-wrap:wrap;gap:.75rem;font-variant-numeric:tabular-nums}
+.c-mastered{color:#0e7a68}
+.c-unsure{color:#a86b08}
+.c-missed{color:#b62c46}
+.assessment-card{padding:12px 14px;margin:.45rem 0;border:1px solid #e1ebf4;border-radius:12px;background:#fff;transition:border-color .15s,background .15s}
+.assessment-card.rated-mastered{border-color:#a8dfd6;background:#f5fcfb}
+.assessment-card.rated-unsure{border-color:#efd49d;background:#fffcf4}
+.assessment-card.rated-missed{border-color:#f0bcc7;background:#fff7f8}
+.assessment-label{display:flex;align-items:baseline;gap:.5rem;min-width:0;flex:1 1 220px}
+.point-no{font-size:11px;font-weight:700;color:#547091;background:#edf3fa;padding:2px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.segments button.rate-mastered.chosen{background:#0f8f7b;color:#fff}
+.segments button.rate-unsure.chosen{background:#d98b18;color:#fff}
+.segments button.rate-missed.chosen{background:#c93a54;color:#fff}
+.weak-card-cta{border-color:#98c4f4;background:#eef5ff;color:#1750b0}
+.weak-targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:.5rem 0}
+.weak-targets label{margin:0}
+.weak-draft-list{display:grid;gap:.65rem;max-height:280px;overflow-y:auto;margin:.6rem 0}
+.weak-draft-card{padding:.65rem .8rem;border:1px solid #dce7f0;border-radius:10px;background:#f9fcff;display:grid;gap:.4rem}
+.weak-draft-card label{margin:0}
+.weak-done{display:grid;gap:.85rem}
+@media(max-width:820px){.workbench-split{grid-template-columns:1fr}.weak-targets{grid-template-columns:1fr}}
+@media(max-width:370px){.material-filters{grid-template-columns:1fr}}
+</style>

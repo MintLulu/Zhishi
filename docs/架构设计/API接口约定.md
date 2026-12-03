@@ -1,13 +1,13 @@
-# 智识有方 API 接口契约（V1）
+# 智识有方 API 接口契约（V3.0 核心约定）
 
-- 状态：团队评审稿，尚待产品负责人和架构负责人确认
+- 状态：V3.0 集成实现的核心约定，扩展字段、实际路由与响应结构见 openapi.yaml。产品待确认项继续由团队协调。
 - 适用范围：F1 注册/登录/入班、F2 材料/版本/关键词、F3 复述/自评/薄弱点，以及管理端必要的班级与掌握情况查询
 - API 前缀：/api/v1
 - 技术基线：Spring Boot 3.5、Spring Security、JDBC、Flyway、MySQL 8
 - 对应数据基线：server/src/main/resources/db/migration/V1__initial_schema.sql
-- 机器可读契约：同目录 openapi.yaml
+- 机器可读契约见 [OpenAPI](openapi.yaml)。
 
-> 本文件是客户端、服务端共同遵守的接口契约，不代表接口已经实现。未实现的接口不得在进度报告中写成“已完成”。若实现与本契约冲突，先提出变更并更新文档，不允许客户端和服务端各自猜字段。
+> 本文件保留团队 F1–F3 核心业务规则。F3 v0.2 的完整 HTTP 请求和 Dify 部署约定见 [V3 扩展接口](V3扩展接口.md#f3-v02-两段复述与自评)。
 
 ## 1. 本期范围与核心规则
 
@@ -39,7 +39,7 @@
 4. 每个材料版本是历史快照。创建新版本不得覆盖旧版本正文、知识点、复述或自评。
 5. 已有复述关联的材料版本及其知识点集合不得原地删除或改写。需要调整内容或知识点时创建新材料版本。
 6. student_keyword 是“用户 + 材料版本”维度的个人数据，不向同班学生或教师公开。
-7. CHALLENGE 挑战模式不得主动展示关键词、提示词或参考答案；HINT 提示模式才允许逐步展示本人设置的关键词。
+7. HINT 提示模式可逐步展示本人设置的关键词。F3 v0.2 的 CHALLENGE 挑战先独立复述，封存后才可在补充阶段查看本次冻结的本人关键词。旧挑战仍为单段且不展示关键词。
 8. 薄弱点只根据已完成复述的自评计算。默认规则：每个用户、每个知识点取最近一次 COMPLETED 复述的自评；结果为 MISSED 或 UNSURE 时列入当前薄弱点，结果为 MASTERED 时从当前薄弱点列表移除，但保留历史自评。
 9. 教师端只返回班级范围内的聚合自评状态，不返回学生复述正文、草稿、个人关键词或私人笔记。
 10. AUTO 解析失败不得丢弃原材料；必须允许用户转为 MANUAL 手动维护知识点。
@@ -314,7 +314,7 @@ parseStatus：
 - READY：知识点已确认，可复述。
 - PROCESSING_FAILED：解析失败，材料正文仍保留，可切换 MANUAL。
 
-AUTO 解析必须由服务端执行；客户端不得直接持有模型密钥。当前仓库只有 KnowledgePointParser 接口，没有真实解析实现，因此 AUTO 在真实解析器接入前不得伪装成功；失败时提供 MANUAL 兜底。
+AUTO 解析必须由服务端执行；客户端不得直接持有模型密钥。当前通过 KnowledgePointParser 接入零外部依赖的本地启发式提取器，依次优先标题/列表、定义等重点句、段落主题句。每条 4–120 字，去重后目标 3–15 条（硬上限 20），不足 3 条时返回实际数量，避免编造或重复补足。成功进入 AWAITING_CONFIRMATION，人工确认前禁止复述；失败提供 MANUAL 兜底。确认时保留既有条目 id 与 AUTO 来源，仍含 AUTO 条目的版本保留 parseMode=AUTO；全手动或空列表转为 MANUAL。
 
 ### 5.7 我的关键词（学生私有）
 
@@ -333,7 +333,7 @@ AUTO 解析必须由服务端执行；客户端不得直接持有模型密钥。
 - 每项去除首尾空白，长度 1 至 120；去重后保存。
 - 空数组表示清空本人关键词。
 - 关键词不等于知识点，不作为掌握程度或薄弱点的判断依据。
-- CHALLENGE 页面不得请求或展示关键词；HINT 页面可以按渐进提示规则读取并逐步展示。
+- HINT 页面按渐进提示规则使用此词表。F3 v0.2 挑战页面只在首轮封存后通过该次复述的 `challenge-keywords` 读取快照。
 
 ## 6. 复述、自评与薄弱点（F3）
 
@@ -346,49 +346,56 @@ AUTO 解析必须由服务端执行；客户端不得直接持有模型密钥。
     {
       "versionId": "UUID",
       "mode": "HINT",
+      "flow": "F3_V02",
       "body": ""
     }
 
-mode：HINT（提示模式）或 CHALLENGE（挑战模式）。
+`mode` 为 `HINT`（提示模式）或 `CHALLENGE`（挑战模式）。新客户端用 `flow=F3_V02` 启用新版流程。省略 `flow` 时沿用旧单段流程。
 
 规则：
 - versionId 必须处于 READY，且至少有一个知识点。
 - 复述归属用户从 token 获取。
-- 创建时固定 versionId 和 mode。
-- 初始 state 为 DRAFT，revision 从 1 开始。
+- 创建时固定 `versionId`、`mode` 和 `flow`。复用客户端 UUID 重试时三者须一致。
+- 初始 `state` 和 `stage` 均为 `DRAFT`，`revision` 从 1 开始。
 
 ### 6.2 查看和保存复述
 
+**GET /recitations**
+
+返回本人在所选班级的复述摘要。传入 `classId` 时校验该班级权限。未指定时使用当前班级。新版挑战在补充阶段的列表状态仍为 `DRAFT`，可通过详情读取实际阶段。
+
 **GET /recitations/{recitationId}**
 
-仅本人可读取复述正文及自评；教师端不得调用此接口读取学生私人正文。
+本人可读取复述正文及自评。列表摘要和详情通过 `flow` 识别新版记录。详情用 `stage` 表示 `DRAFT`、`SUPPLEMENT`、`ASSESS` 或 `COMPLETE`，用 `state` 表示 `DRAFT` 或 `COMPLETED`。新版挑战用 `body`、`supplementBody` 分别返回独立段与补充段。
 
 **PATCH /recitations/{recitationId}**
 
 请求：
 
     {
+      "flow": "F3_V02",
       "revision": 1,
       "body": "我对该知识点的解释……"
     }
 
 规则：
-- 仅 DRAFT 可修改。
-- revision 必须等于服务端当前值；保存成功 revision + 1。
-- revision 不匹配返回 409 REVISION_CONFLICT，客户端应提示刷新/恢复，不得静默覆盖其他设备的新内容。
-- COMPLETED 复述不可修改；需要重新复述时创建新记录。
+- `DRAFT` 阶段用 `body` 保存正文。新版挑战用 `seal-first` 封存独立段并进入 `SUPPLEMENT`，之后仅能保存 `supplementBody`，允许补充为空。
+- 新版 `PATCH` 和 `/evaluate` 必须同时提交 `flow=F3_V02` 与当前 `revision`。保存未提交的输入后，使用最新 `revision` 进入 `ASSESS`。进入该阶段时冻结正文，挑战须已封存且两段至少一段有有效文字。
+- 保存成功时 `revision` 加 1。版本冲突返回 `409 REVISION_CONFLICT`，客户端保留本地输入，经学生确认后可重新加载服务端内容。
+- 新版删除请求带查询参数 `flow=F3_V02`。
 
 ### 6.3 按知识点自评
 
 **GET /recitations/{recitationId}/assessments**
 
-返回当前复述已保存的自评条目。
+新版读写均返回 `{items, revision}`，旧版返回 `{items}`。
 
 **PUT /recitations/{recitationId}/assessments**
 
 请求：
 
     {
+      "revision": 4,
       "items": [
         { "knowledgePointId": "UUID", "result": "MASTERED" },
         { "knowledgePointId": "UUID", "result": "UNSURE" },
@@ -403,20 +410,21 @@ result 只允许：
 
 规则：
 - 每个 knowledgePointId 必须属于该复述的 versionId。
-- 一个复述中同一知识点只能有一条自评；重复提交按整体替换处理。
-- 仅 DRAFT 复述可修改自评。
-- 不允许从关键词命中自动生成 MASTERED。
+- 每个知识点只允许一条自评。每次保存整体替换自评集合，允许部分保存。
+- 新版仅在 `ASSESS` 阶段可保存，请求需包含当前 `revision`。成功后返回更新后的 `revision`。旧版保存无需传 `revision`。
+- 预评和文字对话给出可由学生确认的建议。关键词命中无自评含义。
 - 当前 V1 数据模型没有自评文字备注字段；如产品需要备注，应先增加 Flyway 迁移并更新契约，不能让客户端发送后静默丢弃。
 
 ### 6.4 完成复述
 
 **POST /recitations/{recitationId}/complete**
 
-请求体为空。
+新版先保存所有自评，再用保存回执中的 `revision` 提交 `{"revision": 5}`。旧版可省略请求体，并保留旧客户端的 `ratings` 兼容写法。
 
-服务端在单一事务内校验：
-1. 当前用户是复述所有者，复述状态为 DRAFT。
-2. body 非空。
+服务端在单一事务内完成校验。
+
+1. 当前用户是复述所有者，复述状态为 `DRAFT`。新版要求 `ASSESS` 阶段、当前 `revision` 且拒绝 `ratings`。
+2. 单段正文须有有效文字，新版挑战须至少有一段有有效文字。
 3. 该版本至少有一个知识点。
 4. 该版本全部知识点均有且仅有一条有效自评。
 5. 所有自评知识点均属于该版本。
@@ -451,26 +459,11 @@ result 只允许：
 
 教师必须具有目标班级 ACTIVE 的 TEACHER 成员关系；ADMIN 可管理班级元数据。任何 classId 都必须在服务端重新校验，不能只依赖前端隐藏菜单。
 
-## 8. F3 Agent 可选接口
+## 8. F3 AI 建议
 
-**POST /recitations/{recitationId}/agent**
+新版本人在 `ASSESS` 阶段可以提交当前 `revision`，调用 `/recitations/{recitationId}/preassessment` 生成逐点建议，或调用同一记录的 `/assessment-chat` 询问理由、明确指定改档或请求重新判读。AI 响应供学生查看、采纳或撤销。只有学生提交的自评可写入记录，完成后才计入薄弱点。
 
-这是可选增强能力，不阻塞 F1-F3 基础流程。请求示例：
-
-    {
-      "action": "THINKING_PROMPT",
-      "knowledgePointId": "UUID",
-      "userText": "我目前的解释……"
-    }
-
-action 建议值：THINKING_PROMPT、FOLLOW_UP、STRUCTURE_FEEDBACK。
-
-规则：
-- Flutter 不直接调用第三方模型，不持有模型密钥；统一由服务端 Agent Adapter 调用。
-- Agent 输出是辅助建议，不是自评结果，不得自动写入 MASTERED/MISSED/UNSURE。
-- CHALLENGE 模式不得返回关键词或完整参考答案；提示模式也应遵守用户主动请求的提示层级。
-- Agent 超时或不可用时返回 AGENT_UNAVAILABLE，基础复述、自评、薄弱点流程仍可正常使用。
-- 记录 Agent 输入输出前必须遵守隐私和数据最小化原则；是否持久化由产品负责人确认。
+历史记录继续使用 `POST /recitations/{recitationId}/agent` 或 `POST /ai/recitations/{id}` 请求旧版建议。新版记录调用这两个旧入口时返回冲突。模型密钥仅由服务端读取，配置和失败响应见 [V3 扩展接口](V3扩展接口.md#dify-工作流与部署)。
 
 ## 9. 权限矩阵
 
@@ -510,7 +503,7 @@ action 建议值：THINKING_PROMPT、FOLLOW_UP、STRUCTURE_FEEDBACK。
 | Token 方案与期限 | Bearer access token + 可轮换 refresh token；建议 15 分钟/7 天 | 卢跃钧、李泽文 |
 | 知识点完成门槛 | 当前版本全部知识点均须自评 | 刘名芝、卢跃钧 |
 | 薄弱点算法 | 最近一次已完成复述自评为 MISSED/UNSURE | 刘名芝 |
-| AUTO 解析 | 先保留接口边界，真实解析器未接入前允许 MANUAL 完成流程 | 戚景塬、卢跃钧 |
+| AUTO 解析 | 本地启发式提取后人工确认，失败允许 MANUAL 完成流程 | 戚景塬、卢跃钧 |
 | Agent 行为与数据留存 | 可选增强，不得替代自评；是否保存对话需另行确认 | 刘名芝、戚景塬 |
 | 教师查看范围 | 只看班级聚合状态，不看学生复述正文/草稿/个人关键词 | 刘名芝、卢跃钧 |
 
@@ -524,7 +517,7 @@ action 建议值：THINKING_PROMPT、FOLLOW_UP、STRUCTURE_FEEDBACK。
 4. 创建材料和首个版本，验证 classId、sourceType、visibility。
 5. 创建第二个版本，确认旧版本正文、知识点及历史复述不变。
 6. 设置本人关键词；切换账号确认其他学生无法读取。
-7. HINT 模式逐步显示提示；CHALLENGE 模式不展示关键词。
+7. HINT 模式逐步显示提示。新版挑战在封存前无关键词和 AI 提示，封存后可请求关键词快照。
 8. 创建复述草稿、保存正文、刷新后恢复。
 9. 按该版本每个知识点提交 MASTERED/MISSED/UNSURE 自评。
 10. 未完成全部自评时完成接口必须拒绝；完成后状态变为 COMPLETED。
