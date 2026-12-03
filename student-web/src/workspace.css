@@ -223,20 +223,20 @@ input:focus, textarea:focus, select:focus {
 [data-theme=dark] .timer-stage { background: #182b36; }
 [data-theme=dark] .notice { background: #1c3f38; color: #c6f6e3; border-color: #2d6256; }
 [data-theme=dark] .error { background: #4a2634; color: #f8d2df; border-color: #6b394b; }
-[data-theme=dark] :is(.workbench-pane, .follow-up-deck, .assess-summary, .assessment-card, .points-preview, .kp-card, .weak-draft-card, .entry, .card-face) {
+html[data-theme=dark] .workspace :is(.workbench-pane, .follow-up-deck, .assess-summary, .assessment-card, .points-preview, .kp-card, .weak-draft-card, .entry, .card-face) {
   background: #1a2934;
   border-color: var(--line);
   color: var(--ink);
 }
-[data-theme=dark] :is(.pane-head, .prompt-card, .feynman-guide, .back-question, .result-card, .detail-card) {
+html[data-theme=dark] .workspace :is(.pane-head, .prompt-card, .feynman-guide, .back-question, .result-card, .detail-card) {
   background: #203442;
   border-color: var(--line);
   color: var(--ink);
 }
-[data-theme=dark] .md-view { color: var(--ink); }
-[data-theme=dark] .md-view :is(h1, h2, h3, h4) { color: #eef7fb; border-color: var(--line); }
-[data-theme=dark] .md-view code { background: #243949; color: #99e8f5; }
-[data-theme=dark] .md-quote { background: #1d3140; color: var(--secondary-ink); }
+html[data-theme=dark] .workspace .md-view { color: var(--ink); }
+html[data-theme=dark] .workspace .md-view :is(h1, h2, h3, h4) { color: #eef7fb; border-color: var(--line); }
+html[data-theme=dark] .workspace .md-view code { background: #243949; color: #99e8f5; }
+html[data-theme=dark] .workspace .md-quote { background: #1d3140; color: var(--secondary-ink); }
 [data-theme=dark] .admin-workspace {
   --el-bg-color: var(--paper); --el-bg-color-overlay: var(--paper); --el-fill-color-blank: var(--paper);
   --el-fill-color-light: var(--soft); --el-text-color-primary: var(--ink); --el-text-color-regular: var(--secondary-ink);
@@ -336,3 +336,34 @@ input:focus, textarea:focus, select:focus {
   .planner-aside { grid-template-columns: minmax(0, 1fr); }
   [data-type-size=large] .main-nav a { font-size: 11px; }
 }
+/* Keep component surfaces and their text paired when scoped styles load after the theme. */
+html[data-theme=dark] .workspace :is(.coach, .insight, .insight-grid article, .card-face, .accuracy-ring > div) {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme=dark] .workspace :is(.coach li, .step-chip:not(.active):not(.done), .kp-btn, .kp-empty, .tool-btn, .circle-panel .highlight) {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme=dark] .workspace :is(.coach summary, .insight h3, .keyword-report, .follow-up-deck h3, .prompt-question, .pane-head, .pane-subhead, .front-body .md-view, .back-question strong, .drill-counters strong, .drill-summary h3, .accuracy-ring strong, .growth h3, .result-card strong, .result-card span) {
+  color: var(--ink);
+}
+html[data-theme=dark] .workspace :is(.coach li span, .prompt-order, .drill-counters, .face-tip, .back-question small, .hotkey-bar, .accuracy-ring small, .detail-card small) {
+  color: var(--secondary-ink);
+}
+html[data-theme=dark] .workspace :is(.kp-btn:hover:not(:disabled), .tool-btn:hover:not(:disabled)) {
+  background: #263d4a;
+  border-color: var(--accent);
+  color: #9df4e2;
+}
+html[data-theme=dark] .workspace .kp-btn.danger:hover:not(:disabled) {
+  background: #4a2634;
+  border-color: #9f5a6d;
+  color: #ffd2de;
+}
+html[data-theme=dark] .workspace .timer-panel[data-ambient="FOREST"] .timer-stage { background: #182b36; }
+html[data-theme=dark] .workspace .weak-count strong, html[data-theme=dark] .workspace .c-unsure { color: #ffd288; }
+html[data-theme=dark] .workspace .c-mastered { color: #86e3c7; }
+html[data-theme=dark] .workspace .c-missed { color: #ffadbc; }
