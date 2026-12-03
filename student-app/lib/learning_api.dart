@@ -440,11 +440,23 @@ class LearningApi {
     },
   ) as Json);
 
-  Future<List<RecitationSummary>> drafts(String classId) async =>
-      _objects(await _api.call('/recitations', query: {'classId': classId}))
-          .map(RecitationSummary.fromJson)
-          .where((record) => record.isDraft)
-          .toList();
+  Future<List<RecitationSummary>> drafts(String classId) async {
+    final records = <RecitationSummary>[];
+    final seenCursors = <String>{};
+    String? cursor;
+    do {
+      final page = await _api.call(
+        '/recitations/drafts',
+        query: {'classId': classId, if (cursor != null) 'cursor': cursor},
+      ) as Json;
+      records.addAll(_objects(page).map(RecitationSummary.fromJson));
+      cursor = page['nextCursor'] as String?;
+      if (cursor != null && !seenCursors.add(cursor)) {
+        throw ApiException(0, 'INVALID_RESPONSE', '复述草稿列表响应异常，请重试。');
+      }
+    } while (cursor != null);
+    return records;
+  }
 
   Future<Recitation> recitation(String id) async =>
       Recitation.fromJson(await _api.call('/recitations/$id') as Json);

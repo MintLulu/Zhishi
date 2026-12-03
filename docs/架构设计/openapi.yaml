@@ -1726,6 +1726,63 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /recitations/drafts:
+    get:
+      tags:
+      - Recitations
+      summary: 分页查询本班未完成的复述摘要
+      operationId: getrecitationDraftSummaries
+      description: 本人、有效班级成员。每页最多 100 条，按更新时间和 ID 倒序。包含首轮、补充和待自评。
+      parameters:
+      - name: classId
+        in: query
+        schema: *id001
+        description: 省略时使用当前班级。
+      - name: cursor
+        in: query
+        schema:
+          type: string
+        description: 第一页省略，继续时传回上一页的 nextCursor。
+      - name: X-Class-Id
+        in: header
+        schema: *id001
+        description: 当前班级作用域。
+      responses:
+        '200':
+          description: 请求成功。最后一页或空页的 nextCursor 为 null。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code:
+                    type: string
+                    enum: [OK]
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [items, nextCursor]
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: '#/components/schemas/RecitationListItem'
+                      nextCursor:
+                        type: string
+                        nullable: true
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
   /recitations/{recitationId}:
     delete:
       tags:
