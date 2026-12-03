@@ -25,6 +25,10 @@ class _LiveTransport extends http.BaseClient {
   final Zone _zone;
   final IOClient _io;
   final trace = <_Request>[];
+  bool interruptSeal = false;
+  int droppedSealReplies = 0;
+  int blockedSealReads = 0;
+  String? _blockSealRead;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -37,9 +41,21 @@ class _LiveTransport extends http.BaseClient {
         body: raw.isEmpty ? null : jsonDecode(raw) as Json
       ));
     }
+    if (request.method == 'GET' && path == _blockSealRead) {
+      _blockSealRead = null;
+      blockedSealReads++;
+      throw http.ClientException('Test kept the client offline for the first lookup', request.url);
+    }
     // The widget test uses a fake clock. The actual socket lives in the real zone.
     final response = await _zone
         .run(() async => http.Response.fromStream(await _io.send(request)));
+    if (interruptSeal && request.method == 'POST' &&
+        path.endsWith('/seal-first') && response.statusCode == 200) {
+      interruptSeal = false;
+      droppedSealReplies++;
+      _blockSealRead = path.substring(0, path.length - '/seal-first'.length);
+      throw http.ClientException('Test dropped the successful seal response', request.url);
+    }
     return http.StreamedResponse(
       Stream.value(response.bodyBytes),
       response.statusCode,
@@ -105,6 +121,7 @@ Future<void> _choose(
 void main() {
   const endpoint = String.fromEnvironment('ZHISHI_TEST_API_URL');
   const joinCode = String.fromEnvironment('ZHISHI_TEST_JOIN_CODE');
+  const interruptSeal = bool.fromEnvironment('ZHISHI_TEST_INTERRUPT_SEAL');
   final disabled = endpoint.isEmpty || joinCode.isEmpty;
 
   testWidgets(
@@ -191,7 +208,16 @@ void main() {
     const firstText = '互斥锁同一时刻只能由一个线程持有。';
     await _editIme(tester, first,
         before: '互斥锁同一时刻只能由一个线程吃有。', after: firstText);
+    fixture.transport.interruptSeal = interruptSeal;
     await _tap(tester, find.text('完成首轮，看提示'));
+    if (interruptSeal) {
+      await _visible(tester, find.textContaining('暂时无法确认'));
+      expect(fixture.transport.droppedSealReplies, 1);
+      expect(fixture.transport.blockedSealReads, 1);
+      expect(tester.widget<TextField>(first).controller!.text, firstText);
+      expect(find.text('等待环'), findsNothing);
+      await _tap(tester, find.text('核对封存状态'));
+    }
     await _visible(tester, find.text('等待环'));
     expect(find.text(firstText), findsOneWidget);
     expect(find.widgetWithText(TextField, '独立复述'), findsNothing);
@@ -205,6 +231,19 @@ void main() {
     expect(seal, greaterThanOrEqualTo(0));
     expect(keywords, greaterThan(seal));
     expect(stageTrace[seal].body?['body'], firstText);
+    if (interruptSeal) {
+      expect(stageTrace.where((r) => r.path.endsWith('/seal-first')), hasLength(1));
+      expect(stageTrace.where((r) => r.path.endsWith('/challenge-keywords')), hasLength(1));
+      expect(stageTrace[seal + 1].method, 'GET');
+      expect(stageTrace[seal + 1].path, draftPath);
+      expect(stageTrace[seal + 2].method, 'GET');
+      expect(stageTrace[seal + 2].path, draftPath);
+      expect(keywords, seal + 3);
+      final stored = (await tester.runAsync(() => fixture.learning.recitation(id)))!;
+      expect(stored.isSupplement, isTrue);
+      expect(stored.revision, (stageTrace[seal].body?['revision'] as int) + 1);
+      expect(stored.body, firstText);
+    }
 
     await tester.enterText(find.widgetWithText(TextField, '后续补充'), '两个线程互相等代。');
     await tester.pump();

@@ -170,6 +170,211 @@ void main() {
     expect(find.widgetWithText(TextField, '后续补充'), findsOneWidget);
   });
 
+  for (final skipFirst in [false, true]) {
+    testWidgets('recovers a lost seal reply from matching detail (skip: $skipFirst)',
+        (tester) async {
+      const first = '互斥锁同一时刻只能由一个线程持有。';
+      final requests = <String>[];
+      var submitted = false;
+      await _open(tester, (request) async {
+        final path = request.url.path;
+        requests.add(path);
+        switch (path) {
+          case _detail:
+            if (!submitted) return envelope(_record());
+            return envelope(_record(
+              stage: 'SUPPLEMENT',
+              revision: 3,
+              body: skipFirst ? '' : first,
+              supplement: '已从另一端补充。',
+            ));
+          case '$_detail/seal-first':
+            expect(jsonDecode(request.body), {
+              'revision': 1,
+              'body': skipFirst ? '' : '  $first  ',
+              'skipFirst': skipFirst,
+            });
+            submitted = true;
+            if (skipFirst) throw TimeoutException('response lost');
+            throw http.ClientException('response lost');
+          case '$_detail/challenge-keywords':
+            return envelope({'terms': ['等待环']});
+          default:
+            fail('Unexpected request: $request');
+        }
+      });
+
+      if (!skipFirst) {
+        await tester.enterText(find.byType(TextField), '  $first  ');
+        await tester.pump();
+      }
+      await _tap(tester, skipFirst ? '暂时想不起来，看提示' : '完成首轮，看提示');
+      expect(find.widgetWithText(TextField, '独立复述'), findsNothing);
+      final supplement = find.widgetWithText(TextField, '后续补充');
+      expect(tester.widget<TextField>(supplement).controller!.text, '已从另一端补充。');
+      if (!skipFirst) expect(find.text(first), findsOneWidget);
+      expect(find.text('等待环'), findsOneWidget);
+      expect(requests, [_detail, '$_detail/seal-first', _detail, '$_detail/challenge-keywords']);
+    });
+  }
+
+  for (final readback in ['DRAFT', 'OFFLINE', 'UNKNOWN', 'MISMATCH', 'ASSESS']) {
+    testWidgets('a lost seal reply preserves local input on $readback',
+        (tester) async {
+      const local = '\u00a0互斥锁保护共享资源。';
+      final requests = <String>[];
+      var submitted = false;
+      await _open(tester, (request) async {
+        final path = request.url.path;
+        requests.add(path);
+        if (path == '$_detail/seal-first') {
+          submitted = true;
+          throw http.ClientException('response lost');
+        }
+        if (readback == 'ASSESS') {
+          if (path == _pointsPath) return envelope({'items': [_point('p1', '互斥')]});
+          if (path == _assessments || path == _preassessment) {
+            return envelope({'revision': 2, 'items': [], 'available': false});
+          }
+        }
+        expect(path, _detail);
+        if (!submitted || readback == 'DRAFT') return envelope(_record());
+        if (readback == 'OFFLINE') throw http.ClientException('still offline');
+        return envelope(_record(
+          stage: readback == 'MISMATCH' ? 'SUPPLEMENT' : readback,
+          revision: 2,
+          body: readback == 'ASSESS' ? local : '互斥锁保护共享资源。',
+        ));
+      });
+
+      await tester.enterText(find.byType(TextField), local);
+      await tester.pump();
+      await _tap(tester, '完成首轮，看提示');
+      final editor = find.widgetWithText(TextField, '独立复述');
+      expect(tester.widget<TextField>(editor).controller!.text, local);
+      expect(find.widgetWithText(TextField, '后续补充'), findsNothing);
+      expect(requests, [_detail, '$_detail/seal-first', _detail]);
+      if (readback == 'MISMATCH' || readback == 'ASSESS') {
+        expect(find.text('重新加载服务器草稿'), findsOneWidget);
+        if (readback == 'ASSESS') {
+          await _tap(tester, '重新加载服务器草稿');
+          await _tap(tester, '重新加载');
+          expect(find.text('已自评 0 / 1 项'), findsOneWidget);
+          expect(editor, findsNothing);
+          expect(requests.where((path) => path.endsWith('/seal-first')), hasLength(1));
+          expect(requests.where((path) => path.endsWith('/challenge-keywords')), isEmpty);
+        }
+      } else {
+        expect(
+          find.textContaining(readback == 'DRAFT' ? '尚未封存' : '暂时无法确认'),
+          findsOneWidget,
+        );
+        expect(find.text('重新加载服务器草稿'), findsNothing);
+      }
+    });
+  }
+
+  for (final reopened in ['SUPPLEMENT', 'DRAFT', 'EDITED', 'DRAFT_EDITED']) {
+    testWidgets('an unconfirmed seal checks rather than rewriting on reconnect ($reopened)',
+        (tester) async {
+      const first = '首轮原文。';
+      const newerText = '首轮原文。联网前新加的话。';
+      final stillDraft = reopened == 'DRAFT' || reopened == 'DRAFT_EDITED';
+      final latest = reopened == 'DRAFT_EDITED' ? newerText : first;
+      final requests = <String>[];
+      var posts = 0;
+      var online = true;
+      await _open(tester, (request) async {
+        final path = request.url.path;
+        requests.add(path);
+        switch (path) {
+          case _detail:
+            if (!online) throw http.ClientException('offline read');
+            if (posts == 0 || stillDraft) return envelope(_record());
+            return envelope(_record(stage: 'SUPPLEMENT', revision: 2, body: first));
+          case '$_detail/seal-first':
+            posts++;
+            if (posts == 1) {
+              online = false;
+              throw http.ClientException('offline after seal');
+            }
+            expect(stillDraft, isTrue);
+            expect(jsonDecode(request.body), {
+              'body': latest, 'revision': 1, 'skipFirst': false,
+            });
+            return envelope(_record(stage: 'SUPPLEMENT', revision: 2, body: latest));
+          case '$_detail/challenge-keywords':
+            return envelope({'terms': ['等待环']});
+          default:
+            fail('Unexpected request: $request');
+        }
+      });
+
+      final editor = find.widgetWithText(TextField, '独立复述');
+      await tester.enterText(editor, first);
+      await tester.pump();
+      await _tap(tester, '完成首轮，看提示');
+      expect(requests, [_detail, '$_detail/seal-first', _detail]);
+      expect(find.textContaining('暂时无法确认'), findsOneWidget);
+      expect(tester.widget<TextField>(editor).controller!.text, first);
+      expect(tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '完成首轮，看提示'),
+      ).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, '保存草稿'),
+      ).onPressed, isNull);
+
+      final scope = find.ancestor(
+        of: editor,
+        matching: find.byWidgetPredicate((widget) => widget is PopScope),
+      ).first;
+      tester.widget<PopScope>(scope).onPopInvokedWithResult!(false, null);
+      await tester.pumpAndSettle();
+      expect(find.text('离开复述'), findsOneWidget);
+      expect(tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '保存并离开'),
+      ).onPressed, isNull);
+      await _tap(tester, '继续编辑');
+
+      await _tap(tester, '核对封存状态');
+      expect(posts, 1);
+      expect(requests.last, _detail);
+      expect(find.textContaining('暂时无法确认'), findsOneWidget);
+      if (reopened == 'EDITED' || reopened == 'DRAFT_EDITED') {
+        await tester.enterText(editor, newerText);
+        await tester.pump();
+        if (reopened == 'EDITED') {
+          await tester.enterText(editor, first);
+          await tester.pump();
+        }
+      }
+
+      online = true;
+      await _tap(tester, '核对封存状态');
+      expect(posts, 1);
+      if (stillDraft) {
+        expect(requests.where((p) => p.endsWith('/challenge-keywords')), isEmpty);
+        expect(tester.widget<TextField>(editor).controller!.text, latest);
+        expect(find.text('重新加载服务器草稿'), findsNothing);
+        expect(tester.widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, '保存草稿'),
+        ).onPressed, isNotNull);
+        expect(find.textContaining('尚未封存'), findsOneWidget);
+        expect(find.text('核对封存状态'), findsNothing);
+        await _tap(tester, '完成首轮，看提示');
+        expect(posts, 2);
+      } else if (reopened == 'EDITED') {
+        expect(requests.where((p) => p.endsWith('/challenge-keywords')), isEmpty);
+        expect(tester.widget<TextField>(editor).controller!.text, first);
+        expect(find.text('重新加载服务器草稿'), findsOneWidget);
+        return;
+      }
+      expect(find.widgetWithText(TextField, '后续补充'), findsOneWidget);
+      expect(find.text('等待环'), findsOneWidget);
+      expect(requests.where((p) => p.endsWith('/challenge-keywords')), hasLength(1));
+    });
+  }
+
   for (final status in [404, 409, 500]) {
     testWidgets(
         'seal failure $status retains independent text and reveals nothing',
