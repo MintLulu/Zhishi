@@ -71,6 +71,7 @@ jobs:
       DEMO_ADMIN_ACCOUNT: ci-admin
       DEMO_ADMIN_PASSWORD: Ci-Only-Admin-Password7!
       AUTH_ATTEMPTS_PER_MINUTE: '1000'
+      AI_ALLOW_LOOPBACK_HTTP: "true"
       TEST_URL: http://127.0.0.1:8080/api/v1
       TEST_CLASS_JOIN_CODE: CI-CLASS-ONLY
       TEST_OTHER_CLASS_JOIN_CODE: CI-OTHER-CLASS-ONLY
@@ -97,6 +98,9 @@ jobs:
             student-web/package-lock.json
             admin-web/package-lock.json
       - run: mvn -B -ntp -f server/pom.xml package -DskipTests
+      - name: Generate isolated database encryption key
+        shell: bash
+        run: printf 'AI_BYOK_MASTER_KEY=%s\n' "$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: Start isolated API
         shell: bash
         run: |
@@ -125,6 +129,7 @@ jobs:
             WHERE c.class_code_hash=SHA2('$TEST_OTHER_CLASS_JOIN_CODE',256);
           "
       - run: node scripts/test-integration.mjs
+      - run: node scripts/test-ai-settings.mjs
       - run: node scripts/test-regression.mjs
       - run: node scripts/test-image-lifecycle.mjs
       - run: npm --prefix student-web ci && npm --prefix admin-web ci

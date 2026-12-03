@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'ai_connection.dart';
 import 'api.dart';
 import 'learning_api.dart';
 import 'materials.dart';
@@ -513,6 +514,13 @@ class _HomeScreenState extends State<HomeScreen> {
     appBar: AppBar(
       title: const Text('智识有方'),
       actions: [
+        IconButton(
+          tooltip: 'AI 连接设置',
+          onPressed: widget.signingOut ? null : () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => AiConnectionPage(learning: widget.learning)),
+          ),
+          icon: const Icon(Icons.settings_outlined),
+        ),
         IconButton(
           tooltip: '退出登录',
           onPressed: widget.signingOut ? null : widget.onSignOut,

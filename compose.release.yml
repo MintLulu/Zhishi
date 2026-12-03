@@ -33,12 +33,9 @@ services:
       DEMO_JOIN_CODE: ${DEMO_JOIN_CODE:-}
       DEMO_ADMIN_ACCOUNT: ${DEMO_ADMIN_ACCOUNT:-}
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
-      AI_ENABLED: ${AI_ENABLED:-false}
-      AI_URL: ${AI_URL:-}
-      AI_KEY: ${AI_KEY:-}
-      AI_MODEL: ${AI_MODEL:-}
-      F3_DIFY_URL: ${F3_DIFY_URL:-https://api.dify.ai/v1/workflows/run}
-      F3_DIFY_API_KEY: ${F3_DIFY_API_KEY:-}
+      AI_BYOK_MASTER_KEY: ${AI_BYOK_MASTER_KEY:-}
+      AI_DIFY_WORKFLOW_KEY: ${AI_DIFY_WORKFLOW_KEY:-}
+      AI_ALLOW_LOOPBACK_HTTP: "false"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/health || exit 1"]
       interval: 10s

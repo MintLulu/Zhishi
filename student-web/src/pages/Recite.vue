@@ -68,7 +68,7 @@ const contentField = ref('')
 const pointsField = ref('')
 const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
-const aiEnabled = ref(false)
+const aiEnabled = ref<boolean>()
 const aiText = ref('')
 const aiBusy = ref(false)
 
@@ -281,7 +281,7 @@ async function load() {
   } catch(e) { error.value = message(e) }
   finally {
     loading.value = false
-    api<{enabled:boolean}>('/ai').then(result => aiEnabled.value=result.enabled).catch(() => {})
+    api<{enabled:boolean}>('/ai').then(result => aiEnabled.value=result.enabled).catch(() => aiEnabled.value=false)
   }
 }
 function normalize(item: ApiRecitation): RecitationDetail {
@@ -828,7 +828,9 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
       </div>
       <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
-      <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div><p v-if="aiText" class="pre">{{ aiText }}</p>
+      <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div>
+      <p v-else-if="aiEnabled === false && !enhancedRecord" class="muted">可在个人中心配置 AI 连接，也可继续手选自评。</p>
+      <p v-if="aiText" class="pre">{{ aiText }}</p>
       <div class="actions subhead">
         <button v-if="record.state!=='COMPLETE'" class="primary" :disabled="busy || !pointList.length || pointList.some(point=>!ratings[point.id])" @click="complete">提交自评</button>
         <template v-else>

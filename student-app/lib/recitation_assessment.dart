@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'ai_connection.dart';
 import 'api.dart';
 import 'learning_api.dart';
 import 'ui.dart';
@@ -527,6 +528,18 @@ class _RecitationAssessmentState extends State<RecitationAssessment> {
                 const SizedBox(height: 8),
                 if (_canUseAi && _preassessing) const Text('正在获取 AI 预评…'),
                 ErrorText(_preassessmentError),
+                if (_canUseAi && (_preassessmentError != null || _chatError != null))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => AiConnectionPage(learning: widget.learning),
+                        ),
+                      ),
+                      child: const Text('设置 AI 连接'),
+                    ),
+                  ),
                 if (_canUseAi &&
                     !_preassessing &&
                     _suggestions.length < points.length)

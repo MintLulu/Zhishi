@@ -1,3 +1,6 @@
+import { isSecureAiSettingsTransport } from './ai-settings'
+export type { AiProtocol, AiSettings } from './ai-settings'
+
 export type User = {
   id: string
   account: string
@@ -26,7 +29,7 @@ type Envelope = { code: string; message: string; data: unknown; details?: ErrorD
 const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
 const classIndependentPaths = new Set([
   '/auth/logout', '/auth/password', '/users/me', '/profile', '/classes/mine', '/classes/join',
-  '/admin/classes', '/settings', '/settings/export', '/settings/sessions',
+  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test',
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
@@ -130,7 +133,17 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     else sessionStorage.removeItem(storageKey + '.class')
   }
 
+  function canWriteAiSettings() {
+    return isSecureAiSettingsTransport(location.href, baseUrl.replace(/\/$/, '') + '/api/v1/ai/settings', window.isSecureContext)
+  }
+
   async function send(path: string, method: string, data: unknown, token: string, classId: string, accept: string) {
+    const settingsWrite = path === '/ai/settings' && method === 'PUT'
+    const assessment = path.startsWith('/ai/recitations/') || /^\/recitations\/[^/]+\/(?:agent|preassessment|assessment-chat)$/.test(path)
+    const timeout = assessment ? 55000 : path === '/ai/settings/test' ? 45000 : 8000
+    if (settingsWrite && !canWriteAiSettings()) {
+      throw new RequestError(0, '请通过 HTTPS 或本机回环地址连接智识有方后保存密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    }
     const headers = new Headers({ Accept: accept })
     if (token) headers.set('Authorization', 'Bearer ' + token)
     if (classId) headers.set('X-Class-Id', classId)
@@ -142,7 +155,8 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
         method,
         headers,
         body: form ? data : data === undefined ? undefined : JSON.stringify(data),
-        signal: AbortSignal.timeout(path.startsWith('/ai/') ? 20000 : 8000),
+        ...(settingsWrite ? { redirect: 'error' } : {}),
+        signal: AbortSignal.timeout(timeout),
       })
     } catch (error) {
       const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
@@ -257,7 +271,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
+  return { api, canWriteAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }

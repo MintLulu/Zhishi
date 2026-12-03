@@ -192,63 +192,32 @@ const enhanceAssess = await api(path + '/evaluate', { token, method: 'POST', bod
 assert.equal(enhanceAssess.stage, 'ASSESS');
 assert.deepEqual((await api(draftList, { token })).items.map(({id, state}) => ({id, state})),
   [{ id: challenge.id, state: 'ASSESS' }]);
-if (process.env.TEST_F3_DIFY_MODE === 'disabled') {
-  const unavailable = await api(path + '/preassessment', {
-    token, method: 'POST', body: { revision: enhanceAssess.revision }
-  });
-  assert.equal(unavailable.available, false);
-  assert.deepEqual(unavailable.items, []);
-  assert.equal(unavailable.revision, enhanceAssess.revision);
-  await api(path + '/preassessment', { token: peer.token, method: 'POST', status: 404, body: { revision: enhanceAssess.revision } });
-  const chatUnavailable = await api(path + '/assessment-chat', {
-    token, method: 'POST', body: { revision: enhanceAssess.revision, message: '把第一个改为掌握', selections: [] }
-  });
-  assert.equal(chatUnavailable.available, false);
-  assert.equal(chatUnavailable.kind, undefined);
-  assert.deepEqual((await api(path + '/assessments', { token })).items, []);
+const noAi = await api('/ai', { token });
+assert.deepEqual(noAi, { enabled: false });
+assert.deepEqual(await api('/ai', { token: peer.token }), { enabled: false });
+await api('/ai', { status: 401 });
+for (const alias of ['/ai/recitations/' + recitation.id, '/recitations/' + recitation.id + '/agent']) {
+  assert.equal((await api(alias, { token, method: 'POST' })).available, false);
+  await api(alias, { token: peer.token, method: 'POST', status: 404 });
 }
-if (process.env.TEST_F3_DIFY_MODE === 'fixture') {
-  const generation = await api(path + '/preassessment', { token, method: 'POST', body: { revision: enhanceAssess.revision } });
-  assert.equal(generation.available, true);
-  assert.deepEqual(generation.items, [{ knowledgePointId: point.id, result: 'UNSURE', reason: '提示后补出',
-    source: 'SUPPLEMENT', quote: '缓存可以复用数据。' }]);
-  const chat = (message, extras = {}, status = 200) => api(path + '/assessment-chat', {
-    token, method: 'POST', status, body: {
-      revision: enhanceAssess.revision, message, selections: [{ knowledgePointId: point.id, result: 'UNSURE' }], ...extras
-    }
-  });
-  const forgedExplanation = await chat('为什么第一个是存疑？');
-  assert.equal(forgedExplanation.available, false);
-  assert.equal(forgedExplanation.result, undefined);
-  const proposedChange = await chat('把第一个改成掌握');
-  assert.equal(proposedChange.available, true);
-  assert.equal(proposedChange.kind, 'CHANGE');
-  assert.equal(proposedChange.result, 'MASTERED');
-  assert.equal(proposedChange.knowledgePointId, point.id);
-  assert.deepEqual((await api(path + '/assessments', { token })).items, []);
-
-  const fixture = process.env.TEST_F3_DIFY_FIXTURE_URL;
-  assert.ok(fixture, 'fixture mode uses an isolated stub');
-  const delayed = chat('请重新看第一个，阻塞回包', {}, 409);
-  let pending = false;
-  try {
-    for (let tries = 0; tries < 50 && !pending; tries++) {
-      pending = (await (await fetch(fixture + '/pending')).json()).pending;
-      if (!pending) await new Promise(resolve => setTimeout(resolve, 30));
-    }
-    assert.ok(pending, 'provider request reached controlled wait');
-    const newer = await api(path + '/assessments', {
-      token, method: 'PUT', body: { revision: enhanceAssess.revision, items: [] }
-    });
-    enhanceAssess.revision = newer.revision;
-  } finally {
-    await fetch(fixture + '/release', { method: 'POST' });
-  }
-  assert.equal((await delayed).code, 'REVISION_CONFLICT');
-  assert.equal((await api('/weak-points?classId=' + classId, { token }))
-      .items.find(item => item.knowledgePointId === point.id)?.latestResult, 'MISSED');
-  console.log('Passed offline F3 Workflow request, cited results, forged explanation and stale provider rejection');
-}
+const preassessmentBody = { revision: enhanceAssess.revision };
+const unavailable = await api(path + '/preassessment', { token, method: 'POST', body: preassessmentBody });
+assert.equal(unavailable.available, false);
+assert.deepEqual(unavailable.items, []);
+assert.equal(unavailable.revision, enhanceAssess.revision);
+await api(path + '/preassessment', { token: peer.token, method: 'POST', status: 404, body: preassessmentBody });
+assert.equal((await api(path + '/preassessment', {
+  token, method: 'POST', status: 409, body: { revision: enhanceAssess.revision - 1 }
+})).code, 'REVISION_CONFLICT');
+const chatBody = { revision: enhanceAssess.revision, message: '把第一个改为掌握', selections: [] };
+const chatUnavailable = await api(path + '/assessment-chat', { token, method: 'POST', body: chatBody });
+assert.equal(chatUnavailable.available, false);
+assert.equal(chatUnavailable.kind, undefined);
+assert.equal(chatUnavailable.revision, enhanceAssess.revision);
+await api(path + '/assessment-chat', { token: peer.token, method: 'POST', status: 404, body: chatBody });
+assert.deepEqual((await api(path + '/assessments', { token })).items, []);
+assert.equal((await api(path, { token })).revision, enhanceAssess.revision);
+console.log('Passed fresh-account AI fallback, route ownership and unchanged F3 draft');
 const selected = { knowledgePointId: point.id, result: 'MASTERED' };
 await api(path + '/assessments', { token, method: 'PUT', status: 400, body: { items: [selected] } });
 const partialDraft = await api(path + '/assessments', {

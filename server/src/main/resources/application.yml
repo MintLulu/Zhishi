@@ -30,11 +30,12 @@ app:
   study-min-seconds: ${STUDY_MIN_SECONDS:0}
   study-min-summary: ${STUDY_MIN_SUMMARY:0}
   study-lease-ms: ${STUDY_LEASE_MS:6000}
-  ai-enabled: ${AI_ENABLED:false}
-  ai-url: ${AI_URL:}
-  ai-key: ${AI_KEY:}
-  ai-model: ${AI_MODEL:}
-  f3-dify-url: ${F3_DIFY_URL:https://api.dify.ai/v1/workflows/run}
-  f3-dify-key: ${F3_DIFY_API_KEY:}
+  ai-byok-master-key: ${AI_BYOK_MASTER_KEY:}
+  ai-allow-loopback-http: ${AI_ALLOW_LOOPBACK_HTTP:false}
+  ai-dify-workflow-key: ${AI_DIFY_WORKFLOW_KEY:}
   auth-attempts-per-minute: ${AUTH_ATTEMPTS_PER_MINUTE:60}
   trusted-proxies: ${TRUSTED_PROXIES:}
+
+logging:
+  level:
+    org.apache.hc.client5.http: "OFF"

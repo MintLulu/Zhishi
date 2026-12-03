@@ -2,6 +2,7 @@ package cn.zhishi.learning;
 
 import cn.zhishi.ai.AiRequestLimit;
 import cn.zhishi.ai.DifyWorkflow;
+import cn.zhishi.ai.DifyWorkflow.Operation;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,9 +39,9 @@ public class AssessmentAssistant {
         int revision = integer(input, "revision", 1, Integer.MAX_VALUE - 1);
         var draft = assessmentDraft(id, revision);
         var points = materials.pointRows((String) draft.get("versionId"));
-        var request = request("PREASSESS", draft, points);
-        if (!workflow.configured()) return unavailable(revision, true, "AI 预评尚未配置，可继续手选");
-        var result = runWorkflow(request);
+        String owner = viewer().id();
+        if (!workflow.configured(owner)) return unavailable(revision, true, "AI 预评尚未配置，可继续手选");
+        var result = runWorkflow(owner, Operation.PREASSESS, request(draft, points));
         assessmentDraft(id, revision);
         if (result.isEmpty() || !result.get().path("items").isArray()) {
             return unavailable(revision, true, "AI 预评暂不可用，可重试或继续手选");
@@ -64,15 +65,16 @@ public class AssessmentAssistant {
         }
         var selections = Recitations.assessmentChoices(points, input.get("selections"));
         var scope = AssessmentWorkflowContract.chatScope(message, target, points);
-        if (!workflow.configured()) return unavailable(revision, false, "AI 对话尚未配置，可继续手选");
+        String owner = viewer().id();
+        if (!workflow.configured(owner)) return unavailable(revision, false, "AI 对话尚未配置，可继续手选");
 
-        var request = request("CHAT", draft, points);
+        var request = request(draft, points);
         request.put("message", message);
         request.put("selections", selectionItems(selections, scope.target()));
         request.put("allowedAction", scope.action());
         if (scope.target() != null) request.put("targetKnowledgePointId", scope.target());
         if (scope.result() != null) request.put("requestedResult", scope.result());
-        var result = runWorkflow(request)
+        var result = runWorkflow(owner, Operation.CHAT, request)
             .flatMap(reply -> AssessmentWorkflowContract.chatReply(reply, scope));
         assessmentDraft(id, revision);
         if (result.isEmpty()) return unavailable(revision, false, "AI 对话暂不可用，可重试或继续手选");
@@ -82,9 +84,8 @@ public class AssessmentAssistant {
         return reply;
     }
 
-    private Optional<JsonNode> runWorkflow(Map<String, Object> request) {
-        String userId = viewer().id();
-        return limits.run(userId, () -> workflow.run(workflow.anonymousUser(userId), request));
+    private Optional<JsonNode> runWorkflow(String owner, Operation operation, Map<String, Object> request) {
+        return limits.run(owner, () -> workflow.run(owner, operation, request));
     }
 
     private Map<String, Object> assessmentDraft(String id, int revision) {
@@ -98,10 +99,9 @@ public class AssessmentAssistant {
         return record;
     }
 
-    private static Map<String, Object> request(String operation, Map<String, Object> draft,
+    private static Map<String, Object> request(Map<String, Object> draft,
                                                List<Map<String, Object>> points) {
         var input = new LinkedHashMap<String, Object>();
-        input.put("operation", operation);
         input.put("mode", draft.get("mode"));
         input.put("reference", referenceExcerpt(content(draft, "content")));
         input.put("points", points.stream().map(point -> Map.of(
