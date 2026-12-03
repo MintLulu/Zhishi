@@ -36,16 +36,8 @@ class _ZhishiAppState extends State<ZhishiApp> {
       theme: ThemeData(
         colorScheme: scheme,
         useMaterial3: true,
+        platform: TargetPlatform.iOS,
         scaffoldBackgroundColor: const Color(0xFFF2F2F7),
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {
-            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-          },
-        ),
         appBarTheme: const AppBarTheme(
           centerTitle: true,
           elevation: 0,
