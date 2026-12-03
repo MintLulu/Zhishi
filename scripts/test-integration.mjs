@@ -161,10 +161,20 @@ const scoped = await api('/recitations?classId=' + classId, { token });
 const sealedSummary = scoped.find(item => item.id === challenge.id);
 assert.equal(sealedSummary?.flow, f3.flow);
 assert.equal(sealedSummary?.state, 'DRAFT');
+const draftList = '/recitations/drafts?classId=' + classId;
+const draftPage = await api(draftList, { token });
+assert.deepEqual(draftPage, { items: [sealedSummary], nextCursor: null });
+assert.deepEqual(Object.keys(draftPage.items[0]).sort(),
+  ['classId', 'flow', 'id', 'mode', 'state', 'title', 'updated', 'version', 'versionId']);
+assert.deepEqual(await api(draftList, { token: peer.token }), { items: [], nextCursor: null });
+for (const cursor of ['', 'invalid', '2147483648000|' + challenge.id]) {
+  await api(draftList + '&cursor=' + encodeURIComponent(cursor), { token, status: 400 });
+}
 const peerList = await api('/recitations?classId=' + classId, { token: peer.token });
 assert.ok(peerList.every(item => item.id !== challenge.id));
 if (otherClass) {
   await api('/recitations?classId=' + otherClass.classId, { token, status: 403 });
+  await api('/recitations/drafts?classId=' + otherClass.classId, { token, status: 403 });
 }
 await api('/ai/recitations/' + challenge.id, { token, method: 'POST', status: 409, body: {} });
 assert.deepEqual((await api(path + '/challenge-keywords', { token })).terms, ['cache']);
@@ -180,6 +190,8 @@ await api(path + '/evaluate', { token, method: 'POST', status: 409, body: { revi
 await api(path + '/evaluate', { token, method: 'POST', status: 400, body: f3 });
 const enhanceAssess = await api(path + '/evaluate', { token, method: 'POST', body: { revision: supplement.revision, ...f3 } });
 assert.equal(enhanceAssess.stage, 'ASSESS');
+assert.deepEqual((await api(draftList, { token })).items.map(({id, state}) => ({id, state})),
+  [{ id: challenge.id, state: 'ASSESS' }]);
 if (process.env.TEST_F3_DIFY_MODE === 'disabled') {
   const unavailable = await api(path + '/preassessment', {
     token, method: 'POST', body: { revision: enhanceAssess.revision }
@@ -260,6 +272,7 @@ assert.equal(stillWeak.items.find(item => item.knowledgePointId === point.id)?.l
 assert.equal(stillWeak.items.find(item => item.knowledgePointId === otherPoint.id)?.latestResult, 'UNSURE');
 const enhancedComplete = await api(path + '/complete', { token, method: 'POST', body: { revision: assessedDraft.revision } });
 assert.equal(enhancedComplete.state, 'COMPLETED');
+assert.equal((await api(draftList, { token })).items.some(item => item.id === challenge.id), false);
 assert.equal(enhancedComplete.body, '');
 assert.equal(enhancedComplete.supplementBody, '缓存可以复用数据。');
 assert.equal((await api(path + '/complete', { token, method: 'POST', body: { revision: assessedDraft.revision } })).id, challenge.id);

@@ -26,18 +26,63 @@ public class Recitations {
         this.db=db; this.materials=materials; this.reviews=reviews; this.analysis=analysis; this.scope=scope;
     }
 
+    private static final int DRAFT_PAGE_SIZE=100;
+    private static final String SUMMARY_ROWS="""
+        SELECT r.id,r.mode,
+               CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
+               r.updated_at AS updated,v.title,v.version_no AS version,m.class_id AS classId,v.id AS versionId,r.f3_flow AS flow
+        FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
+        WHERE r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+        """;
+
     @GetMapping("/recitations")
     public Object list(@RequestParam(required=false) String classId) {
-        String classroom = classId == null || classId.isBlank() ? ClassScope.currentClass() : identifier(classId,"classId");
+        String classroom=summaryClass(classId);
+        return db.list(SUMMARY_ROWS+" ORDER BY r.updated_at DESC LIMIT 250",viewer().id(),classroom);
+    }
+
+    @GetMapping("/recitations/drafts")
+    public Object draftSummaries(@RequestParam(required=false) String classId,
+                                 @RequestParam(required=false) String cursor) {
+        String classroom=summaryClass(classId);
+        String query=SUMMARY_ROWS+" AND r.state='DRAFT'";
+        var params=new ArrayList<Object>();
+        params.add(viewer().id());
+        params.add(classroom);
+        if (cursor!=null) {
+            var boundary=DraftCursor.parse(cursor);
+            query+=" AND (r.updated_at<? OR (r.updated_at=? AND r.id<?))";
+            params.add(boundary.updated());
+            params.add(boundary.updated());
+            params.add(boundary.id());
+        }
+        params.add(DRAFT_PAGE_SIZE+1);
+        var rows=db.list(query+" ORDER BY r.updated_at DESC,r.id DESC LIMIT ?",params.toArray());
+        var items=rows.subList(0,Math.min(rows.size(),DRAFT_PAGE_SIZE));
+        var result=new LinkedHashMap<String,Object>();
+        result.put("items",items);
+        result.put("nextCursor",rows.size()>DRAFT_PAGE_SIZE ? DraftCursor.encode(items.getLast()) : null);
+        return result;
+    }
+
+    private String summaryClass(String classId) {
+        String classroom=classId==null || classId.isBlank() ? ClassScope.currentClass() : identifier(classId,"classId");
         scope.require(classroom);
-        return db.list("""
-            SELECT r.id,r.mode,
-                   CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
-                   r.updated_at AS updated,v.title,v.version_no AS version,m.class_id AS classId,v.id AS versionId,r.f3_flow AS flow
-            FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-            WHERE r.user_id=? AND r.deleted=FALSE AND m.class_id=?
-            ORDER BY r.updated_at DESC LIMIT 250
-            """,viewer().id(),classroom);
+        return classroom;
+    }
+
+    private record DraftCursor(Timestamp updated,String id) {
+        // Match the available MySQL TIMESTAMP(3) range before binding the cursor.
+        static DraftCursor parse(String cursor) {
+            String[] parts=cursor.split("\\|",-1);
+            if (parts.length!=2 || !parts[0].matches("[1-9][0-9]{0,12}")) throw bad("cursor 格式无效");
+            long millis=Long.parseLong(parts[0]);
+            if (millis<1_000L || millis>2_147_483_647_999L) throw bad("cursor 时间超出范围");
+            return new DraftCursor(new Timestamp(millis),identifier(parts[1],"cursor"));
+        }
+        static String encode(Map<String,Object> row) {
+            return ((Timestamp)row.get("updated")).getTime()+"|"+row.get("id");
+        }
     }
 
     @GetMapping("/recitations/{id}")
