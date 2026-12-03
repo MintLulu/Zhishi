@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import ts from '../student-web/node_modules/typescript/lib/typescript.js';
-import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { build } from '../student-web/node_modules/esbuild/lib/main.js';
 
-const source = await readFile(new URL('../packages/web-api/index.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const { createClient } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const entry = fileURLToPath(new URL('../packages/web-api/index.ts', import.meta.url));
+const { outputFiles } = await build({
+  entryPoints: [entry], bundle: true, write: false, format: 'esm', target: 'es2022',
+});
+const { createClient } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const requests = [];
 const original = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
