@@ -34,5 +34,7 @@ app:
   ai-url: ${AI_URL:}
   ai-key: ${AI_KEY:}
   ai-model: ${AI_MODEL:}
+  f3-dify-url: ${F3_DIFY_URL:https://api.dify.ai/v1/workflows/run}
+  f3-dify-key: ${F3_DIFY_API_KEY:}
   auth-attempts-per-minute: ${AUTH_ATTEMPTS_PER_MINUTE:60}
   trusted-proxies: ${TRUSTED_PROXIES:}

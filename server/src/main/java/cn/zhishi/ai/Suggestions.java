@@ -2,14 +2,12 @@ package cn.zhishi.ai;
 
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
-import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.learning.Recitations;
 import com.fasterxml.jackson.databind.*;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.Semaphore;
 import org.slf4j.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
@@ -25,32 +23,17 @@ public class Suggestions {
     private final ObjectMapper json;
     private final boolean enabled;
     private final String url,key,model;
-    private final int maxPerMinute;
-    private final Map<String,Integer> counts=new HashMap<>();
-    private long minute=-1;
-    private final Semaphore inflight=new Semaphore(4);
+    private final AiRequestLimit limits;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 
     public Suggestions(Recitations recitations,ObjectMapper json,@Value("${app.ai-enabled}") boolean enabled,
         @Value("${app.ai-url}") String url,@Value("${app.ai-key}") String key,@Value("${app.ai-model}") String model,
-        @Value("${app.ai-attempts-per-minute:10}") int maxPerMinute) {
+        AiRequestLimit limits) {
         this.recitations=recitations; this.json=json; this.enabled=enabled; this.url=url; this.key=key; this.model=model;
-        this.maxPerMinute=Math.max(1,maxPerMinute);
+        this.limits=limits;
     }
     @GetMapping("/ai") public Object status() { return Map.of("enabled",ready()); }
     private boolean ready() { return enabled && !url.isBlank() && !key.isBlank() && !model.isBlank(); }
-
-    private synchronized boolean allowUser(String userId) {
-        long current=System.currentTimeMillis()/60_000;
-        if (minute!=current) {
-            counts.clear();
-            minute=current;
-        }
-        int previous=counts.getOrDefault(userId,0);
-        if (previous>=maxPerMinute) return false;
-        counts.put(userId,previous+1);
-        return true;
-    }
 
     private static String clip(String value, int max) {
         if (value == null) return "";
@@ -60,10 +43,13 @@ public class Suggestions {
     @PostMapping({"/ai/recitations/{id}","/recitations/{id}/agent"})
     public Object suggest(@PathVariable String id) {
         var record=recitations.detail(id);
+        if ("F3_V02".equals(record.get("flow"))) throw conflict("新版复述请使用逐点预评");
         if (!ready()) return Map.of("available",false,"message","AI 建议未启用，可继续自评");
         if ("DRAFT".equals(record.get("stage"))) throw conflict("请先结束复述");
-        if (!allowUser(viewer().id())) throw new ApiProblem(429,"TOO_MANY_REQUESTS","AI 请求过于频繁，请稍后再试");
-        if (!inflight.tryAcquire()) throw new ApiProblem(429,"TOO_MANY_REQUESTS","AI 服务繁忙，请稍后再试");
+        return limits.run(viewer().id(), () -> requestSuggestion(record));
+    }
+
+    private Object requestSuggestion(Map<String,Object> record) {
         try {
             List<?> rawPoints = record.get("points") instanceof List<?> list ? list : List.of();
             List<String> points = rawPoints.stream().limit(MAX_POINTS)
@@ -84,7 +70,6 @@ public class Suggestions {
         } catch(InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch(Exception ex) { log.warn("AI suggestion unavailable ({})",ex.getClass().getSimpleName()); }
-        finally { inflight.release(); }
         return Map.of("available",false,"message","AI 建议暂不可用，可继续自评");
     }
 }
