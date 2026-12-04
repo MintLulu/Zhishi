@@ -1,83 +1,306 @@
 package cn.zhishi.ai;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
+import static cn.zhishi.ai.DifyWorkflow.Operation.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class DifyWorkflowTest {
+    private static final String OWNER = "offline-owner-id";
+    private static final String GENERATION = "offline-generation";
+    private static final String PROVIDER_KEY = "personal-upstream-test-secret";
+    private static final String WORKFLOW_KEY = "offline-workflow-app-key";
+    private static final Map<String, Object> REQUEST = Map.of("hintBody", "学生输入", "mode", "HINT");
+    private static final String ADVICE = "{\"kind\":\"EXPLAIN\",\"message\":\"说明\"}";
     private final ObjectMapper json = new ObjectMapper();
+    private final List<String> events = new CopyOnWriteArrayList<>();
+    private final List<JsonNode> received = new CopyOnWriteArrayList<>();
+    private final List<String> headers = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean changed = new AtomicBoolean();
+    private final AiProviderService providers = mock(AiProviderService.class,
+        withSettings().mockMaker(MockMakers.SUBCLASS));
 
     @Test
-    void invokesPublishedWorkflowWithTheSingleJsonStringInput() throws Exception {
-        var call = new AtomicReference<String>();
-        var authorization = new AtomicReference<String>();
-        var workflow = fakeWorkflow(response("succeeded", "{\"items\":[]}"),
-            call, authorization, new AtomicInteger());
-        try {
-            var request = Map.of("operation", "PREASSESS", "hintBody", "学生输入", "mode", "HINT");
-            assertEquals(0, workflow.client().run("anon-for-test", request).orElseThrow().get("items").size());
-            assertEquals("Bearer offline-test-key", authorization.get());
-            var sent = json.readTree(call.get());
-            assertEquals("blocking", sent.path("response_mode").asText());
-            assertEquals("anon-for-test", sent.path("user").asText());
-            assertTrue(sent.at("/inputs/request_json").isTextual());
-            assertEquals(json.valueToTree(request), json.readTree(sent.at("/inputs/request_json").asText()));
-            assertEquals(1, sent.path("inputs").size());
-        } finally {
-            workflow.server().stop(0);
+    void runsAllThreeWorkflowsAroundOneCurrentOwnerRequestEach() throws Exception {
+        for (var operation : DifyWorkflow.Operation.values()) {
+            events.clear();
+            received.clear();
+            headers.clear();
+            String model = switch (operation) {
+                case PREASSESS -> "{\"items\":[]}";
+                case CHAT -> ADVICE;
+                case SUGGEST -> "建议原文";
+            };
+            JsonNode expected = operation == SUGGEST
+                ? json.valueToTree(Map.of("suggestion", model))
+                : json.readTree(model);
+            installProvider(OWNER, model);
+            try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+                var actual = fixture.client().run(OWNER, operation, REQUEST).orElseThrow();
+                assertEquals(expected, actual);
+            }
+            assertEquals(List.of("PREPARE", "PROVIDER", "FINALIZE"), events);
+            assertEquals(List.of("Bearer " + WORKFLOW_KEY, "Bearer " + WORKFLOW_KEY), headers);
+            assertEquals(received.get(0).path("user"), received.get(1).path("user"));
+            assertNotEquals(OWNER, received.get(0).path("user").asText());
+            var prepare = received.get(0).path("inputs");
+            var finish = received.get(1).path("inputs");
+            assertEquals(5, prepare.size());
+            assertEquals(prepare.path("correlation_id"), finish.path("correlation_id"));
+            assertEquals(prepare.path("request_json"), finish.path("request_json"));
+            assertEquals(json.valueToTree(REQUEST), json.readTree(prepare.path("request_json").asText()));
+            assertEquals("", prepare.path("model_text").asText());
+            assertEquals(model, finish.path("model_text").asText());
+            assertEquals(operation.name(), prepare.path("operation").asText());
+            assertFalse(received.toString().contains(PROVIDER_KEY));
         }
     }
 
     @Test
-    void rejectsFailedRunInvalidResultAndLongInput() throws Exception {
-        var calls = new AtomicInteger();
-        for (String response : new String[] {
-            response("failed", "{\"items\":[]}"),
-            response("succeeded", "not JSON"),
-            response("succeeded", "{\"items\":[],\"items\":[]}"),
-            response("succeeded", Map.of("items", java.util.List.of()))
-        }) {
-            var workflow = fakeWorkflow(response, new AtomicReference<>(), new AtomicReference<>(), calls);
-            try {
-                assertTrue(workflow.client().run("anon", Map.of("operation", "PREASSESS")).isEmpty());
-                assertTrue(workflow.client().run("anon", Map.of("reference", "长".repeat(96_001))).isEmpty());
-            } finally {
-                workflow.server().stop(0);
+    void boundsTheProviderBudgetByPreassessmentPointCountWithoutRetry() throws Exception {
+        installProvider(OWNER, "{\"items\":[]}");
+        var request = Map.of("mode", "HINT", "points", List.of(Map.of("knowledgePointId", "one", "pointText", "缓存")));
+        try (var fixture = fixture(input -> {
+            var result = echo(input);
+            if ("PREPARE".equals(input.path("stage").asText())) result.put("maxTokens", 16_384);
+            return result;
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, PREASSESS, request).isPresent());
+        }
+        verify(providers).complete(eq(OWNER), eq(GENERATION + OWNER), anyString(), anyString(), eq(672));
+        assertEquals(List.of("PREPARE", "PROVIDER", "FINALIZE"), events);
+    }
+
+    @Test
+    void rejectsUnsupportedPrepareFieldsCorrelationAndOversizedInputsBeforeProvider() throws Exception {
+        installProvider(OWNER, ADVICE);
+        for (UnaryOperator<ObjectNode> mutate : List.<UnaryOperator<ObjectNode>>of(
+            result -> result.put("operation", "SUGGEST"),
+            result -> result.put("stage", "FINALIZE"),
+            result -> result.put("correlationId", "other"),
+            result -> result.put("model", "ignored"),
+            result -> result.put("maxTokens", 769),
+            result -> result.put("user", "modified")
+        )) {
+            try (var fixture = fixture(input -> mutate.apply(echo(input)), Duration.ofSeconds(8))) {
+                assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
             }
         }
-        assertEquals(4, calls.get());
-        assertFalse(new DifyWorkflow(json, "https://api.dify.ai/v1/workflows/run", "").configured());
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            int calls = received.size();
+            assertTrue(fixture.client().run(OWNER, CHAT, Map.of("reference", "长".repeat(96_001))).isEmpty());
+            assertTrue(fixture.client().run(OWNER, CHAT, Map.of("operation", "CHAT")).isEmpty());
+            assertTrue(fixture.client().run(OWNER, CHAT, Map.of("reference", PROVIDER_KEY)).isEmpty());
+            assertTrue(fixture.client().run("unconfigured", CHAT, REQUEST).isEmpty());
+            assertFalse(fixture.client().configured("unconfigured"));
+            assertEquals(calls, received.size());
+        }
+        verify(providers, never()).complete(anyString(), anyString(), anyString(), anyString(), anyInt());
     }
 
-    private String response(String status, Object result) throws Exception {
-        return json.writeValueAsString(Map.of("data", Map.of(
-            "status", status, "outputs", Map.of("result", result))));
+    @Test
+    void suppressesEscapedProviderKeyBeforeFinalizeAndDiscardsResultsAfterConfigurationChanges() throws Exception {
+        installProvider(OWNER, "{\"kind\":\"EXPLAIN\",\"message\":\"\\u0070ersonal-upstream-test-secret\"}");
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+        assertEquals(List.of("PREPARE", "PROVIDER"), events);
+
+        events.clear();
+        installProvider(OWNER, ADVICE);
+        try (var fixture = fixture(input -> {
+            if ("FINALIZE".equals(input.path("stage").asText())) changed.set(true);
+            return echo(input);
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+        assertEquals(List.of("PREPARE", "PROVIDER", "FINALIZE"), events);
     }
 
-    private FakeWorkflow fakeWorkflow(String response, AtomicReference<String> call,
-                                      AtomicReference<String> authorization, AtomicInteger calls) throws Exception {
+    @Test
+    void rejectsModelAndFinalizationTamperingAndOnlyAcceptsAnUnmodifiedOrderedPreassessmentSubset() throws Exception {
+        installProvider(OWNER, "{\"kind\":\"EXPLAIN\",\"kind\":\"CHANGE\",\"message\":\"说明\"}");
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+        assertEquals(List.of("PREPARE", "PROVIDER"), events);
+
+        installProvider(OWNER, ADVICE);
+        try (var fixture = fixture(input -> {
+            var result = echo(input);
+            if ("FINALIZE".equals(input.path("stage").asText())) {
+                ((ObjectNode) result.path("value")).put("message", "workflow-modified");
+            }
+            return result;
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+
+        String item = "{\"knowledgePointId\":\"first\",\"result\":\"MISSED\"}";
+        String other = "{\"knowledgePointId\":\"other\",\"result\":\"UNSURE\"}";
+        installProvider(OWNER, "{\"items\":[" + item + "," + other + "," + item + "]}");
+        try (var fixture = fixture(input -> {
+            var result = echo(input);
+            if ("FINALIZE".equals(input.path("stage").asText())) {
+                var original = result.path("value").path("items");
+                result.putObject("value").putArray("items").add(original.get(1));
+            }
+            return result;
+        }, Duration.ofSeconds(8))) {
+            assertEquals("other", fixture.client().run(OWNER, PREASSESS, REQUEST)
+                .orElseThrow().at("/items/0/knowledgePointId").asText());
+        }
+        try (var fixture = fixture(input -> {
+            var result = echo(input);
+            if ("FINALIZE".equals(input.path("stage").asText())) {
+                var original = result.path("value").path("items");
+                result.putObject("value").putArray("items").add(original.get(0));
+            }
+            return result;
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, PREASSESS, REQUEST).isEmpty());
+        }
+    }
+
+    @Test
+    void failsClosedOnOversizedOrStalledBodiesAndDoesNotRetry() throws Exception {
+        installProvider(OWNER, ADVICE);
+        try (var fixture = serve(Duration.ofSeconds(8), exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write(new byte[(1 << 20) + 1]);
+        })) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var fixture = serve(Duration.ofSeconds(1), exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+            started.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        })) {
+            assertTimeout(Duration.ofSeconds(3),
+                () -> assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty()));
+            assertEquals(0, started.getCount());
+            release.countDown();
+        } finally {
+            release.countDown();
+        }
+        assertEquals(List.of("PREPARE", "PREPARE"), events);
+        verify(providers, never()).complete(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void changedGenerationBeforeProviderPreventsTheModelCallAndOtherOwnerKeepsOwnGeneration() throws Exception {
+        installProvider(OWNER, ADVICE);
+        try (var fixture = fixture(input -> {
+            changed.set(true);
+            return echo(input);
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(OWNER, CHAT, REQUEST).isEmpty());
+        }
+        verify(providers, never()).complete(anyString(), anyString(), anyString(), anyString(), anyInt());
+
+        changed.set(false);
+        installProvider("other-owner", ADVICE);
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run("other-owner", CHAT, REQUEST).isPresent());
+        }
+        verify(providers).complete(eq("other-owner"), eq(GENERATION + "other-owner"), anyString(), anyString(), eq(64));
+        assertNotEquals(received.getFirst().path("user"), received.getLast().path("user"));
+    }
+
+    private void installProvider(String owner, String model) {
+        String generation = GENERATION + owner;
+        when(providers.configured(owner)).thenReturn(true);
+        when(providers.generation(owner)).thenReturn(Optional.of(generation));
+        when(providers.allows(eq(owner), eq(generation), anyString()))
+            .thenAnswer(call -> !changed.get() && !call.getArgument(2, String.class).contains(PROVIDER_KEY));
+        doAnswer(call -> {
+            events.add("PROVIDER");
+            return Optional.of(model);
+        }).when(providers).complete(eq(owner), eq(generation), anyString(), anyString(), anyInt());
+    }
+
+    private ObjectNode echo(JsonNode input) {
+        var result = json.createObjectNode();
+        String stage = input.path("stage").asText();
+        result.put("stage", stage);
+        result.put("operation", input.path("operation").asText());
+        result.put("correlationId", input.path("correlation_id").asText());
+        if ("PREPARE".equals(stage)) {
+            result.put("system", "formal workflow prompt");
+            result.put("user", input.path("request_json").asText());
+            result.put("maxTokens", 64);
+        } else if ("SUGGEST".equals(input.path("operation").asText())) {
+            result.putObject("value").put("suggestion", input.path("model_text").asText());
+        } else {
+            try {
+                result.set("value", json.readTree(input.path("model_text").asText()));
+            } catch (IOException invalid) {
+                throw new AssertionError(invalid);
+            }
+        }
+        return result;
+    }
+
+    private Fixture fixture(UnaryOperator<ObjectNode> handler, Duration timeout) throws Exception {
+        return serve(timeout, exchange -> {
+            JsonNode input = received.getLast().path("inputs");
+            byte[] encoded = json.writeValueAsBytes(Map.of("data", Map.of("status", "succeeded",
+                "outputs", Map.of("result", json.writeValueAsString(handler.apply((ObjectNode) input))))));
+            exchange.sendResponseHeaders(200, encoded.length);
+            exchange.getResponseBody().write(encoded);
+        });
+    }
+
+    private Fixture serve(Duration timeout, Response response) throws IOException {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/workflows/run", exchange -> {
-            calls.incrementAndGet();
-            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            call.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            var body = response.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (var output = exchange.getResponseBody()) {
-                output.write(body);
+            try (exchange) {
+                var request = json.readTree(exchange.getRequestBody());
+                received.add(request);
+                headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
+                events.add(request.at("/inputs/stage").asText());
+                response.send(exchange);
             }
         });
         server.start();
-        var client = new DifyWorkflow(json, "http://127.0.0.1:" + server.getAddress().getPort()
-            + "/v1/workflows/run", "offline-test-key");
-        return new FakeWorkflow(server, client);
+        var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/workflows/run");
+        return new Fixture(server, new DifyWorkflow(json, providers, WORKFLOW_KEY, uri, timeout));
     }
 
-    private record FakeWorkflow(HttpServer server, DifyWorkflow client) {}
+    @FunctionalInterface
+    private interface Response {
+        void send(HttpExchange exchange) throws IOException;
+    }
+
+    private record Fixture(HttpServer server, DifyWorkflow client) implements AutoCloseable {
+        @Override public void close() { server.stop(0); }
+    }
 }

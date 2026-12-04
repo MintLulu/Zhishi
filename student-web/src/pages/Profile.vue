@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, CalendarCheck, Clock3, PenLine, Users } from 'luc
 import { api, dateLabel, message, session, setUser, signIn, type Session, type UserProfile } from '../api'
 import type { LearningActivity, Post, Recitation, Review, Stats, Study } from '../types'
 import JoinClass from '../components/JoinClass.vue'
+import AiConnectionSettings from '../components/AiConnectionSettings.vue'
 import LearningTrend from '../components/LearningTrend.vue'
 import { applyPreferences,avatarLabel,downloadJson,preferences,type Preferences } from '../workspace'
 const name=ref(session.user?.name||'')
@@ -84,6 +85,7 @@ async function revoke() {
         <label class="checkbox"><input v-model="settings.reminders" type="checkbox" /> 首页显示到期复习建议</label>
         <button class="primary" :disabled="busy">保存偏好</button>
       </form>
+      <AiConnectionSettings />
       <div class="section-head subhead"><h2>隐私与数据</h2></div>
       <p class="muted">个人资料里的头像只在自己的工作台使用。圈子展示你主动发布的内容及昵称。</p>
       <div class="actions"><button class="secondary" :disabled="busy" @click="exportData">导出学习数据</button><button class="link" :disabled="busy" @click="revoke">注销其他会话</button></div>

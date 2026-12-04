@@ -363,6 +363,12 @@ AUTO 解析必须由服务端执行；客户端不得直接持有模型密钥。
 **GET /recitations**
 
 返回本人在所选班级的复述摘要。传入 `classId` 时校验该班级权限。未指定时使用当前班级。新版挑战在补充阶段的列表状态仍为 `DRAFT`，可通过详情读取实际阶段。
+适用通用历史查询，按更新时间倒序返回最近 250 条。
+
+**GET /recitations/drafts**
+
+返回本人在所选班级尚未完成且未删除的复述摘要，包含首轮、补充和待自评。班级参数和权限规则同通用历史。数据为 `{items, nextCursor}`，每页最多 100 条，按更新时间和 ID 倒序。第一页省略 `cursor`。继续读取时把上页的 `nextCursor` 作为 `cursor` 传回，为 `null` 时结束。无效游标返回 400。打开草稿仍用原详情接口。
+
 
 **GET /recitations/{recitationId}**
 
@@ -527,3 +533,11 @@ result 只允许：
 14. AUTO 解析失败后，材料正文仍可读取并能切换 MANUAL。
 
 每条测试记录必须包含 Commit SHA、环境、执行命令/步骤、实际结果和证据位置。未执行的用例标记“未测试”，不得写“通过”。
+
+## 学生个人 AI 设置
+
+登录学生经 `GET /ai/settings` 查看可用状态、已保存的协议、服务地址、模型和预设。设置接口只作用于当前认证学生。`configured` 表示已有可解密的模型 Key，`storageReady` 表示主密钥可用。响应省略密钥。
+
+`PUT /ai/settings` 带 `protocol`、`endpoint`、`model` 和可选 `apiKey`。协议为 `OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`。空 Key 仅可保留相同目的地的已保存 Key，或在两个 DeepSeek 官方预设间切换。首次保存或切换其他服务需要新 Key。`DELETE /ai/settings` 清空配置，`POST /ai/settings/test` 用已保存配置测试连接，返回 `{available: boolean}`。保存和删除返回同 GET 的安全状态。生产经 HTTPS 保存。
+
+`GET /ai` 的 `enabled` 表示学生模型配置和新 Workflow 可用于业务。旧版复述建议、F3 预评与文字改评保持现有请求和响应协议。用户应用无法配置或完成外部调用时，学生可手评。部署见 [学生个人 AI 与 Dify 部署](../server/学生个人AI与Dify.md)。

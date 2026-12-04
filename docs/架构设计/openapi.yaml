@@ -1726,6 +1726,63 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /recitations/drafts:
+    get:
+      tags:
+      - Recitations
+      summary: 分页查询本班未完成的复述摘要
+      operationId: getrecitationDraftSummaries
+      description: 本人、有效班级成员。每页最多 100 条，按更新时间和 ID 倒序。包含首轮、补充和待自评。
+      parameters:
+      - name: classId
+        in: query
+        schema: *id001
+        description: 省略时使用当前班级。
+      - name: cursor
+        in: query
+        schema:
+          type: string
+        description: 第一页省略，继续时传回上一页的 nextCursor。
+      - name: X-Class-Id
+        in: header
+        schema: *id001
+        description: 当前班级作用域。
+      responses:
+        '200':
+          description: 请求成功。最后一页或空页的 nextCursor 为 null。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code:
+                    type: string
+                    enum: [OK]
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [items, nextCursor]
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: '#/components/schemas/RecitationListItem'
+                      nextCursor:
+                        type: string
+                        nullable: true
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
   /recitations/{recitationId}:
     delete:
       tags:
@@ -10091,6 +10148,102 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /ai/settings:
+    get:
+      tags: [AI]
+      operationId: getStudentAiSettings
+      summary: 查看本人 AI 连接状态及预设
+      responses:
+        '200':
+          $ref: '#/components/responses/StudentAiSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    put:
+      tags: [AI]
+      operationId: putStudentAiSettings
+      summary: 保存本人 AI 连接
+      description: 仅接受安全入站。仅相同协议与目的地或两条官方 DeepSeek 预设之间可保留已保存的 Key。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [protocol, endpoint]
+              properties:
+                protocol:
+                  $ref: '#/components/schemas/AiProtocol'
+                endpoint:
+                  type: string
+                  format: uri
+                  maxLength: 2048
+                model:
+                  type: string
+                  maxLength: 200
+                  description: 仅官方 DeepSeek 预设允许留空并使用默认模型。
+                apiKey:
+                  type: string
+                  maxLength: 2048
+                  writeOnly: true
+      responses:
+        '200':
+          $ref: '#/components/responses/StudentAiSettingsResponse'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '503':
+          description: 服务器密钥存储暂不可用，未保存请求。
+    delete:
+      tags: [AI]
+      operationId: deleteStudentAiSettings
+      summary: 删除本人 AI 连接
+      responses:
+        '200':
+          $ref: '#/components/responses/StudentAiSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /ai/settings/test:
+    post:
+      tags: [AI]
+      operationId: testStudentAiSettings
+      summary: 检查本人已保存的 AI 连接
+      description: 无可用配置或提供商调用失败时 data.available 为 false。
+      responses:
+        '200':
+          description: 连接测试结果。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code:
+                    type: string
+                    enum: [OK]
+                  message:
+                    type: string
+                  requestId:
+                    type: string
+                  data:
+                    type: object
+                    required: [available]
+                    properties:
+                      available:
+                        type: boolean
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
   /ai/recitations/{id}:
     post:
       tags:
@@ -10373,6 +10526,23 @@ components:
       scheme: bearer
       bearerFormat: Opaque access token
   responses:
+    StudentAiSettingsResponse:
+      description: 仅返回安全状态和展示内容，不回显 API Key。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, data, requestId]
+            properties:
+              code:
+                type: string
+                enum: [OK]
+              message:
+                type: string
+              requestId:
+                type: string
+              data:
+                $ref: '#/components/schemas/StudentAiSettings'
     NotFound:
       description: 资源不存在或不可见
       content:
@@ -10428,6 +10598,39 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
   schemas:
+    AiProtocol:
+      type: string
+      enum: [OPENAI_CHAT_COMPLETIONS, ANTHROPIC_MESSAGES]
+    StudentAiSettings:
+      type: object
+      required: [storageReady, configured, presets]
+      properties:
+        storageReady:
+          type: boolean
+        configured:
+          type: boolean
+        protocol:
+          $ref: '#/components/schemas/AiProtocol'
+        endpoint:
+          type: string
+        model:
+          type: string
+        presets:
+          type: array
+          items:
+            type: object
+            required: [id, label, protocol, endpoint]
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              protocol:
+                $ref: '#/components/schemas/AiProtocol'
+              endpoint:
+                type: string
+              model:
+                type: string
     ApiError:
       type: object
       required:

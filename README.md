@@ -74,3 +74,10 @@ Flyway 启动时校验原有历史并应用新迁移。V1/V2 保持团队原始�
 不提交本机环境配置、构建产物、依赖缓存、日志、IDE 私有配置、数据库备份或签名密钥。保留脱敏的 `.env.example`、依赖锁文件、源码和测试。新增工具或模块时，同一 PR 补充对应忽略规则。
 
 提交前检查 `git status --short`、`git diff --cached` 和 `git check-ignore -v -- <path>`。若密钥误入 Git 历史，立即撤销/轮换并通知维护者；删除文件或更新 .gitignore 不能消除历史泄露。
+
+
+## 学生个人 AI 连接
+
+学生在 Web 的「个人中心 → 账号设置 → AI 连接」或 Flutter 首页的「AI 连接设置」保存自己的 API Key。支持 OpenAI Chat Completions、Anthropic Messages 和两个 DeepSeek 官方预设。个人设置按账号加密保存，Dify Cloud 负责业务编排。未配置或调用失败时可继续手评。
+
+提供商设置、Workflow 导入与发布、HTTPS 和主密钥要求见 [学生个人 AI 与 Dify 部署](docs/server/学生个人AI与Dify.md)。

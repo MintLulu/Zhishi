@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'api.dart';
 
 const _f3Flow = 'F3_V02';
-const _assessmentTimeout = Duration(seconds: 45);
+const _assessmentTimeout = Duration(seconds: 55);
 
 enum MaterialVisibility {
   private('OWNER_AND_TEACHERS', '仅自己与本班教师'),
@@ -336,9 +338,91 @@ List<Json> _objects(Object? data) {
   return items.cast<Json>();
 }
 
+class AiConnectionPreset {
+  AiConnectionPreset.fromJson(Json json)
+      : id = json['id'] as String,
+        label = json['label'] as String,
+        protocol = json['protocol'] as String,
+        endpoint = json['endpoint'] as String,
+        model = json['model'] as String?;
+
+  final String id;
+  final String label;
+  final String protocol;
+  final String endpoint;
+  final String? model;
+}
+
+class AiConnectionSettings {
+  AiConnectionSettings.fromJson(Json json)
+      : configured = json['configured'] == true,
+        storageReady = json['storageReady'] == true,
+        protocol = json['protocol'] as String?,
+        endpoint = json['endpoint'] as String?,
+        model = json['model'] as String?,
+        presets = (json['presets'] as List).cast<Json>()
+            .map(AiConnectionPreset.fromJson).toList();
+
+  final bool configured;
+  final bool storageReady;
+  final String? protocol;
+  final String? endpoint;
+  final String? model;
+  final List<AiConnectionPreset> presets;
+}
+
 class LearningApi {
   const LearningApi(this._api);
   final Api _api;
+
+  bool get canWriteAiSettings {
+    final base = _api.baseUrl;
+    return base != null && _secureAiUri(base) &&
+        (!kIsWeb || _secureAiUri(Uri.base));
+  }
+
+  static bool _secureAiUri(Uri uri) =>
+      uri.host.isNotEmpty && uri.userInfo.isEmpty && (
+        uri.scheme == 'https' ||
+        (uri.scheme == 'http' &&
+          const {'localhost', '127.0.0.1', '::1'}.contains(uri.host))
+      );
+
+  Future<AiConnectionSettings> aiSettings() async =>
+      AiConnectionSettings.fromJson(await _api.call('/ai/settings') as Json);
+
+  Future<AiConnectionSettings> saveAiSettings({
+    required String protocol,
+    required String endpoint,
+    required String model,
+    required String apiKey,
+  }) async {
+    if (!canWriteAiSettings) {
+      throw ApiException(0, 'AI_SETTINGS_INSECURE_TRANSPORT',
+          '请通过 HTTPS 或本机回环地址连接智识有方后保存密钥。');
+    }
+    return AiConnectionSettings.fromJson(await _api.call(
+      '/ai/settings',
+      method: 'PUT',
+      body: {
+        'protocol': protocol,
+        'endpoint': endpoint,
+        'model': model,
+        if (apiKey.isNotEmpty) 'apiKey': apiKey,
+      },
+    ) as Json);
+  }
+
+  Future<bool> testAiConnection() async {
+    final reply = await _api.call('/ai/settings/test', method: 'POST',
+        timeout: const Duration(seconds: 45)) as Json;
+    return reply['available'] == true;
+  }
+
+  Future<AiConnectionSettings> deleteAiSettings() async =>
+      AiConnectionSettings.fromJson(
+        await _api.call('/ai/settings', method: 'DELETE') as Json,
+      );
 
   Future<List<Classroom>> classrooms() async =>
       _objects(await _api.call('/classes/mine')).map(Classroom.fromMembership).toList();
@@ -440,11 +524,23 @@ class LearningApi {
     },
   ) as Json);
 
-  Future<List<RecitationSummary>> drafts(String classId) async =>
-      _objects(await _api.call('/recitations', query: {'classId': classId}))
-          .map(RecitationSummary.fromJson)
-          .where((record) => record.isDraft)
-          .toList();
+  Future<List<RecitationSummary>> drafts(String classId) async {
+    final records = <RecitationSummary>[];
+    final seenCursors = <String>{};
+    String? cursor;
+    do {
+      final page = await _api.call(
+        '/recitations/drafts',
+        query: {'classId': classId, if (cursor != null) 'cursor': cursor},
+      ) as Json;
+      records.addAll(_objects(page).map(RecitationSummary.fromJson));
+      cursor = page['nextCursor'] as String?;
+      if (cursor != null && !seenCursors.add(cursor)) {
+        throw ApiException(0, 'INVALID_RESPONSE', '复述草稿列表响应异常，请重试。');
+      }
+    } while (cursor != null);
+    return records;
+  }
 
   Future<Recitation> recitation(String id) async =>
       Recitation.fromJson(await _api.call('/recitations/$id') as Json);

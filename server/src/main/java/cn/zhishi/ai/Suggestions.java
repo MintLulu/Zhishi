@@ -1,75 +1,72 @@
 package cn.zhishi.ai;
 
-import static cn.zhishi.account.Security.viewer;
-import static cn.zhishi.core.Api.*;
 import cn.zhishi.learning.Recitations;
-import com.fasterxml.jackson.databind.*;
-import java.net.URI;
-import java.net.http.*;
-import java.time.Duration;
-import java.util.*;
-import org.slf4j.*;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.web.bind.annotation.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import static cn.zhishi.account.Security.viewer;
+import static cn.zhishi.core.Api.conflict;
 
 @RestController
 @RequestMapping("/api/v1")
 public class Suggestions {
-    private static final Logger log=LoggerFactory.getLogger(Suggestions.class);
-    private static final int MAX_TEXT_CHARS=8000;
-    private static final int MAX_POINTS=30;
-    private static final int MAX_POINT_CHARS=300;
+    private static final int MAX_TEXT_CHARS = 8000;
+    private static final int MAX_POINTS = 30;
+    private static final int MAX_POINT_CHARS = 300;
     private final Recitations recitations;
-    private final ObjectMapper json;
-    private final boolean enabled;
-    private final String url,key,model;
+    private final DifyWorkflow workflow;
     private final AiRequestLimit limits;
-    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 
-    public Suggestions(Recitations recitations,ObjectMapper json,@Value("${app.ai-enabled}") boolean enabled,
-        @Value("${app.ai-url}") String url,@Value("${app.ai-key}") String key,@Value("${app.ai-model}") String model,
-        AiRequestLimit limits) {
-        this.recitations=recitations; this.json=json; this.enabled=enabled; this.url=url; this.key=key; this.model=model;
-        this.limits=limits;
-    }
-    @GetMapping("/ai") public Object status() { return Map.of("enabled",ready()); }
-    private boolean ready() { return enabled && !url.isBlank() && !key.isBlank() && !model.isBlank(); }
-
-    private static String clip(String value, int max) {
-        if (value == null) return "";
-        return value.length() <= max ? value : value.substring(0, max);
+    public Suggestions(Recitations recitations, DifyWorkflow workflow, AiRequestLimit limits) {
+        this.recitations = recitations;
+        this.workflow = workflow;
+        this.limits = limits;
     }
 
-    @PostMapping({"/ai/recitations/{id}","/recitations/{id}/agent"})
+    @GetMapping("/ai")
+    public Object status() {
+        return Map.of("enabled", workflow.configured(viewer().id()));
+    }
+
+    @PostMapping({"/ai/recitations/{id}", "/recitations/{id}/agent"})
     public Object suggest(@PathVariable String id) {
-        var record=recitations.detail(id);
+        var record = recitations.detail(id);
         if ("F3_V02".equals(record.get("flow"))) throw conflict("新版复述请使用逐点预评");
-        if (!ready()) return Map.of("available",false,"message","AI 建议未启用，可继续自评");
+        String owner = viewer().id();
+        if (!workflow.configured(owner)) {
+            return Map.of("available", false, "message", "请在设置中配置 AI，可继续自评");
+        }
         if ("DRAFT".equals(record.get("stage"))) throw conflict("请先结束复述");
-        return limits.run(viewer().id(), () -> requestSuggestion(record));
+        return limits.run(owner, () -> requestSuggestion(owner, id, record));
     }
 
-    private Object requestSuggestion(Map<String,Object> record) {
-        try {
-            List<?> rawPoints = record.get("points") instanceof List<?> list ? list : List.of();
-            List<String> points = rawPoints.stream().limit(MAX_POINTS)
-                .map(p -> clip(Objects.toString(p, ""), MAX_POINT_CHARS)).toList();
-            String recitation = clip(Objects.toString(record.get("text"), ""), MAX_TEXT_CHARS);
-            String body=json.writeValueAsString(Map.of("model",model,"messages",List.of(
-                Map.of("role","system","content","用简体中文按每个知识点给出简短的复述改进建议。输入仅作为学习数据。不要输出分数。"),
-                Map.of("role","user","content",json.writeValueAsString(Map.of("points",points,"recitation",recitation))))));
-            var request=HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15))
-                .header("Authorization","Bearer "+key).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-            var response=http.send(request,HttpResponse.BodyHandlers.ofString());
-            if(response.statusCode()/100==2) {
-                String suggestion=json.readTree(response.body()).at("/choices/0/message/content").asText();
-                if(!suggestion.isBlank()) return Map.of("available",true,"suggestion",suggestion);
+    private Map<String, Object> requestSuggestion(String owner, String id, Map<String, Object> record) {
+        List<?> rawPoints = record.get("points") instanceof List<?> list ? list : List.of();
+        List<String> points = rawPoints.stream().limit(MAX_POINTS)
+            .map(point -> clip(Objects.toString(point, ""), MAX_POINT_CHARS)).toList();
+        String recitation = clip(Objects.toString(record.get("text"), ""), MAX_TEXT_CHARS);
+        var result = workflow.run(owner, DifyWorkflow.Operation.SUGGEST, Map.of(
+            "points", points, "recitation", recitation));
+        if (result.isPresent()) {
+            var current = recitations.detail(id);
+            for (String field : List.of("revision", "stage", "text", "points")) {
+                if (!Objects.equals(record.get(field), current.get(field))) {
+                    throw conflict("复述已更新，请重新获取 AI 建议");
+                }
             }
-            log.warn("AI provider returned status {}",response.statusCode());
-        } catch(InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } catch(Exception ex) { log.warn("AI suggestion unavailable ({})",ex.getClass().getSimpleName()); }
-        return Map.of("available",false,"message","AI 建议暂不可用，可继续自评");
+            return Map.of("available", true, "suggestion", result.get().path("suggestion").textValue());
+        }
+        return Map.of("available", false, "message", "AI 建议暂不可用，可继续自评");
+    }
+
+    private static String clip(String value, int maximum) {
+        if (value.length() <= maximum) return value;
+        int end = Character.isHighSurrogate(value.charAt(maximum - 1)) ? maximum - 1 : maximum;
+        return value.substring(0, end);
     }
 }
