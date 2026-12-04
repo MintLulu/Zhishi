@@ -91,10 +91,10 @@ public class Recitations {
             SELECT r.id,r.mode,r.keyword_snapshot AS keywords,r.body AS text,r.body,
                    CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS stage,
                    r.revision,r.updated_at AS updated,r.review_id AS reviewId,r.task_id AS taskId,
-                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,
+                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,m.class_id AS classId,
                    v.version_no AS version,r.completed_at AS completedAt,
                    r.f3_flow AS flow,r.challenge_sealed AS challengeSealed,r.supplement_body AS supplementBody
-            FROM recitation r JOIN material_version v ON r.version_id=v.id
+            FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
             WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE
             """,id,viewer().id());
         String stage=(String)row.get("stage");

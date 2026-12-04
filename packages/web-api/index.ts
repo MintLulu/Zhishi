@@ -1,4 +1,5 @@
-import { isSecureAiSettingsTransport } from './ai-settings'
+import { isSameOriginAiSettingsHttp, isSecureAiSettingsTransport } from './ai-settings'
+import type { AiSettingsChallenge, AiSettingsSealer, AiSettingsTransport } from './ai-settings'
 export type { AiProtocol, AiSettings } from './ai-settings'
 
 export type User = {
@@ -29,7 +30,7 @@ type Envelope = { code: string; message: string; data: unknown; details?: ErrorD
 const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
 const classIndependentPaths = new Set([
   '/auth/logout', '/auth/password', '/users/me', '/profile', '/classes/mine', '/classes/join',
-  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test',
+  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test', '/ai/settings/transport',
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
@@ -60,6 +61,13 @@ export function initialState(key: string): State {
     classId: sessionStorage.getItem(key + '.class') || '',
     classes: [],
   }
+}
+
+function isAiEnvelope(data: unknown): data is { envelope: string } {
+  if (!data || typeof data !== 'object' || 'toJSON' in data || Object.keys(data).length !== 1) return false
+  const field = Object.getOwnPropertyDescriptor(data, 'envelope')
+  return !!field?.enumerable && typeof field.value === 'string' && field.value.length <= 12000 &&
+    /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){4}$/.test(field.value)
 }
 
 export function createClient(state: State, storageKey: string, baseUrl = '') {
@@ -133,17 +141,38 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     else sessionStorage.removeItem(storageKey + '.class')
   }
 
-  function canWriteAiSettings() {
-    return isSecureAiSettingsTransport(location.href, baseUrl.replace(/\/$/, '') + '/api/v1/ai/settings', window.isSecureContext)
+  function apiUrl(path: string) {
+    return baseUrl.replace(/\/$/, '') + '/api/v1' + path
+  }
+
+  function aiSettingsTransport(path = '/ai/settings'): AiSettingsTransport {
+    const target = apiUrl(path)
+    if (isSecureAiSettingsTransport(location.href, target, window.isSecureContext)) return 'direct'
+    if (isSameOriginAiSettingsHttp(location.href, target) &&
+      typeof globalThis.crypto?.getRandomValues === 'function') return 'encrypted-http'
+    return 'unavailable'
+  }
+
+  function settingsRedirect(path: string, method: string, data: unknown) {
+    const pathname = new URL(apiUrl(path), 'https://api.invalid').pathname
+    let decodedPath = pathname
+    try { decodedPath = decodeURIComponent(pathname) } catch { /* leave invalid escapes for the normal request */ }
+    const settings = /\/api\/v1\/(?:ai\/settings|admin\/classes\/[^/]+\/ai\/settings)(\/transport)?\/?$/
+      .exec(decodedPath)
+    const verb = method.toUpperCase()
+    if (!settings || (verb !== 'PUT' && !(settings[1] && verb === 'POST'))) return undefined
+    const mode = aiSettingsTransport(path)
+    const valid = settings[1]
+      ? mode === 'encrypted-http' && (verb === 'POST' ? data === undefined : isAiEnvelope(data))
+      : mode === 'direct'
+    if (!valid) throw new RequestError(0, '当前连接无法安全提交 API 密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    return 'error' as const
   }
 
   async function send(path: string, method: string, data: unknown, token: string, classId: string, accept: string) {
-    const settingsWrite = path === '/ai/settings' && method === 'PUT'
+    const redirect = settingsRedirect(path, method, data)
     const assessment = path.startsWith('/ai/recitations/') || /^\/recitations\/[^/]+\/(?:agent|preassessment|assessment-chat)$/.test(path)
-    const timeout = assessment ? 55000 : path === '/ai/settings/test' ? 45000 : 8000
-    if (settingsWrite && !canWriteAiSettings()) {
-      throw new RequestError(0, '请通过 HTTPS 或本机回环地址连接智识有方后保存密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
-    }
+    const timeout = assessment ? 55000 : /\/ai\/settings\/test$/.test(path) ? 45000 : 8000
     const headers = new Headers({ Accept: accept })
     if (token) headers.set('Authorization', 'Bearer ' + token)
     if (classId) headers.set('X-Class-Id', classId)
@@ -151,11 +180,11 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     if (data !== undefined && !form) headers.set('Content-Type', 'application/json')
     let response: Response
     try {
-      response = await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
+      response = await fetch(apiUrl(path), {
         method,
         headers,
         body: form ? data : data === undefined ? undefined : JSON.stringify(data),
-        ...(settingsWrite ? { redirect: 'error' } : {}),
+        redirect,
         signal: AbortSignal.timeout(timeout),
       })
     } catch (error) {
@@ -230,12 +259,37 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return decode<T>(await request(path, method, data))
   }
 
+  async function saveAiSettings<T>(path: string, data: object, seal: AiSettingsSealer): Promise<T> {
+    if (!/^\/(?:ai\/settings|admin\/classes\/[^/?#]+\/ai\/settings)$/.test(path)) {
+      throw new RequestError(0, 'AI 设置地址无效', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    }
+    const generation = sessionGeneration
+    const mode = aiSettingsTransport(path)
+    if (mode === 'direct') return api<T>(path, 'PUT', data)
+    if (mode !== 'encrypted-http') {
+      throw new RequestError(0, '当前连接无法安全提交 API 密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    }
+    const assertSession = () => {
+      if (!state.token || generation !== sessionGeneration) {
+        throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
+      }
+    }
+    assertSession()
+    const transport = path + '/transport'
+    const challenge = await api<AiSettingsChallenge>(transport, 'POST')
+    assertSession()
+    const envelope = await seal(challenge, data)
+    assertSession()
+    return api<T>(transport, 'PUT', {envelope})
+  }
+
   async function keepalive(path: string, method: string, data: unknown): Promise<void> {
+    const redirect = settingsRedirect(path, method, data)
     const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' })
     if (state.token) headers.set('Authorization', 'Bearer ' + state.token)
     if (state.classId) headers.set('X-Class-Id', state.classId)
-    await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
-      method, headers, body: JSON.stringify(data), keepalive: true,
+    await fetch(apiUrl(path), {
+      method, headers, body: JSON.stringify(data), redirect, keepalive: true,
     })
   }
   async function blob(path: string): Promise<Blob> {
@@ -271,7 +325,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, canWriteAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
+  return { api, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }

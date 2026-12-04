@@ -541,3 +541,11 @@ result 只允许：
 `PUT /ai/settings` 带 `protocol`、`endpoint`、`model` 和可选 `apiKey`。协议为 `OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`。空 Key 仅可保留相同目的地的已保存 Key，或在两个 DeepSeek 官方预设间切换。首次保存或切换其他服务需要新 Key。`DELETE /ai/settings` 清空配置，`POST /ai/settings/test` 用已保存配置测试连接，返回 `{available: boolean}`。保存和删除返回同 GET 的安全状态。生产经 HTTPS 保存。
 
 `GET /ai` 的 `enabled` 表示学生模型配置和新 Workflow 可用于业务。旧版复述建议、F3 预评与文字改评保持现有请求和响应协议。用户应用无法配置或完成外部调用时，学生可手评。部署见 [学生个人 AI 与 Dify 部署](../server/学生个人AI与Dify.md)。
+
+### 个人及班级 AI 设置与复述来源
+
+学生用 `/ai/settings` 查看、保存或删除本人连接，`POST /ai/settings/test` 测试已保存的连接。管理 Web 的 `/admin/classes/{classId}/ai/settings` 用 GET、PUT、PATCH 和 DELETE 管理本班设置。PATCH 只接收 `{"enabled":false}`，保存时明确提供 enabled。提供人和班级访问权由服务器判断。管理响应可见已保存、已开启、可用及可保留 Key 的状态，没有学生正文或任何密钥。
+
+两个设置路径的 `/transport` 子路由先 POST 获取一次性公钥，再 PUT `{"envelope":"..."}` 提交 JWE Compact。保护头为 RSA-OAEP-256、A256GCM 和 kid。HTTP 不接受普通 PUT 的凭据。存储缺配置时 503，无法验证封装时 400，挑战过期、用过或目标改变时 409 并显式重试。正常 HTTPS 普通 PUT 仍可使用。详细结构见 [OpenAPI](openapi.yaml)。
+
+有实际复述记录时，`GET /ai?recitationId=` 返回 PERSONAL、CLASS 或 NONE。班级来源同时显示官方提供商，启用时返回短期 classConsent。学生确认后，将回执随旧建议、新版预评或改评 POST 提交。记录、来源或共享变化时返回 refreshAiSource，再读取并确认。来源由实际材料班级和有效成员身份决定。存在个人设置即优先，调用失败也不会改用班级。无可用结果时可手评。

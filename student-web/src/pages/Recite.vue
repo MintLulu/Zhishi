@@ -68,7 +68,20 @@ const contentField = ref('')
 const pointsField = ref('')
 const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
-const aiEnabled = ref<boolean>()
+type AiSource = { enabled:boolean; source?:'PERSONAL'|'CLASS'|'NONE'; provider?:'OPENAI'|'ANTHROPIC'|'DEEPSEEK'; classConsent?:string }
+const aiSource = ref<AiSource>()
+const providers = { OPENAI:'OpenAI', ANTHROPIC:'Anthropic', DEEPSEEK:'DeepSeek' }
+const aiProvider = computed(() => aiSource.value?.provider && providers[aiSource.value.provider])
+const aiSourceLabel = computed(() => {
+  switch (aiSource.value?.source) {
+    case 'PERSONAL': return '个人配置'
+    case 'CLASS': return '班级提供' + (aiProvider.value ? ' · ' + aiProvider.value : '')
+    default: return '未配置'
+  }
+})
+const canRequestAi = computed(() => aiSource.value?.enabled && (aiSource.value.source !== 'CLASS' ||
+  !!(aiProvider.value && aiSource.value.classConsent)))
+let aiSourceRequest = 0
 const aiText = ref('')
 const aiBusy = ref(false)
 
@@ -281,7 +294,6 @@ async function load() {
   } catch(e) { error.value = message(e) }
   finally {
     loading.value = false
-    api<{enabled:boolean}>('/ai').then(result => aiEnabled.value=result.enabled).catch(() => aiEnabled.value=false)
   }
 }
 function normalize(item: ApiRecitation): RecitationDetail {
@@ -435,14 +447,53 @@ async function complete() {
     await openRecord(await api(path + '/complete', 'POST', keepReview.value ? { keepReview: true } : undefined))
   })
 }
+async function loadAiSource() {
+  const request = ++aiSourceRequest
+  aiSource.value = undefined
+  const item = record.value
+  if (!item || item.flow === 'F3_V02' || (item.state !== 'ASSESS' && item.state !== 'COMPLETE')) return
+  try {
+    const result = await api<AiSource>('/ai?recitationId=' + encodeURIComponent(item.id))
+    if (request === aiSourceRequest) aiSource.value = {
+      ...result, source:result.source ?? (result.enabled ? 'PERSONAL' : 'NONE'),
+    }
+  } catch {
+    if (request === aiSourceRequest) aiSource.value = {enabled:false, source:'NONE'}
+  }
+}
+watch(() => [record.value?.id, record.value?.state, record.value?.flow], () => {
+  aiBusy.value = false
+  aiText.value = ''
+  void loadAiSource()
+}, {flush:'sync'})
+onBeforeUnmount(() => { aiSourceRequest++ })
+
 async function feedback() {
-  if (!window.confirm('将本次复述和评价知识点发送给配置的 AI 服务，继续吗？')) return
+  const item = record.value
+  const source = aiSource.value
+  if (!item || !source || !canRequestAi.value || aiBusy.value) return
+  const classConsent = source.source === 'CLASS' ? source.classConsent : undefined
+  const confirmation = classConsent
+    ? '将本次复述和评价知识点发送给 Dify Cloud 和班级提供的 ' + aiProvider.value + '，继续吗？'
+    : '将本次复述和评价知识点发送给 Dify Cloud 和个人 AI 服务，继续吗？'
+  if (!window.confirm(confirmation)) return
+  const request = aiSourceRequest
   aiBusy.value = true
   try {
-    const result = await api<{available:boolean;suggestion?:string;message?:string}>('/ai/recitations/' + record.value?.id,'POST',{})
+    const result = await api<{available:boolean;suggestion?:string;message?:string;refreshAiSource?:boolean}>(
+      '/ai/recitations/' + encodeURIComponent(item.id), 'POST', classConsent ? {classConsent} : {},
+    )
+    if (request !== aiSourceRequest) return
     aiText.value = result.suggestion || result.message || ''
-  } catch(e) { aiText.value = message(e) }
-  finally { aiBusy.value = false }
+    if (result.refreshAiSource) {
+      aiBusy.value = false
+      void loadAiSource()
+    }
+  } catch (cause) {
+    if (request === aiSourceRequest) aiText.value = message(cause)
+  } finally {
+    if (request === aiSourceRequest) aiBusy.value = false
+  }
 }
 function materialForm(item: Material | null) {
   resetCourseware()
@@ -753,7 +804,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="secondary" @click="load">重新确认草稿</button>
       </template>
     </div>
-    <p v-else-if="enhancedRecord && record.state !== 'COMPLETE'" class="muted" role="status">请在 Flutter 学生端继续这次复述。</p>
+    <p v-else-if="enhancedRecord && record.state !== 'COMPLETE'" class="muted" role="status">当前网页暂不能继续这条新版草稿。</p>
     <template v-else-if="record.state==='DRAFT'">
       <p v-if="record.mode==='CHALLENGE'" class="muted">挑战进行中，请独立完成复述。</p>
       <div class="feynman-guide" aria-label="费曼表达引导">
@@ -828,8 +879,14 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
       </div>
       <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
-      <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div>
-      <p v-else-if="aiEnabled === false && !enhancedRecord" class="muted">可在个人中心配置 AI 连接，也可继续手选自评。</p>
+      <template v-if="!enhancedRecord">
+        <p v-if="aiSource" class="muted">AI 来源：{{ aiSourceLabel }}</p>
+        <p v-if="aiSource?.source === 'CLASS' && aiProvider" class="muted">
+          选择获取建议后，本次复述与评价知识点会发送给 Dify Cloud 和 {{ aiProvider }}。你也可以手选自评。
+        </p>
+        <div v-if="canRequestAi" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div>
+        <p v-else-if="aiSource" class="muted">AI 目前不可用，可以继续手选自评。</p>
+      </template>
       <p v-if="aiText" class="pre">{{ aiText }}</p>
       <div class="actions subhead">
         <button v-if="record.state!=='COMPLETE'" class="primary" :disabled="busy || !pointList.length || pointList.some(point=>!ratings[point.id])" @click="complete">提交自评</button>

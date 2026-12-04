@@ -36,6 +36,8 @@ class DifyWorkflowTest {
     private final List<JsonNode> received = new CopyOnWriteArrayList<>();
     private final List<String> headers = new CopyOnWriteArrayList<>();
     private final AtomicBoolean changed = new AtomicBoolean();
+    private final ClassAiProviderService classes = mock(ClassAiProviderService.class,
+        withSettings().mockMaker(MockMakers.SUBCLASS));
     private final AiProviderService providers = mock(AiProviderService.class,
         withSettings().mockMaker(MockMakers.SUBCLASS));
 
@@ -235,6 +237,77 @@ class DifyWorkflowTest {
         assertNotEquals(received.getFirst().path("user"), received.getLast().path("user"));
     }
 
+    @Test
+    void classConsentMustMatchBeforePrepareAndNeverRetriesPersonalFailureWithClassKey() throws Exception {
+        var selected = new ClassAiProviderService.ClassChoice("OPENAI", "class-generation");
+        when(classes.eligible(OWNER, "actual-class")).thenReturn(Optional.of(selected));
+        when(classes.consent(OWNER, "owned-record", selected.generation())).thenReturn("current-consent");
+        when(classes.matchesConsent(OWNER, "owned-record", selected.generation(), "current-consent")).thenReturn(true);
+        when(classes.allows(eq(OWNER), eq("actual-class"), eq(selected.generation()), anyString())).thenReturn(true);
+        doAnswer(call -> {
+            events.add("CLASS_PROVIDER");
+            return Optional.of(ADVICE);
+        }).when(classes).complete(eq(OWNER), eq("actual-class"), eq(selected.generation()), anyString(), anyString(), anyInt());
+
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            var client = fixture.client();
+            assertEquals(Map.of("source", "CLASS", "enabled", true, "provider", "OPENAI", "classConsent", "current-consent"),
+                client.source(OWNER, "actual-class", "owned-record"));
+            for (String stale : List.of("", "last-consent")) {
+                var denied = client.businessAccess(OWNER, "actual-class", "owned-record", stale);
+                assertFalse(denied.available());
+                assertTrue(denied.refreshAiSource());
+                assertTrue(client.run(denied, CHAT, REQUEST).isEmpty());
+            }
+            assertTrue(events.isEmpty());
+            var classAccess = client.businessAccess(OWNER, "actual-class", "owned-record", "current-consent");
+            assertTrue(client.run(classAccess, CHAT, REQUEST).isPresent());
+            assertEquals(List.of("PREPARE", "CLASS_PROVIDER", "FINALIZE"), events);
+
+            when(providers.hasSettings(OWNER)).thenReturn(true);
+            assertTrue(client.businessAccess(OWNER, "actual-class", "owned-record", "current-consent").refreshAiSource());
+            assertFalse(client.businessAccess(OWNER, "actual-class", "owned-record", "").available());
+            assertEquals(Map.of("source", "PERSONAL", "enabled", false), client.source(OWNER, "actual-class", "owned-record"));
+            installProvider(OWNER, ADVICE);
+            when(providers.complete(eq(OWNER), anyString(), anyString(), anyString(), anyInt())).thenReturn(Optional.empty());
+            var personalAccess = client.businessAccess(OWNER, "actual-class", "owned-record", "");
+            assertTrue(personalAccess.available());
+            assertFalse(personalAccess.classKey());
+            events.clear();
+            assertTrue(client.run(personalAccess, CHAT, REQUEST).isEmpty());
+            assertEquals(List.of("PREPARE"), events);
+            verify(classes, times(1)).complete(anyString(), anyString(), anyString(), anyString(), anyString(), anyInt());
+        }
+    }
+
+    @Test
+    void revokingClassDuringPrepareSkipsModelAndDuringProviderSkipsFinalize() throws Exception {
+        var access = new DifyWorkflow.BusinessAccess(OWNER, "actual-class", "class-generation", true, false);
+        when(classes.allows(eq(OWNER), eq("actual-class"), eq("class-generation"), anyString()))
+            .thenAnswer(call -> !changed.get());
+        try (var fixture = fixture(input -> {
+            changed.set(true);
+            return echo(input);
+        }, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(access, CHAT, REQUEST).isEmpty());
+            assertEquals(List.of("PREPARE"), events);
+        }
+        verify(classes, never()).complete(anyString(), anyString(), anyString(), anyString(), anyString(), anyInt());
+
+        changed.set(false);
+        events.clear();
+        when(classes.complete(eq(OWNER), eq("actual-class"), eq("class-generation"), anyString(), anyString(), anyInt()))
+            .thenAnswer(call -> {
+                events.add("CLASS_PROVIDER");
+                changed.set(true);
+                return Optional.of(ADVICE);
+            });
+        try (var fixture = fixture(this::echo, Duration.ofSeconds(8))) {
+            assertTrue(fixture.client().run(access, CHAT, REQUEST).isEmpty());
+            assertEquals(List.of("PREPARE", "CLASS_PROVIDER"), events);
+        }
+    }
+
     private void installProvider(String owner, String model) {
         String generation = GENERATION + owner;
         when(providers.configured(owner)).thenReturn(true);
@@ -292,7 +365,7 @@ class DifyWorkflowTest {
         });
         server.start();
         var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/workflows/run");
-        return new Fixture(server, new DifyWorkflow(json, providers, WORKFLOW_KEY, uri, timeout));
+        return new Fixture(server, new DifyWorkflow(json, providers, classes, WORKFLOW_KEY, uri, timeout));
     }
 
     @FunctionalInterface
