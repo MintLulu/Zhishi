@@ -28,8 +28,7 @@ PDF/Office 仅在手动知识点为空时自动选择 AUTO；TXT/MD 保留当前
 1. 复制 `.env.example` 为本地 `.env`，填写数据库口令。运行 `docker compose up -d mysql` 启动开发 MySQL，默认只监听本机 `127.0.0.1:3306`。
 2. 将 `DB_URL`、`DB_USER`、`DB_PASSWORD` 等变量加载到服务端进程环境。Maven 直接启动不会自动读取根目录 `.env`。执行 `mvn -f server/pom.xml verify`，再执行 `mvn -f server/pom.xml spring-boot:run`。
 3. 分别执行 `npm --prefix student-web ci`、`npm --prefix admin-web ci` 安装依赖。运行 `npm --prefix student-web run dev` 和 `npm --prefix admin-web run dev`。学生入口为 `http://127.0.0.1:5173`，管理入口为 `http://127.0.0.1:5174/admin/`。
-4. 在 `student-app/` 执行 `flutter pub get`、`flutter analyze`、`flutter test`。模拟器使用 `flutter run --dart-define=ZHISHI_API_BASE_URL=http://10.0.2.2:8080/api/v1`。真机配置可达的 API 地址。
-5. 新数据库需有可加入班级及管理账号。仅在隔离演示环境显式配置 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT` 和 `DEMO_ADMIN_PASSWORD` 创建演示数据。
+4. 新数据库需有可加入班级及管理账号。仅在隔离演示环境显式配置 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT` 和 `DEMO_ADMIN_PASSWORD` 创建演示数据。
 
 Flyway 启动时校验原有历史并应用新迁移。V1/V2 保持团队原始内容，V3 起延续增量迁移。对现有库升级前先备份并验证恢复，旧 V3 数据导入须另行授权。
 

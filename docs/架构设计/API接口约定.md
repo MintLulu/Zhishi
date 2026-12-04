@@ -534,17 +534,15 @@ result 只允许：
 
 每条测试记录必须包含 Commit SHA、环境、执行命令/步骤、实际结果和证据位置。未执行的用例标记“未测试”，不得写“通过”。
 
-## 学生个人 AI 设置
+## 个人及班级 AI 设置与复述来源
 
-登录学生经 `GET /ai/settings` 查看可用状态、已保存的协议、服务地址、模型和预设。设置接口只作用于当前认证学生。`configured` 表示已有可解密的模型 Key，`storageReady` 表示主密钥可用。响应省略密钥。
+登录学生经 `GET /ai/settings` 查看可用状态、已保存的协议、服务地址、模型和预设。个人设置只作用于当前认证学生。`configured` 表示已有可解密的模型 Key，`storageReady` 表示主密钥可用，`workflowReady` 表示已配置 Dify 应用凭据。响应省略密钥。
 
-`PUT /ai/settings` 带 `protocol`、`endpoint`、`model` 和可选 `apiKey`。协议为 `OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`。空 Key 仅可保留相同目的地的已保存 Key，或在两个 DeepSeek 官方预设间切换。首次保存或切换其他服务需要新 Key。`DELETE /ai/settings` 清空配置，`POST /ai/settings/test` 用已保存配置测试连接，返回 `{available: boolean}`。保存和删除返回同 GET 的安全状态。生产经 HTTPS 保存。
+`PUT /ai/settings` 带 `protocol`、`endpoint`、`model` 和可选 `apiKey`。协议为 `OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`。空 Key 仅可保留相同目的地的已保存 Key，或在两个 DeepSeek 官方预设间切换。首次保存或切换其他服务需要新 Key。`DELETE /ai/settings` 清空配置，`POST /ai/settings/test` 用已保存配置测试连接，返回 `{available: boolean}`。保存和删除返回同 GET 的安全状态。可信 HTTPS 可直接 PUT，课程同源 HTTP 使用下述传输封装。
 
-`GET /ai` 的 `enabled` 表示学生模型配置和新 Workflow 可用于业务。旧版复述建议、F3 预评与文字改评保持现有请求和响应协议。用户应用无法配置或完成外部调用时，学生可手评。部署见 [学生个人 AI 与 Dify 部署](../server/学生个人AI与Dify.md)。
+`GET /ai` 不带记录 ID 时，仍返回个人连接和 Dify 共同决定的可用状态。部署见 [学生个人 AI、班级共享与 Dify](../server/学生个人AI与Dify.md)。
 
-### 个人及班级 AI 设置与复述来源
-
-学生用 `/ai/settings` 查看、保存或删除本人连接，`POST /ai/settings/test` 测试已保存的连接。管理 Web 的 `/admin/classes/{classId}/ai/settings` 用 GET、PUT、PATCH 和 DELETE 管理本班设置。PATCH 只接收 `{"enabled":false}`，保存时明确提供 enabled。提供人和班级访问权由服务器判断。管理响应可见已保存、已开启、可用及可保留 Key 的状态，没有学生正文或任何密钥。
+管理 Web 的 `/admin/classes/{classId}/ai/settings` 用 GET、PUT、PATCH 和 DELETE 管理本班设置。PATCH 只接收 `{"enabled":false}`，保存时明确提供 enabled。提供人和班级访问权由服务器判断。管理响应可见已保存、已开启、可用及可保留 Key 的状态，没有学生正文或任何密钥。
 
 两个设置路径的 `/transport` 子路由先 POST 获取一次性公钥，再 PUT `{"envelope":"..."}` 提交 JWE Compact。保护头为 RSA-OAEP-256、A256GCM 和 kid。HTTP 不接受普通 PUT 的凭据。存储缺配置时 503，无法验证封装时 400，挑战过期、用过或目标改变时 409 并显式重试。正常 HTTPS 普通 PUT 仍可使用。详细结构见 [OpenAPI](openapi.yaml)。
 
