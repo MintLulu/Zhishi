@@ -84,6 +84,38 @@ void main() {
     expect(api.hasSession, isFalse);
   });
 
+  testWidgets('register page always shows the password rule', (tester) async {
+    await tester.pumpWidget(const ZhishiApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('没有账号，去注册'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('8 至 25'), findsWidgets);
+    expect(find.textContaining('! ? - + * / . ^'), findsWidgets);
+  });
+
+  testWidgets('disabled account shows a clear login message', (tester) async {
+    final api = Api(
+      baseUrl: Uri.parse('https://student.example/api/v1'),
+      client: MockClient((request) async {
+        expect(request.url.path.endsWith('/auth/login'), isTrue);
+        return _response(null, status: 401, code: 'ACCOUNT_DISABLED', message: '账号已停用，无法登录');
+      }),
+    );
+
+    await tester.pumpWidget(ZhishiApp(api: api));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'student');
+    await tester.enterText(fields.at(1), 'Ab1!xxxx');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账号已停用，无法登录'), findsOneWidget);
+    expect(find.text('账号或密码错误'), findsNothing);
+    expect(find.text('登录智识有方'), findsOneWidget);
+    expect(api.hasSession, isFalse);
+  });
+
   testWidgets('wrong password stays on the login page', (tester) async {
     final api = Api(
       baseUrl: Uri.parse('https://student.example/api/v1'),

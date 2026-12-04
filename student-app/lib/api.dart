@@ -307,13 +307,28 @@ class Api {
     throw ApiException(
       raw.statusCode,
       json?['code'] as String? ?? 'INVALID_RESPONSE',
-      json?['message'] as String? ?? switch (raw.statusCode) {
-        401 => '会话已结束，请重新登录。',
-        403 => '你没有权限执行此操作。',
-        _ => '服务端响应异常，请重试。',
-      },
+      _errorMessage(raw.statusCode, json),
     );
   }
+}
+
+String _errorMessage(int status, Json? json) {
+  if (json?['code'] == 'ACCOUNT_DISABLED') return '账号已停用，无法登录';
+  final details = json?['details'];
+  if (details is List) {
+    final reasons = details
+        .whereType<Map>()
+        .map((item) => item['reason'])
+        .whereType<String>()
+        .where((reason) => reason.isNotEmpty)
+        .toList();
+    if (reasons.isNotEmpty) return reasons.join('；');
+  }
+  return json?['message'] as String? ?? switch (status) {
+    401 => '会话已结束，请重新登录。',
+    403 => '你没有权限执行此操作。',
+    _ => '服务端响应异常，请重试。',
+  };
 }
 
 String errorText(Object error) => switch (error) {

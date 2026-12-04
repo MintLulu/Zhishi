@@ -7,9 +7,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zhishi_student/api.dart';
 
-http.Response response(int status, Object? data, {String code = 'OK'}) =>
+http.Response response(int status, Object? data, {String code = 'OK', String? message}) =>
     http.Response(
-      jsonEncode({'code': code, 'message': code, 'data': data}),
+      jsonEncode({'code': code, 'message': message ?? code, 'data': data}),
       status,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
@@ -52,6 +52,47 @@ void main() {
 
     expect(responses, [{'id': 'student'}, {'id': 'student'}]);
     expect(refreshes, 1);
+  });
+
+  test('register validation shows the password rule not the generic envelope', () async {
+    final api = Api(client: MockClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'code': 'VALIDATION_ERROR',
+          'message': '请求参数不合法',
+          'data': null,
+          'details': [
+            {'field': 'password', 'reason': '密码须为 8 至 25 位，只能含数字、大小写字母和 ! ? - + * / . ^'},
+          ],
+        }),
+        400,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }));
+    await api.saveBase(Uri.parse('https://student.example/api/v1'));
+    expect(
+      () => api.register(account: '2021270251', password: 'short', displayName: '名芝'),
+      throwsA(isA<ApiException>().having(
+        (error) => error.message,
+        'message',
+        contains('8 至 25'),
+      )),
+    );
+  });
+
+  test('disabled accounts use a distinct login message', () async {
+    final api = Api(client: MockClient((request) async {
+      return response(401, null, code: 'ACCOUNT_DISABLED', message: '账号已停用，无法登录');
+    }));
+    await api.saveBase(Uri.parse('https://student.example/api/v1'));
+    expect(
+      () => api.signIn(account: 'student', password: 'Ab1!xxxx'),
+      throwsA(isA<ApiException>().having(
+        (error) => error.message,
+        'message',
+        '账号已停用，无法登录',
+      )),
+    );
   });
 
   test('register does not persist a session', () async {

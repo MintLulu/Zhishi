@@ -34,6 +34,7 @@ class PasswordRulesTest {
         var error = assertThrows(ApiSupport.ApiProblem.class, () -> PasswordRules.require(raw));
         assertEquals(400, error.status);
         assertEquals("VALIDATION_ERROR", error.code);
+        assertEquals(PasswordRules.HINT, error.getMessage());
         assertEquals("password", error.details.get(0).get("field"));
         assertEquals(PasswordRules.HINT, error.details.get(0).get("reason"));
     }

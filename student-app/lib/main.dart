@@ -462,10 +462,17 @@ class _AuthPageState extends State<AuthPage> {
               _field(_password, '密码',
                 secret: true,
                 icon: Icons.lock_outline,
-                helper: _register ? PasswordRules.hint : null,
                 maxLength: _register ? 25 : null,
                 validator: (value) => PasswordRules.validate(value, registering: _register),
                 autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password]),
+              if (_register)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    PasswordRules.hint,
+                    style: const TextStyle(fontSize: 13, height: 1.4, color: Color(0xFF5B6B73)),
+                  ),
+                ),
               if (!_register) _field(_joinCode, '班级码（可选）', icon: Icons.group_outlined),
               _field(_apiBase, 'API 地址（可只填网站，如 http://主机:8088）',
                 icon: Icons.dns_outlined,

@@ -1,6 +1,9 @@
 package cn.zhishi.account;
 
 import static cn.zhishi.common.ApiSupport.validation;
+import cn.zhishi.common.ApiSupport.ApiProblem;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 public final class PasswordRules {
@@ -11,7 +14,10 @@ public final class PasswordRules {
 
     public static String require(String raw) {
         if (raw == null || raw.isEmpty()) throw validation("password", "不能为空");
-        if (!ALLOWED.matcher(raw).matches()) throw validation("password", HINT);
+        if (!ALLOWED.matcher(raw).matches()) {
+            throw new ApiProblem(400, "VALIDATION_ERROR", HINT,
+                List.of(Map.of("field", "password", "reason", HINT)));
+        }
         return raw;
     }
 }

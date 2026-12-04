@@ -133,7 +133,7 @@ function switchClass(event: Event) {
         <label v-if="register">昵称<input v-model.trim="login.displayName" required maxlength="80" autocomplete="nickname" /></label>
         <label>账号<input v-model.trim="login.account" required maxlength="254" autocomplete="username" placeholder="学号或邮箱" /></label>
         <label>密码<input v-model="login.password" required type="password" :maxlength="register ? 25 : 72" :autocomplete="register ? 'new-password' : 'current-password'" placeholder="输入密码" /></label>
-        <p v-if="register" class="muted">{{ passwordHint }}</p>
+        <p v-if="register" class="password-rules">密码要求：{{ passwordHint }}</p>
         <p v-if="session.authNotice && !error" class="notice" role="status">{{ session.authNotice }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <button class="primary auth-button" :disabled="busy">{{ busy ? '正在验证…' : register ? '注册' : '登录' }} <ArrowRight :size="16" /></button>

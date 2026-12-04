@@ -30,6 +30,7 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  ACCOUNT_DISABLED: '账号已停用，无法登录',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
   VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',
@@ -155,7 +156,10 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
     return new RequestError(
       response.status,
-      (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
+      (error.code && errorLabels[error.code])
+        || error.details?.map(item => item.reason).filter(Boolean).join('；')
+        || error.message
+        || '请求失败，请稍后重试',
       error.code, error.details, error.requestId,
     )
   }
