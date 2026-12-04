@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
 import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api'
+import { invalidRegisterPassword, passwordHint } from './passwordRules'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
 import Focus from './pages/Focus.vue'
@@ -78,8 +79,16 @@ async function authenticate() {
   session.authNotice = ''
   const { account, password, displayName } = login.value
   try {
-    const credentials = register.value ? { account, password, displayName } : { account, password }
-    const result = await api<Session>(register.value ? '/auth/register' : '/auth/login', 'POST', credentials)
+    if (register.value) {
+      const invalid = invalidRegisterPassword(password)
+      if (invalid) throw new Error(invalid)
+      await api('/auth/register', 'POST', { account, password, displayName })
+      register.value = false
+      login.value.password = ''
+      session.authNotice = '注册成功，请登录'
+      return
+    }
+    const result = await api<Session>('/auth/login', 'POST', { account, password })
     if (result.user.role !== 'STUDENT') {
       await revokeToken(result.accessToken)
       throw new Error('教师和管理员请使用管理端登录。')
@@ -122,10 +131,12 @@ function switchClass(event: Event) {
         <h2>{{ register ? '创建学习账号' : '登录学习空间' }}</h2>
         <p>{{ register ? '用一个账号保存你的学习记录。' : '继续你的复述、专注与复习。' }}</p>
         <label v-if="register">昵称<input v-model.trim="login.displayName" required maxlength="80" autocomplete="nickname" /></label>
-        <label>账号<input v-model.trim="login.account" required maxlength="254" autocomplete="username" placeholder="输入账号" /></label>
-        <label>密码<input v-model="login.password" required type="password" maxlength="128" :autocomplete="register ? 'new-password' : 'current-password'" placeholder="输入密码" /></label>
-        <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
-        <button class="primary auth-button" :disabled="busy">{{ busy ? '正在验证…' : register ? '注册并登录' : '登录' }} <ArrowRight :size="16" /></button>
+        <label>账号<input v-model.trim="login.account" required maxlength="254" autocomplete="username" placeholder="学号或邮箱" /></label>
+        <label>密码<input v-model="login.password" required type="password" :maxlength="register ? 25 : 72" :autocomplete="register ? 'new-password' : 'current-password'" placeholder="输入密码" /></label>
+        <p v-if="register" class="muted">{{ passwordHint }}</p>
+        <p v-if="session.authNotice && !error" class="notice" role="status">{{ session.authNotice }}</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button class="primary auth-button" :disabled="busy">{{ busy ? '正在验证…' : register ? '注册' : '登录' }} <ArrowRight :size="16" /></button>
         <div class="auth-links">
           <button type="button" class="link" @click="register = !register; error = ''; session.authNotice = ''">{{ register ? '已有账号，返回登录' : '创建账号' }}</button>
           <a v-if="adminUrl" :href="adminUrl">管理端入口</a>
