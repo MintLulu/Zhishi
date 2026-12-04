@@ -84,7 +84,7 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
   } finally {
     releaseDetail()
   }
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByText('当前网页暂不能继续这条新版草稿。')).toBeVisible({timeout:2500})
   expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toBeNull()
   expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
@@ -93,10 +93,10 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
   expect(mutations).toEqual([])
 })
 
-test('F3 待自评草稿只提示在 Flutter 继续', async ({page}) => {
+test('F3 待自评草稿在当前 Web 只显示不可续写提示', async ({page}) => {
   const mutations = await openRecitation(page, {...record, id:'f3-assess', flow:'F3_V02', stage:'ASSESS',
     mode:'HINT', body:'提示稿'})
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByText('当前网页暂不能继续这条新版草稿。')).toBeVisible({timeout:2500})
   await expect(page.getByRole('button',{name:'提交自评'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'获取 AI 建议'})).toHaveCount(0)

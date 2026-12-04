@@ -26,6 +26,9 @@ class AssessmentAssistantTest {
     private static final String OWNER = "assessment-test-owner";
     private static final String DRAFT_ID = "recitation-test-id";
     private static final String POINT = "point-id";
+    private static final String CLASS = "test-class";
+    private static final DifyWorkflow.BusinessAccess PERSONAL =
+        new DifyWorkflow.BusinessAccess(OWNER, null, "test-generation", false, false);
     private final ObjectMapper json = new ObjectMapper();
     private final Recitations recitations = mock(Recitations.class, withSettings().mockMaker(MockMakers.SUBCLASS));
     private final Materials materials = mock(Materials.class, withSettings().mockMaker(MockMakers.SUBCLASS));
@@ -40,9 +43,10 @@ class AssessmentAssistantTest {
             new CurrentUser(OWNER, "STUDENT", "ACTIVE"), null, List.of()));
         when(recitations.detail(DRAFT_ID)).thenAnswer(call -> Map.of(
             "flow", "F3_V02", "stage", "ASSESS", "mode", "CHALLENGE", "versionId", "version",
-            "revision", revision.get(), "body", "", "supplementBody", "缓存能复用数据。", "content", "缓存参考"));
+            "revision", revision.get(), "body", "", "supplementBody", "缓存能复用数据。", "content", "缓存参考", "classId", CLASS));
         when(materials.pointRows("version")).thenReturn(List.of(Map.of("id", POINT, "pointText", "缓存")));
         when(workflow.configured(OWNER)).thenReturn(true);
+        when(workflow.businessAccess(eq(OWNER), nullable(String.class), anyString(), eq(""))).thenReturn(PERSONAL);
     }
 
     @AfterEach
@@ -54,7 +58,7 @@ class AssessmentAssistantTest {
     void validatesCitationsAndChatScopeUsingTheCurrentOwnerWithoutChangingDraft() {
         var valid = Map.of("knowledgePointId", POINT, "result", "UNSURE",
             "reason", "提示后补出", "source", "SUPPLEMENT", "quote", "缓存能复用数据。");
-        when(workflow.run(eq(OWNER), eq(PREASSESS), anyMap())).thenAnswer(call -> {
+        when(workflow.run(eq(PERSONAL), eq(PREASSESS), anyMap())).thenAnswer(call -> {
             Map<String, ?> input = call.getArgument(2);
             assertFalse(input.containsKey("operation"));
             assertEquals("缓存能复用数据。", input.get("supplementBody"));
@@ -63,7 +67,7 @@ class AssessmentAssistantTest {
         assertEquals(Map.of("available", true, "revision", 7, "items", List.of(valid)),
             assistant.preassessment(DRAFT_ID, Map.of("revision", 7)));
 
-        when(workflow.run(eq(OWNER), eq(CHAT), anyMap())).thenAnswer(call -> {
+        when(workflow.run(eq(PERSONAL), eq(CHAT), anyMap())).thenAnswer(call -> {
             Map<String, ?> input = call.getArgument(2);
             assertFalse(input.containsKey("operation"));
             return Optional.of(json.valueToTree(Map.of(
@@ -83,7 +87,7 @@ class AssessmentAssistantTest {
 
     @Test
     void rechecksBothDraftRevisionsAfterWorkflowReturns() {
-        when(workflow.run(eq(OWNER), any(), anyMap())).thenAnswer(call -> {
+        when(workflow.run(eq(PERSONAL), any(), anyMap())).thenAnswer(call -> {
             revision.incrementAndGet();
             return Optional.empty();
         });
@@ -99,20 +103,23 @@ class AssessmentAssistantTest {
     @Test
     void legacyChecksNewFlowFirstThenReadinessThenStageAndUsesTheSameWorkflow() {
         var legacy = new Suggestions(recitations, workflow, limits);
-        assertEquals(Map.of("enabled", true), legacy.status());
+        assertEquals(Map.of("enabled", true), legacy.status(null));
         when(workflow.configured(OWNER)).thenReturn(false);
-        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest(DRAFT_ID)).status);
+        when(workflow.businessAccess(eq(OWNER), nullable(String.class), anyString(), eq("")))
+            .thenReturn(new DifyWorkflow.BusinessAccess(OWNER, null, null, false, false));
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest(DRAFT_ID, Map.of())).status);
 
         var record = new LinkedHashMap<String, Object>(Map.of("stage", "DRAFT", "text", "复述正文", "points", List.of("缓存")));
         when(recitations.detail("legacy")).thenReturn(record);
-        assertEquals(false, ((Map<?, ?>) legacy.suggest("legacy")).get("available"));
+        assertEquals(false, ((Map<?, ?>) legacy.suggest("legacy", Map.of())).get("available"));
         when(workflow.configured(OWNER)).thenReturn(true);
-        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("legacy")).status);
+        when(workflow.businessAccess(eq(OWNER), nullable(String.class), anyString(), eq(""))).thenReturn(PERSONAL);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("legacy", Map.of())).status);
 
         record.put("stage", "ASSESS");
-        when(workflow.run(OWNER, SUGGEST, Map.of("points", List.of("缓存"), "recitation", "复述正文")))
+        when(workflow.run(PERSONAL, SUGGEST, Map.of("points", List.of("缓存"), "recitation", "复述正文")))
             .thenReturn(Optional.of(json.valueToTree(Map.of("suggestion", "补充例子"))));
-        assertEquals(Map.of("available", true, "suggestion", "补充例子"), legacy.suggest("legacy"));
+        assertEquals(Map.of("available", true, "suggestion", "补充例子"), legacy.suggest("legacy", Map.of()));
     }
 
     @Test
@@ -125,11 +132,28 @@ class AssessmentAssistantTest {
         when(recitations.detail("changed")).thenReturn(original, updated);
         when(recitations.detail("deleted")).thenReturn(original)
             .thenThrow(new ApiProblem(404, "NOT_FOUND", "记录不存在"));
-        when(workflow.run(eq(OWNER), eq(SUGGEST), anyMap()))
+        when(workflow.run(eq(PERSONAL), eq(SUGGEST), anyMap()))
             .thenReturn(Optional.of(json.valueToTree(Map.of("suggestion", "原首轮建议"))));
 
-        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("changed")).status);
-        assertEquals(404, assertThrows(ApiProblem.class, () -> legacy.suggest("deleted")).status);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("changed", Map.of())).status);
+        assertEquals(404, assertThrows(ApiProblem.class, () -> legacy.suggest("deleted", Map.of())).status);
+    }
+
+    @Test
+    void staleClassConsentDoesNotStartAnyAssessmentWorkflow() {
+        when(workflow.businessAccess(OWNER, CLASS, DRAFT_ID, "expired-class-consent"))
+            .thenReturn(new DifyWorkflow.BusinessAccess(OWNER, CLASS, null, true, true));
+
+        var preassessment = (Map<?,?>) assistant.preassessment(DRAFT_ID,
+            Map.of("revision", 7, "classConsent", "expired-class-consent"));
+        var chatInput = new LinkedHashMap<>(chat("把第一个改成掌握"));
+        chatInput.put("classConsent", "expired-class-consent");
+        var chat = (Map<?,?>) assistant.chat(DRAFT_ID, chatInput);
+        for (var reply : List.of(preassessment, chat)) {
+            assertEquals(false, reply.get("available"));
+            assertEquals(true, reply.get("refreshAiSource"));
+        }
+        verify(workflow, never()).run(any(DifyWorkflow.BusinessAccess.class), any(), anyMap());
     }
 
     private Map<String, Object> chat(String message) {

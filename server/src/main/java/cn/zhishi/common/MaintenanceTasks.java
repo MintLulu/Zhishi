@@ -24,8 +24,9 @@ public class MaintenanceTasks {
             int sessions = purgeExpiredSessions();
             int orphans = purgeOrphanImages();
             int withdrawn = purgeDisposableWithdrawnImages();
-            if (sessions + orphans + withdrawn > 0) {
-                log.info("Maintenance purged sessions={}, orphanImages={}, withdrawnImages={}", sessions, orphans, withdrawn);
+            int aiTransports = db.run("DELETE FROM ai_settings_transport WHERE expires_at<=CURRENT_TIMESTAMP(3) LIMIT 500");
+            if (sessions + orphans + withdrawn + aiTransports > 0) {
+                log.info("Maintenance purged sessions={}, orphanImages={}, withdrawnImages={}, aiTransports={}", sessions, orphans, withdrawn, aiTransports);
             }
         } catch (RuntimeException ex) {
             log.warn("Scheduled cleanup iteration failed ({})", ex.getClass().getSimpleName());

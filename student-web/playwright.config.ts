@@ -13,7 +13,10 @@ export default defineConfig({
     ...(!process.env.TEST_ADMIN_WEB_URL ? [{ command: 'npm run dev', cwd: '../admin-web', url: adminUrl, reuseExistingServer: !process.env.CI }] : []),
   ],
   projects: [
-    { name: 'Chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome' } },
+    { name: 'Chrome', use: {
+      ...devices['Desktop Chrome'], channel: 'chrome',
+      ...(process.env.TEST_CHROME_EXECUTABLE ? { launchOptions: { executablePath: process.env.TEST_CHROME_EXECUTABLE } } : {}),
+    } },
     { name: 'Edge', use: { ...devices['Desktop Edge'], channel: 'msedge' }, grep: /管理端/ },
     { name: 'Mobile', use: { ...devices['Pixel 7'], channel: 'chrome' }, grep: /移动端/ },
   ],

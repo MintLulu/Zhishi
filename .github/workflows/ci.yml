@@ -71,6 +71,7 @@ jobs:
       DEMO_ADMIN_ACCOUNT: ci-admin
       DEMO_ADMIN_PASSWORD: Ci-Only-Admin-Password7!
       AUTH_ATTEMPTS_PER_MINUTE: '1000'
+      AI_ATTEMPTS_PER_MINUTE: '1000'
       AI_ALLOW_LOOPBACK_HTTP: "true"
       TEST_URL: http://127.0.0.1:8080/api/v1
       TEST_CLASS_JOIN_CODE: CI-CLASS-ONLY
@@ -80,6 +81,8 @@ jobs:
       TEST_ADMIN_PASSWORD: Ci-Only-Admin-Password7!
       TEST_TEACHER_ACCOUNT: ci-teacher
       TEST_TEACHER_PASSWORD: Ci-Only-Teacher-Password7!
+      TEST_COTEACHER_ACCOUNT: ci-peer-teacher
+      TEST_COTEACHER_PASSWORD: Ci-Only-Peer-Teacher7!
       TEST_FOREIGN_TEACHER_ACCOUNT: ci-foreign-teacher
       TEST_FOREIGN_TEACHER_PASSWORD: Ci-Only-Teacher-Password7!
     steps:
@@ -117,11 +120,12 @@ jobs:
           docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(UUID(),'CI Other Class',SHA2('CI-OTHER-CLASS-ONLY',256),'OPEN','ACTIVE')"
           curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_TEACHER_ACCOUNT\",\"displayName\":\"CI Teacher\",\"password\":\"$TEST_TEACHER_PASSWORD\"}" > /dev/null
           curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_FOREIGN_TEACHER_ACCOUNT\",\"displayName\":\"CI Foreign Teacher\",\"password\":\"$TEST_FOREIGN_TEACHER_PASSWORD\"}" > /dev/null
+          curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_COTEACHER_ACCOUNT\",\"displayName\":\"CI Peer Teacher\",\"password\":\"$TEST_COTEACHER_PASSWORD\"}" > /dev/null
           docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "
-            UPDATE app_user SET role='TEACHER' WHERE account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_FOREIGN_TEACHER_ACCOUNT');
+            UPDATE app_user SET role='TEACHER' WHERE account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_COTEACHER_ACCOUNT','$TEST_FOREIGN_TEACHER_ACCOUNT');
             INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
             SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
-            FROM school_class c JOIN app_user u ON u.account_norm='$TEST_TEACHER_ACCOUNT'
+            FROM school_class c JOIN app_user u ON u.account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_COTEACHER_ACCOUNT')
             WHERE c.class_code_hash=SHA2('$TEST_CLASS_JOIN_CODE',256);
             INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
             SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
@@ -130,6 +134,8 @@ jobs:
           "
       - run: node scripts/test-integration.mjs
       - run: node scripts/test-ai-settings.mjs
+      - run: node scripts/test-ai-settings-transport.mjs
+      - run: node scripts/test-class-ai-settings.mjs
       - run: node scripts/test-regression.mjs
       - run: node scripts/test-image-lifecycle.mjs
       - run: npm --prefix student-web ci && npm --prefix admin-web ci

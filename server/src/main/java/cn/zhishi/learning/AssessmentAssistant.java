@@ -40,8 +40,9 @@ public class AssessmentAssistant {
         var draft = assessmentDraft(id, revision);
         var points = materials.pointRows((String) draft.get("versionId"));
         String owner = viewer().id();
-        if (!workflow.configured(owner)) return unavailable(revision, true, "AI 预评尚未配置，可继续手选");
-        var result = runWorkflow(owner, Operation.PREASSESS, request(draft, points));
+        var access = workflow.businessAccess(owner, (String) draft.get("classId"), id, str(input, "classConsent", 160, false));
+        if (!access.available()) return unavailableAccess(access, revision, true, "AI 预评尚未配置，可继续手选");
+        var result = runWorkflow(access, Operation.PREASSESS, request(draft, points));
         assessmentDraft(id, revision);
         if (result.isEmpty() || !result.get().path("items").isArray()) {
             return unavailable(revision, true, "AI 预评暂不可用，可重试或继续手选");
@@ -66,7 +67,8 @@ public class AssessmentAssistant {
         var selections = Recitations.assessmentChoices(points, input.get("selections"));
         var scope = AssessmentWorkflowContract.chatScope(message, target, points);
         String owner = viewer().id();
-        if (!workflow.configured(owner)) return unavailable(revision, false, "AI 对话尚未配置，可继续手选");
+        var access = workflow.businessAccess(owner, (String) draft.get("classId"), id, str(input, "classConsent", 160, false));
+        if (!access.available()) return unavailableAccess(access, revision, false, "AI 对话尚未配置，可继续手选");
 
         var request = request(draft, points);
         request.put("message", message);
@@ -74,7 +76,7 @@ public class AssessmentAssistant {
         request.put("allowedAction", scope.action());
         if (scope.target() != null) request.put("targetKnowledgePointId", scope.target());
         if (scope.result() != null) request.put("requestedResult", scope.result());
-        var result = runWorkflow(owner, Operation.CHAT, request)
+        var result = runWorkflow(access, Operation.CHAT, request)
             .flatMap(reply -> AssessmentWorkflowContract.chatReply(reply, scope));
         assessmentDraft(id, revision);
         if (result.isEmpty()) return unavailable(revision, false, "AI 对话暂不可用，可重试或继续手选");
@@ -84,8 +86,8 @@ public class AssessmentAssistant {
         return reply;
     }
 
-    private Optional<JsonNode> runWorkflow(String owner, Operation operation, Map<String, Object> request) {
-        return limits.run(owner, () -> workflow.run(owner, operation, request));
+    private Optional<JsonNode> runWorkflow(DifyWorkflow.BusinessAccess access, Operation operation, Map<String, Object> request) {
+        return limits.run(access.owner(), () -> workflow.run(access, operation, request));
     }
 
     private Map<String, Object> assessmentDraft(String id, int revision) {
@@ -131,6 +133,14 @@ public class AssessmentAssistant {
 
     private static String content(Map<String, Object> draft, String field) {
         return Objects.toString(draft.get(field), "");
+    }
+
+    private static Map<String,Object> unavailableAccess(DifyWorkflow.BusinessAccess access, int revision,
+                                                         boolean preassessment, String unconfigured) {
+        if (!access.refreshAiSource()) return unavailable(revision, preassessment, unconfigured);
+        var response = new LinkedHashMap<>(unavailable(revision, preassessment, "AI 来源已变更，请核对后重试，也可继续手选"));
+        response.put("refreshAiSource", true);
+        return response;
     }
 
     private static Map<String, Object> unavailable(int revision, boolean preassessment, String message) {
