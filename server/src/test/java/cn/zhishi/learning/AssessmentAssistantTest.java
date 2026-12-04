@@ -1,0 +1,138 @@
+package cn.zhishi.learning;
+
+import cn.zhishi.account.CurrentUser;
+import cn.zhishi.ai.AiRequestLimit;
+import cn.zhishi.ai.DifyWorkflow;
+import cn.zhishi.ai.Suggestions;
+import cn.zhishi.common.ApiSupport.ApiProblem;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import static cn.zhishi.ai.DifyWorkflow.Operation.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class AssessmentAssistantTest {
+    private static final String OWNER = "assessment-test-owner";
+    private static final String DRAFT_ID = "recitation-test-id";
+    private static final String POINT = "point-id";
+    private final ObjectMapper json = new ObjectMapper();
+    private final Recitations recitations = mock(Recitations.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final Materials materials = mock(Materials.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final DifyWorkflow workflow = mock(DifyWorkflow.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final AiRequestLimit limits = new AiRequestLimit(10);
+    private final AssessmentAssistant assistant = new AssessmentAssistant(recitations, materials, workflow, limits);
+    private final AtomicInteger revision = new AtomicInteger(7);
+
+    @BeforeEach
+    void prepare() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+            new CurrentUser(OWNER, "STUDENT", "ACTIVE"), null, List.of()));
+        when(recitations.detail(DRAFT_ID)).thenAnswer(call -> Map.of(
+            "flow", "F3_V02", "stage", "ASSESS", "mode", "CHALLENGE", "versionId", "version",
+            "revision", revision.get(), "body", "", "supplementBody", "缓存能复用数据。", "content", "缓存参考"));
+        when(materials.pointRows("version")).thenReturn(List.of(Map.of("id", POINT, "pointText", "缓存")));
+        when(workflow.configured(OWNER)).thenReturn(true);
+    }
+
+    @AfterEach
+    void clearIdentity() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void validatesCitationsAndChatScopeUsingTheCurrentOwnerWithoutChangingDraft() {
+        var valid = Map.of("knowledgePointId", POINT, "result", "UNSURE",
+            "reason", "提示后补出", "source", "SUPPLEMENT", "quote", "缓存能复用数据。");
+        when(workflow.run(eq(OWNER), eq(PREASSESS), anyMap())).thenAnswer(call -> {
+            Map<String, ?> input = call.getArgument(2);
+            assertFalse(input.containsKey("operation"));
+            assertEquals("缓存能复用数据。", input.get("supplementBody"));
+            return Optional.of(json.valueToTree(Map.of("items", List.of(valid))));
+        });
+        assertEquals(Map.of("available", true, "revision", 7, "items", List.of(valid)),
+            assistant.preassessment(DRAFT_ID, Map.of("revision", 7)));
+
+        when(workflow.run(eq(OWNER), eq(CHAT), anyMap())).thenAnswer(call -> {
+            Map<String, ?> input = call.getArgument(2);
+            assertFalse(input.containsKey("operation"));
+            return Optional.of(json.valueToTree(Map.of(
+                "kind", "CHANGE", "knowledgePointId", POINT, "result", "MASTERED", "message", "按选择更新")));
+        });
+        var explanation = (Map<?, ?>) assistant.chat(DRAFT_ID, chat("为什么第一个是存疑？"));
+        assertEquals(false, explanation.get("available"));
+        assertFalse(explanation.containsKey("result"));
+        var change = (Map<?, ?>) assistant.chat(DRAFT_ID, chat("把第一个改成掌握"));
+        assertEquals(true, change.get("available"));
+        assertEquals(POINT, change.get("knowledgePointId"));
+        assertEquals("MASTERED", change.get("result"));
+        assertEquals(7, revision.get());
+        verify(recitations, times(6)).detail(DRAFT_ID);
+        verifyNoMoreInteractions(recitations);
+    }
+
+    @Test
+    void rechecksBothDraftRevisionsAfterWorkflowReturns() {
+        when(workflow.run(eq(OWNER), any(), anyMap())).thenAnswer(call -> {
+            revision.incrementAndGet();
+            return Optional.empty();
+        });
+        var oldPreassessment = assertThrows(ApiProblem.class,
+            () -> assistant.preassessment(DRAFT_ID, Map.of("revision", 7)));
+        assertEquals("REVISION_CONFLICT", oldPreassessment.code);
+        var oldChat = assertThrows(ApiProblem.class, () -> assistant.chat(DRAFT_ID, chat("把第一个改成掌握")));
+        assertEquals("REVISION_CONFLICT", oldChat.code);
+        assertEquals(9, revision.get());
+        verify(recitations, times(4)).detail(DRAFT_ID);
+    }
+
+    @Test
+    void legacyChecksNewFlowFirstThenReadinessThenStageAndUsesTheSameWorkflow() {
+        var legacy = new Suggestions(recitations, workflow, limits);
+        assertEquals(Map.of("enabled", true), legacy.status());
+        when(workflow.configured(OWNER)).thenReturn(false);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest(DRAFT_ID)).status);
+
+        var record = new LinkedHashMap<String, Object>(Map.of("stage", "DRAFT", "text", "复述正文", "points", List.of("缓存")));
+        when(recitations.detail("legacy")).thenReturn(record);
+        assertEquals(false, ((Map<?, ?>) legacy.suggest("legacy")).get("available"));
+        when(workflow.configured(OWNER)).thenReturn(true);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("legacy")).status);
+
+        record.put("stage", "ASSESS");
+        when(workflow.run(OWNER, SUGGEST, Map.of("points", List.of("缓存"), "recitation", "复述正文")))
+            .thenReturn(Optional.of(json.valueToTree(Map.of("suggestion", "补充例子"))));
+        assertEquals(Map.of("available", true, "suggestion", "补充例子"), legacy.suggest("legacy"));
+    }
+
+    @Test
+    void legacyDoesNotReturnASuggestionForAChangedOrDeletedRecitation() {
+        var legacy = new Suggestions(recitations, workflow, limits);
+        var original = Map.<String, Object>of(
+            "stage", "ASSESS", "revision", 4, "text", "原首轮", "points", List.of("缓存"));
+        var updated = Map.<String, Object>of(
+            "stage", "ASSESS", "revision", 5, "text", "新首轮", "points", List.of("缓存"));
+        when(recitations.detail("changed")).thenReturn(original, updated);
+        when(recitations.detail("deleted")).thenReturn(original)
+            .thenThrow(new ApiProblem(404, "NOT_FOUND", "记录不存在"));
+        when(workflow.run(eq(OWNER), eq(SUGGEST), anyMap()))
+            .thenReturn(Optional.of(json.valueToTree(Map.of("suggestion", "原首轮建议"))));
+
+        assertEquals(409, assertThrows(ApiProblem.class, () -> legacy.suggest("changed")).status);
+        assertEquals(404, assertThrows(ApiProblem.class, () -> legacy.suggest("deleted")).status);
+    }
+
+    private Map<String, Object> chat(String message) {
+        return Map.of("revision", revision.get(), "message", message, "selections", List.of());
+    }
+}
