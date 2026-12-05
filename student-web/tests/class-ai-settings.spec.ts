@@ -14,10 +14,12 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   const operations: string[] = []
   let badWire = false
   let currentClass = 'class-a'
+  let storageReady = false
+  let readFails = false
   const settings = new Map<string, {configured:boolean; enabled:boolean; canRetainKey:boolean}>()
   const status = () => {
     const row = settings.get(currentClass)
-    return {storageReady:true,workflowReady:true,
+    return {storageReady,workflowReady:true,
       configured:row?.configured ?? false, enabled:row?.enabled ?? false,
       usable:row?.enabled ?? false, canRetainKey:row?.canRetainKey ?? false,presets,...(row ? saved : {})}
   }
@@ -63,6 +65,10 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
         data = status()
       } else {
         badWire ||= method !== 'GET'
+        if (readFails) {
+          await route.fulfill({status:503,json:{code:'SERVICE_UNAVAILABLE',message:'',data:null}})
+          return
+        }
         data = status()
       }
     }
@@ -78,14 +84,33 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   await expect(toggle).not.toBeChecked()
   await region.getByLabel('服务预设').selectOption('DEEPSEEK_OPENAI')
   await toggle.check()
-  await key.fill(syntheticKey)
-  await region.getByRole('button',{name:'保存班级配置'}).click()
+  await key.click()
+  await expect(key).toBeFocused()
+  await page.keyboard.insertText(syntheticKey)
+  const save = region.getByRole('button',{name:'保存班级配置'})
+  const recheck = region.getByRole('button',{name:'重新检查保存条件'})
+  await expect(save).toBeDisabled()
+  readFails = true
+  await recheck.click()
+  await expect(region.getByRole('alert')).toHaveText(/无法读取/)
+  await expect(key).toHaveValue(syntheticKey)
+  await expect(save).toBeDisabled()
+  readFails = false
+  storageReady = true
+  await recheck.click()
+  await expect(save).toBeEnabled()
+  await expect(toggle).toBeChecked()
+  await expect(key).toHaveValue(syntheticKey)
+  expect(operations).toEqual([])
+  await save.click()
   await expect(region.getByText('班级配置已保存')).toBeVisible()
   await expect(key).toHaveValue('')
+  await key.fill('discard-on-class-change')
   currentClass = 'class-b'
   await page.getByLabel('当前班级').selectOption('class-b')
   await page.getByRole('button',{name:'班级与任务'}).click()
   await expect(region.getByText('尚未配置共享连接')).toBeVisible()
+  await expect(key).toHaveValue('')
   currentClass = 'class-a'
   settings.set(currentClass,{configured:true,enabled:true,canRetainKey:false})
   await page.getByLabel('当前班级').selectOption('class-a')

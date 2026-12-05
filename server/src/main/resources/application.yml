@@ -31,6 +31,7 @@ app:
   study-min-summary: ${STUDY_MIN_SUMMARY:0}
   study-lease-ms: ${STUDY_LEASE_MS:6000}
   ai-byok-master-key: ${AI_BYOK_MASTER_KEY:}
+  ai-byok-master-key-file: ${AI_BYOK_MASTER_KEY_FILE:}
   ai-allow-loopback-http: ${AI_ALLOW_LOOPBACK_HTTP:false}
   ai-dify-workflow-key: ${AI_DIFY_WORKFLOW_KEY:}
   auth-attempts-per-minute: ${AUTH_ATTEMPTS_PER_MINUTE:60}

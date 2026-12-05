@@ -6,16 +6,20 @@ import { aiSettingsTransport, api, RequestError, saveClassAiSettings } from '../
 type ClassAiSettings = AiSettings & { enabled: boolean; usable: boolean; canRetainKey: boolean }
 const props = defineProps<{classId:string}>()
 const path = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/settings'
-const transport = aiSettingsTransport(path)
+const transport = ref(aiSettingsTransport(path))
 const heading = useId()
 const status = ref<ClassAiSettings>()
 const busy = ref(false)
+const loading = ref(false)
+const readFailed = ref(false)
+const hasDraft = ref(false)
 const error = ref('')
 const notice = ref('')
 const form = reactive({presetId:'', model:'', apiKey:'', enabled:false})
 const selected = computed(() => status.value?.presets.find(item => item.id === form.presetId))
 const hasSaved = computed(() => !!status.value?.endpoint)
-const canSave = computed(() => transport !== 'unavailable' && status.value?.storageReady)
+const canSave = computed(() => transport.value !== 'unavailable' && status.value?.storageReady &&
+  !loading.value && !readFailed.value && !busy.value)
 const canRetainKey = computed(() => {
   const current = status.value
   const next = selected.value
@@ -31,8 +35,10 @@ const stateLabel = computed(() => {
   return status.value.usable ? '共享已启用' : '共享已开启，当前不可用'
 })
 
-function apply(settings: ClassAiSettings) {
+function apply(settings: ClassAiSettings, keepDraft = false) {
   status.value = settings
+  if (keepDraft) return
+  hasDraft.value = false
   form.presetId = settings.presets.find(item => item.endpoint === settings.endpoint && item.protocol === settings.protocol)?.id ?? ''
   form.model = settings.model ?? ''
   form.enabled = settings.enabled
@@ -45,19 +51,37 @@ function choose() {
 }
 
 async function act(work: () => Promise<ClassAiSettings>, failure: string, success = '') {
-  if (busy.value) return
+  if (busy.value || loading.value) return
   busy.value = true
   error.value = ''
   notice.value = ''
   try { apply(await work()); notice.value = success }
   catch (cause) {
-    error.value = cause instanceof RequestError && cause.code === 'AI_SETTINGS_TRANSPORT_EXPIRED'
-      ? '本次密钥传输已失效，请重新保存。' : failure
+    if (cause instanceof RequestError && cause.code === 'AI_KEY_STORAGE_UNAVAILABLE') {
+      if (status.value) status.value.storageReady = false
+      error.value = '服务端密钥存储未就绪，输入仍在当前页面。服务恢复后请重新检查保存条件。'
+    } else {
+      error.value = cause instanceof RequestError && cause.code === 'AI_SETTINGS_TRANSPORT_EXPIRED'
+        ? '本次密钥传输已失效，请重新保存。' : failure
+    }
   } finally { busy.value = false }
 }
 
-function load() {
-  return act(() => api<ClassAiSettings>(path), '暂时无法读取本班的 AI 配置。')
+async function load() {
+  if (busy.value || loading.value) return
+  transport.value = aiSettingsTransport(path)
+  loading.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    apply(await api<ClassAiSettings>(path), hasDraft.value)
+    readFailed.value = false
+  } catch {
+    readFailed.value = true
+    error.value = '暂时无法读取本班的 AI 配置。'
+  } finally {
+    loading.value = false
+  }
 }
 
 function save() {
@@ -82,17 +106,17 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="panel class-ai-card" :aria-labelledby="heading" :aria-busy="busy">
+  <section class="panel class-ai-card" :aria-labelledby="heading" :aria-busy="busy || loading">
     <h2 :id="heading">班级 AI 共享</h2>
     <p class="muted">开启后，本班未配置个人密钥的学生可选择使用此连接。调用消耗提供者账号的模型额度，学生仍可手选自评。</p>
     <p v-if="transport === 'encrypted-http'" class="muted">HTTP 课程模式会加密提交的设置。登录和页面仍经 HTTP，网络可篡改页面或公钥。演示请用可撤销的测试密钥。</p>
     <template v-if="status">
       <p class="muted">{{ stateLabel }}<span v-if="status.configured" aria-hidden="true"> ••••••••</span></p>
-      <p v-if="!status.storageReady" class="muted">服务端密钥存储未就绪，请团队检查 AI_BYOK_MASTER_KEY。可以先选择服务和填写模型。</p>
-      <p v-else-if="transport === 'unavailable'" class="muted">当前浏览器或 API 地址无法加密提交。请使用同源课程页面或 HTTPS。</p>
+      <p v-if="!readFailed && !status.storageReady" class="muted">服务端密钥存储未就绪，可以先在本页填写。服务恢复后请重新检查保存条件。</p>
+      <p v-if="transport === 'unavailable'" class="muted">当前浏览器或 API 地址无法加密提交。请使用同源课程页面或 HTTPS。</p>
       <p v-if="status.workflowReady === false" class="muted">复述 AI 还需团队配置 AI_DIFY_WORKFLOW_KEY。</p>
       <p v-if="hasSaved && !status.canRetainKey" class="muted">可以停用或删除现有连接。更换或重新启用须填写自己的密钥。</p>
-      <form autocomplete="off" @submit.prevent="save">
+      <form autocomplete="off" @input="hasDraft = true" @change="hasDraft = true" @submit.prevent="save">
         <fieldset class="class-ai-fields" :disabled="busy">
           <label>服务预设
             <select v-model="form.presetId" required @change="choose">
@@ -106,21 +130,21 @@ onMounted(load)
           </label>
           <label>API 密钥
             <input v-model.trim="form.apiKey" type="password" autocomplete="new-password" spellcheck="false"
-              :disabled="!canSave" :required="!canRetainKey" maxlength="2048" :placeholder="canRetainKey ? '留空保留已保存的密钥' : undefined" />
+              :required="!canRetainKey" maxlength="2048" :placeholder="canRetainKey ? '留空保留已保存的密钥' : undefined" />
           </label>
           <label class="checkbox"><input v-model="form.enabled" type="checkbox" /> 为本班开启共享</label>
           <button type="submit" class="primary" :disabled="!canSave || !selected">保存班级配置</button>
         </fieldset>
       </form>
       <div v-if="hasSaved" class="actions subhead">
-        <button v-if="status.enabled" type="button" class="secondary" :disabled="busy" @click="disable">停用共享</button>
-        <button type="button" class="link danger" :disabled="busy" @click="remove">删除班级连接</button>
+        <button v-if="status.enabled" type="button" class="secondary" :disabled="busy || loading" @click="disable">停用共享</button>
+        <button type="button" class="link danger" :disabled="busy || loading" @click="remove">删除班级连接</button>
       </div>
     </template>
-    <p v-else-if="busy" class="muted" role="status">正在读取班级 AI 配置…</p>
+    <p v-if="loading" class="muted" role="status">正在读取班级 AI 配置…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <button v-if="!status && error" type="button" class="link" :disabled="busy" @click="load">重试读取</button>
+    <button v-if="!loading && (readFailed || status?.storageReady === false || transport === 'unavailable')" type="button" class="link" :disabled="busy" @click="load">重新检查保存条件</button>
   </section>
 </template>
 

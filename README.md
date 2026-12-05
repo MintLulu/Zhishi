@@ -39,7 +39,7 @@ Flyway 启动时校验原有历史并应用新迁移。V1/V2 保持团队原始�
 - API 测试用 `node scripts/test-integration.mjs` 和 `node scripts/test-regression.mjs`。仅对隔离库运行，测试创建虚构账号和学习记录。
 - 浏览器测试在 `student-web/` 运行 `npm run test:e2e`，需先提供测试账号、班级和服务端地址。测试配置同时启动两个开发 Web 服务。
 - CI 构建服务端和两个 Web，并用临时 MySQL 服务运行真实 HTTP 与 Chrome 浏览器回归。
-- 同源部署执行 `docker compose -f compose.release.yml up --build -d`，学生页面位于 `/`，管理页面位于 `/admin/`，API 位于 `/api/v1`。
+- 同源部署执行 `docker compose -f compose.release.yml up --build -d`，学生页面位于 `/`，管理页面位于 `/admin/`，API 位于 `/api/v1`。 默认单机首次启用 AI 密钥存储时，若没有历史密文且未显式配置主密钥，服务会在独立命名卷生成并保留密钥。已有密钥部署须保留并继续使用原值。备份和回滚见 [AI 部署指南](docs/server/学生个人AI与Dify.md)。
 
 完整环境变量、验证方法及生产部署说明见 [V3 集成运行](docs/V3集成运行.md)。机器可读接口见 [OpenAPI](docs/架构设计/openapi.yaml)，核心约定见 [API 接口约定](docs/架构设计/API接口约定.md)，开发职责与规范见 [团队开发规范](docs/开发规范.md)。
 

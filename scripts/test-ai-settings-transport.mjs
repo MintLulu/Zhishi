@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 import { constants, createCipheriv, createPublicKey, publicEncrypt, randomBytes, randomUUID } from 'node:crypto'
 import http from 'node:http'
 
@@ -7,6 +8,20 @@ const peer = process.env.TEST_AI_SECONDARY_URL || api
 for (const candidate of [api, peer]) {
   assert.ok(candidate && new URL(candidate).hostname === '127.0.0.1', 'Isolated loopback API required')
 }
+const recreateReleaseCompose = process.argv.includes('--recreate-release-compose')
+const composeProject = 'zhishi-ci-byok'
+if (recreateReleaseCompose) {
+  assert.equal(api, 'http://127.0.0.1:18088/api/v1', 'Isolated release Compose endpoint required')
+  assert.equal(peer, api, 'Release Compose fixture must use the same endpoint after recreation')
+  assert.equal(process.env.COMPOSE_PROJECT_NAME, composeProject, 'Isolated Compose project required')
+}
+
+function compose(...args) {
+  return execFileSync('docker', ['compose', '--project-name', composeProject, '-f', 'compose.release.yml', ...args], {
+    encoding: 'utf8',
+  }).trim()
+}
+
 const settings = '/ai/settings'
 const transport = settings + '/transport'
 const sample = {protocol:'OPENAI_CHAT_COMPLETIONS', endpoint:'https://api.deepseek.com/chat/completions'}
@@ -103,6 +118,30 @@ assert.equal('apiKey' in saved,false)
 assert.equal(typeof saved.workflowReady,'boolean')
 assert.equal((await submit(alice,token,409)).code,'AI_SETTINGS_TRANSPORT_EXPIRED')
 assert.equal((await request(api, settings, {auth:bob})).data.configured,false)
+
+if (recreateReleaseCompose) {
+  const oldServer = compose('ps', '-q', 'server')
+  assert.ok(oldServer, 'Initial Compose server container is required')
+  compose('up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '150', 'server')
+  const newServer = compose('ps', '-q', 'server')
+  assert.ok(newServer, 'Recreated Compose server container is required')
+  assert.notEqual(newServer, oldServer, 'Compose server must actually be recreated')
+
+  // Restart the test proxy so its upstream name is resolved against the new container.
+  compose('restart', 'web')
+  compose('up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'web')
+  const reopened = (await request(api, settings, {auth:alice})).data
+  assert.equal(reopened.storageReady, true)
+  assert.equal(reopened.configured, true)
+  assert.equal(reopened.model, 'deepseek-flash')
+  assert.equal('apiKey' in reopened, false)
+
+  // The original provider Key is neither resent nor exposed. Saving this model needs the stored Key.
+  const reused = (await submit(alice, envelope(await issue(alice), {...sample, model:'compose-keystore-fixture'}))).data
+  assert.equal(reused.configured, true)
+  assert.equal(reused.model, 'compose-keystore-fixture')
+  console.log('Default release Compose saved, reopened and reused a stored key after recreating the server container.')
+}
 
 const invalidated = await issue(alice)
 await request(peer, settings, {auth:alice,method:'DELETE'})
