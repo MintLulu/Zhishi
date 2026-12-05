@@ -32,6 +32,8 @@ async function request(base, path, {auth, method = 'GET', body, raw, status = 20
   const response = await fetch(base + path, {
     method, redirect:'error',
     headers: {
+      // The release test stops the proxy between requests. Each leg needs a new socket.
+      ...(recreateReleaseCompose ? {Connection:'close'} : {}),
       ...(auth ? {Authorization:'Bearer ' + auth} : {}),
       ...(body !== undefined || raw !== undefined ? {'Content-Type':'application/json'} : {}),
     },
@@ -130,6 +132,11 @@ if (recreateReleaseCompose) {
   // Restart the test proxy so its upstream name is resolved against the new container.
   compose('restart', 'web')
   compose('up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'web')
+  const health = execFileSync('curl', [
+    '--fail', '--silent', '--show-error', '--retry', '6', '--retry-delay', '1',
+    '--retry-all-errors', '--max-time', '4', api + '/health',
+  ], {encoding:'utf8'})
+  assert.equal(JSON.parse(health).status, 'ok', 'The restarted proxy must reach the API')
   const reopened = (await request(api, settings, {auth:alice})).data
   assert.equal(reopened.storageReady, true)
   assert.equal(reopened.configured, true)
