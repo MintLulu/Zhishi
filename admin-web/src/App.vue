@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { GraduationCap, LogOut } from 'lucide-vue-next'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { GraduationCap, KeyRound, ExternalLink, LogOut } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
+import Dialog from './components/Dialog.vue'
 import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
 
 const account = ref('')
@@ -9,6 +10,17 @@ const password = ref('')
 const loading = ref(!!session.token)
 const error = ref('')
 const busy = ref(false)
+
+const showPassword = ref(false)
+const pwdOld = ref('')
+const pwdNew = ref('')
+const pwdConfirm = ref('')
+const pwdBusy = ref(false)
+const pwdError = ref('')
+const pwdDone = ref(false)
+
+// 学生端线上同域部署在 /，本地联调默认指向学生端 dev server；可用 VITE_STUDENT_WEB_URL 覆盖
+const studentUrl = import.meta.env.VITE_STUDENT_WEB_URL || (import.meta.env.DEV ? 'http://localhost:5173/' : '/')
 
 async function restore() {
   if (!session.token) return
@@ -50,10 +62,55 @@ async function logout() {
   catch (cause) { error.value = message(cause) }
 }
 
+// —— 管理端闲置自动登出：30 分钟无键鼠操作即退出（防离开工位被旁人使用后台）——
+const IDLE_LOGOUT_MS = 30 * 60 * 1000
+let lastActive = Date.now()
+let idleTimer: ReturnType<typeof setInterval> | undefined
+const markActive = () => { lastActive = Date.now() }
+async function idleLogout() {
+  if (!session.token || Date.now() - lastActive <= IDLE_LOGOUT_MS) return
+  lastActive = Date.now()
+  try { await endSession() }
+  catch { /* 接口失败也照常清除本地会话 */ }
+  error.value = '长时间未操作，已自动退出登录'
+}
+
 function changeClass(event: Event) {
   selectClass((event.target as HTMLSelectElement).value)
 }
-onMounted(restore)
+
+function openPasswordDialog() {
+  pwdOld.value = pwdNew.value = pwdConfirm.value = ''
+  pwdError.value = ''
+  pwdDone.value = false
+  showPassword.value = true
+}
+
+async function changePassword() {
+  pwdError.value = ''
+  if (pwdNew.value.length < 8) { pwdError.value = '新密码至少 8 个字符'; return }
+  if (pwdNew.value !== pwdConfirm.value) { pwdError.value = '两次输入的新密码不一致'; return }
+  pwdBusy.value = true
+  try {
+    // 后端会撤销该账号全部旧会话并返回新会话，必须 signIn 接住，否则马上被登出
+    signIn(await api<Session>('/auth/password', 'PUT', { oldPassword: pwdOld.value, newPassword: pwdNew.value }))
+    pwdDone.value = true
+    setTimeout(() => { showPassword.value = false }, 1500)
+  } catch (cause) { pwdError.value = message(cause) }
+  finally { pwdBusy.value = false }
+}
+
+onMounted(() => {
+  void restore()
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const)
+    window.addEventListener(type, markActive, { passive: true })
+  idleTimer = setInterval(() => void idleLogout(), 60 * 1000)
+})
+onUnmounted(() => {
+  if (idleTimer !== undefined) clearInterval(idleTimer)
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const)
+    window.removeEventListener(type, markActive)
+})
 </script>
 
 <template>
@@ -69,7 +126,9 @@ onMounted(restore)
           <select v-if="session.classes.length" aria-label="当前班级" :value="session.classId" @change="changeClass">
             <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
+          <button class="icon-button" title="修改密码" aria-label="修改密码" @click="openPasswordDialog"><KeyRound :size="18" /></button>
           <button class="icon-button" title="退出登录" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
+          <a class="icon-button" :href="studentUrl" title="前往学生端" aria-label="前往学生端"><ExternalLink :size="18" /></a>
         </template>
       </div>
     </header>
@@ -81,6 +140,7 @@ onMounted(restore)
         <label>密码<input v-model="password" required type="password" autocomplete="current-password" /></label>
         <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
         <button class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+        <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
       </form>
     </main>
     <Admin v-else-if="session.classId" :key="session.classId" :error="error" />
@@ -91,5 +151,18 @@ onMounted(restore)
         <p v-else>当前账号暂无可管理的班级。</p>
       </section>
     </main>
+    <Dialog v-if="showPassword" title="修改密码" @close="showPassword = false">
+      <form @submit.prevent="changePassword">
+        <label>原密码<input v-model="pwdOld" required type="password" autocomplete="current-password" /></label>
+        <label>新密码<input v-model="pwdNew" required type="password" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符" /></label>
+        <label>确认新密码<input v-model="pwdConfirm" required type="password" autocomplete="new-password" /></label>
+        <p v-if="pwdError" class="error" role="alert">{{ pwdError }}</p>
+        <p v-if="pwdDone" class="pwd-ok" role="status">密码已更新，本设备的登录状态已自动刷新。</p>
+        <div class="pwd-actions">
+          <button type="button" class="link" @click="showPassword = false">取消</button>
+          <button class="primary" :disabled="pwdBusy || pwdDone">{{ pwdBusy ? '正在提交…' : '确认修改' }}</button>
+        </div>
+      </form>
+    </Dialog>
   </div>
 </template>

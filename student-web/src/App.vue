@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
 import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
@@ -14,7 +14,8 @@ import Plan from './pages/Plan.vue'
 import Report from './pages/Report.vue'
 import { avatarLabel,loadPreferences,preferences,resetPreferences } from './workspace'
 const Library = defineAsyncComponent(() => import('./pages/Library.vue'))
-const adminUrl = import.meta.env.VITE_ADMIN_WEB_URL
+// 线上同域部署在 /admin/，本地联调默认指向管理端 dev server；可用 VITE_ADMIN_WEB_URL 覆盖
+const adminUrl = import.meta.env.VITE_ADMIN_WEB_URL || (import.meta.env.DEV ? 'http://localhost:5174/admin/' : '/admin/')
 
 const navigation = [
   { id: 'home', name: '学习首页', icon: LayoutGrid, page: Home },
@@ -37,6 +38,25 @@ const error = ref('')
 const online = ref(navigator.onLine)
 const minimal = ref(false)
 const login = ref({ account: '', password: '', displayName: '' })
+// 密码被管理员重置后，登录必须先设置新密码才能进入工作台
+const mustChange = computed(() => session.user?.mustChangePassword === true)
+const forced = ref({ current: '', next: '', confirm: '', busy: false, error: '' })
+async function forcedChange() {
+  forced.value.error = ''
+  if (forced.value.next.length < 8) { forced.value.error = '新密码至少 8 个字符'; return }
+  if (forced.value.next !== forced.value.confirm) { forced.value.error = '两次输入的新密码不一致'; return }
+  forced.value.busy = true
+  try {
+    // 后端会撤销全部旧会话并返回新会话，必须 signIn 接住；改密成功后标志位自动清除
+    signIn(await api<Session>('/auth/password', 'PUT', { oldPassword: forced.value.current, newPassword: forced.value.next }))
+    forced.value = { current: '', next: '', confirm: '', busy: false, error: '' }
+    // 改密前 classes/mine 曾被 403 拦下，留下过期报错；新会话已恢复权限，清掉旧错误并重新加载班级
+    classesFailed.value = false
+    error.value = ''
+    await reloadClasses()
+  } catch (cause) { forced.value.error = message(cause) }
+  finally { forced.value.busy = false }
+}
 watch(()=>session.user?.id,()=>{if(session.user?.role==='STUDENT')void loadPreferences().catch(()=>{});else resetPreferences()},{immediate:true})
 const avatar=computed(()=>avatarLabel[preferences.avatar]||session.user?.name[0]||'学')
 function changeRoute() {
@@ -86,6 +106,7 @@ async function authenticate() {
     }
     signIn(result)
     login.value.password = ''
+    if (result.user.mustChangePassword) forced.value.current = password
     if (!navigation.some(item => item.id === path.value.split('?')[0])) location.hash = 'home'
     await reloadClasses()
   } catch (cause) { error.value = message(cause) }
@@ -133,13 +154,31 @@ function switchClass(event: Event) {
       </form>
     </section>
   </main>
+  <main v-else-if="mustChange" class="loading-screen enrollment">
+    <section class="panel">
+      <Brand caption="学习工作台" />
+      <h1>设置新密码</h1>
+      <p>检测到你的密码刚被重置。为了账号安全，请先设置自己的新密码，再进入学习空间。</p>
+      <form class="auth-form" @submit.prevent="forcedChange">
+        <label>当前密码<input v-model="forced.current" required type="password" autocomplete="current-password" placeholder="教师重置的默认密码" /></label>
+        <label>新密码<input v-model="forced.next" required type="password" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符" /></label>
+        <label>确认新密码<input v-model="forced.confirm" required type="password" autocomplete="new-password" /></label>
+        <p v-if="forced.error" class="error" role="alert">{{ forced.error }}</p>
+        <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并进入学习空间' }} <ArrowRight :size="16" /></button>
+        <button class="link" type="button" @click="logout">退出登录</button>
+      </form>
+    </section>
+  </main>
   <main v-else-if="!session.classId" class="loading-screen enrollment">
     <section class="panel">
       <Brand caption="学习工作台" />
       <h1>加入班级</h1>
       <p v-if="classesFailed" class="error" role="alert">{{ error }} <button class="link" @click="reloadClasses">重新载入班级</button></p>
       <JoinClass v-else />
-      <button class="link enrollment-logout" type="button" @click="logout">退出登录</button>
+      <div class="enrollment-links">
+        <a class="link" :href="adminUrl">教师 / 管理员？前往管理端</a>
+        <button class="link" type="button" @click="logout">退出登录</button>
+      </div>
     </section>
   </main>
   <div v-else class="workspace" :class="[{minimal}, 'work-area-'+active.id]">
@@ -159,7 +198,7 @@ function switchClass(event: Event) {
       <header class="topbar">
         <a v-if="minimal" href="#home" class="link"><ArrowLeft :size="17" /> 学习首页</a>
         <span v-else>{{ active.name }}</span>
-        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
+        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
       <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -175,5 +214,6 @@ function switchClass(event: Event) {
 .enrollment .panel { width: min(100%, 28rem); }
 .enrollment h1 { margin: 1rem 0; }
 .enrollment-logout { margin-top: 1rem; }
+.enrollment-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 1rem; }
 .top-actions select { max-width: min(10rem, 30vw); }
 </style>

@@ -26,7 +26,7 @@ class AutoMaterialTest {
     };
     @BeforeEach void login() {
         SecurityContextHolder.getContext().setAuthentication(
-            new UsernamePasswordAuthenticationToken(new CurrentUser("owner","STUDENT","ACTIVE"),null,List.of()));
+            new UsernamePasswordAuthenticationToken(new CurrentUser("owner","STUDENT","ACTIVE",false),null,List.of()));
     }
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
 

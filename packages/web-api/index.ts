@@ -10,6 +10,7 @@ export type User = {
   username: string
   role: 'STUDENT' | 'TEACHER' | 'ADMIN'
   status: string
+  mustChangePassword?: boolean
 }
 export type UserProfile = Omit<User, 'name' | 'username'> & Partial<Pick<User, 'name' | 'username'>>
 export type Session = {
@@ -34,6 +35,7 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
   VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',

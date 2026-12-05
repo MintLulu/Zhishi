@@ -92,23 +92,25 @@ public class AuthService {
     }
 
     public Map<String, Object> me(String userId) {
-        var row = db.require("SELECT id,account_norm,display_name,role,status FROM app_user WHERE id=?", userId);
+        var row = db.require("SELECT id,account_norm,display_name,role,status,must_change_password FROM app_user WHERE id=?", userId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("id", row.get("id"));
         data.put("account", row.get("account_norm"));
         data.put("displayName", row.get("display_name"));
         data.put("role", row.get("role"));
         data.put("status", row.get("status"));
+        data.put("mustChangePassword", Boolean.TRUE.equals(row.get("must_change_password")));
         return data;
     }
 
     public Optional<CurrentUser> authenticate(String accessToken) {
         return db.find("""
-            SELECT u.id,u.role,u.status FROM app_user u
+            SELECT u.id,u.role,u.status,u.must_change_password FROM app_user u
             JOIN auth_session s ON s.user_id=u.id
             WHERE s.access_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.access_expires>CURRENT_TIMESTAMP(3)
             """, Tokens.sha256(accessToken)).map(row ->
-            new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status")));
+            new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status"),
+                Boolean.TRUE.equals(row.get("must_change_password"))));
     }
 
     public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
@@ -128,7 +130,7 @@ public class AuthService {
             if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
                 throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
             }
-            db.run("UPDATE app_user SET password_hash=? WHERE id=?",encoded,userId);
+            db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
             db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
             return issue(userId);
         });

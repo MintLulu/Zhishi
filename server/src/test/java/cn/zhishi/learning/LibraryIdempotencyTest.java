@@ -18,7 +18,7 @@ class LibraryIdempotencyTest {
     @BeforeEach void login() { login("owner"); }
     private void login(String id) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-            new CurrentUser(id,"STUDENT","ACTIVE"),null,List.of()));
+            new CurrentUser(id,"STUDENT","ACTIVE",false),null,List.of()));
         db.owner=id;
     }
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
