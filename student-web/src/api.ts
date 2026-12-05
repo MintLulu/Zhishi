@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { createClient, initialState } from '../../packages/web-api'
+import { createClient, initialState, RequestError } from '../../packages/web-api'
 import type { AiProtocol, AiSettings } from '../../packages/web-api'
 import { sealAiSettings } from '../../packages/web-api/ai-envelope'
 export { RequestError, dateLabel, message, newId } from '../../packages/web-api'
@@ -13,7 +13,11 @@ export const { api, aiSettingsTransport, keepalive, blob, media, setUser, signIn
 
 export function saveAiSettings(data: { protocol: AiProtocol; endpoint: string; model: string; apiKey?: string }) {
   return client.saveAiSettings<AiSettings>('/ai/settings', data, async (challenge, input) => {
-    const {default: forge} = await import('node-forge')
-    return sealAiSettings(forge, challenge, input)
+    try {
+      const {default: forge} = await import('node-forge')
+      return sealAiSettings(forge, challenge, input)
+    } catch {
+      throw new RequestError(0, '无法加密 AI 设置', 'AI_SETTINGS_ENCRYPTION_FAILED')
+    }
   })
 }
