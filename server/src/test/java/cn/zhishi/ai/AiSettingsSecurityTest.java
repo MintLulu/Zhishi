@@ -26,7 +26,7 @@ class AiSettingsSecurityTest {
         when(service.save("student", input)).thenReturn(Map.of("configured", true));
 
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-            new CurrentUser("student", "STUDENT", "ACTIVE"), null, List.of()));
+            new CurrentUser("student", "STUDENT", "ACTIVE", false), null, List.of()));
         try {
             assertEquals(Map.of("kid", "fixture"), endpoint.issue(new MockHttpServletResponse()));
             assertEquals(Map.of("configured", true, "workflowReady", false),

@@ -40,7 +40,7 @@ class AssessmentAssistantTest {
     @BeforeEach
     void prepare() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-            new CurrentUser(OWNER, "STUDENT", "ACTIVE"), null, List.of()));
+            new CurrentUser(OWNER, "STUDENT", "ACTIVE", false), null, List.of()));
         when(recitations.detail(DRAFT_ID)).thenAnswer(call -> Map.of(
             "flow", "F3_V02", "stage", "ASSESS", "mode", "CHALLENGE", "versionId", "version",
             "revision", revision.get(), "body", "", "supplementBody", "缓存能复用数据。", "content", "缓存参考", "classId", CLASS));

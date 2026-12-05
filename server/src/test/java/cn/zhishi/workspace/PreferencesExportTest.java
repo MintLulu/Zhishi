@@ -79,7 +79,7 @@ class PreferencesExportTest {
         };
         Map<String,Object> payload;
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-            new CurrentUser("owner-1", "STUDENT", "ACTIVE"), null, List.of()));
+            new CurrentUser("owner-1", "STUDENT", "ACTIVE", false), null, List.of()));
         try {
             payload = (Map<String,Object>) new Preferences(new Store(jdbc, new ObjectMapper())).export();
         } finally {

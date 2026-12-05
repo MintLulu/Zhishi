@@ -185,7 +185,7 @@ class InnovationTest {
     private static void login() {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
             new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                new cn.zhishi.account.CurrentUser("owner","STUDENT","ACTIVE"),null,List.of()));
+                new cn.zhishi.account.CurrentUser("owner","STUDENT","ACTIVE",false),null,List.of()));
     }
 
     private static Map<String,Object> point(String text,String rating) {

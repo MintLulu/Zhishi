@@ -28,7 +28,7 @@ const tabs = [
   { id: 'audit', label: '操作审计' },
 ]
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
-const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报', ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
+const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报', ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
 const tab=ref('stats')
@@ -277,7 +277,7 @@ onMounted(()=>load())
             <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="115"><template #default="{row}"><ElButton v-if="session.user?.role==='ADMIN'" link :type="row.enabled?'danger':'primary'" @click="confirm(row.enabled?'停用账号':'恢复账号','/admin/users/'+row.id,'PUT',{enabled:!row.enabled})">{{ row.enabled?'停用':'恢复' }}</ElButton></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="session.user?.role==='ADMIN'" link :type="row.enabled?'danger':'primary'" @click="confirm(row.enabled?'停用账号':'恢复账号','/admin/users/'+row.id,'PUT',{enabled:!row.enabled})">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="session.user?.role==='ADMIN'" link type="warning" @click="confirm('重置密码','/admin/users/'+row.id+'/password','PUT')">重置密码</ElButton></template></ElTableColumn>
           </ElTable>
           <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
             <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="135"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag> <ElTag v-if="needsPoints(row)" type="warning">{{ row.parseStatus==='AWAITING_CONFIRMATION'?'待确认知识点':'待补知识点' }}</ElTag></template></ElTableColumn>

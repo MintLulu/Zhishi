@@ -5,6 +5,7 @@ import cn.zhishi.common.Store;
 import cn.zhishi.learning.Materials;
 import java.sql.Timestamp;
 import java.util.*;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import static cn.zhishi.account.Security.viewer;
@@ -18,11 +19,13 @@ public class Admin {
         FROM class_membership m JOIN app_user a ON a.id=m.user_id
         WHERE m.class_id=? AND m.state='ACTIVE'
         """;
+    private static final String RESET_PASSWORD = "12345678";
     private final Store db;
     private final ClassScope scope;
     private final Materials materials;
-    public Admin(Store db,ClassScope scope,Materials materials) {
-        this.db=db; this.scope=scope; this.materials=materials;
+    private final PasswordEncoder passwords;
+    public Admin(Store db,ClassScope scope,Materials materials,PasswordEncoder passwords) {
+        this.db=db; this.scope=scope; this.materials=materials; this.passwords=passwords;
     }
 
     @GetMapping("/classes")
@@ -102,6 +105,20 @@ public class Admin {
         if (!enabled) db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
         db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
             viewer().id(),enabled?"USER_RESTORE":"USER_DISABLE",id,reason,viewer().cohort());
+        return ok();
+    }
+
+    @PutMapping("/users/{id}/password")
+    @Transactional
+    public Object resetPassword(@PathVariable String id) {
+        if (!"ADMIN".equals(viewer().role())) throw forbidden("仅管理员可重置学生密码");
+        db.row("SELECT a.id "+MEMBERS+" AND a.id=? AND a.role='STUDENT' AND a.status='ACTIVE' FOR UPDATE",
+            viewer().cohort(),id);
+        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
+            passwords.encode(RESET_PASSWORD),id);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"USER_PASSWORD_RESET",id,"重置为默认密码，学生下次登录须立即修改",viewer().cohort());
         return ok();
     }
 

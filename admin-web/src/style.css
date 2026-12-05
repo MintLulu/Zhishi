@@ -116,3 +116,22 @@ button { font: inherit; cursor: pointer; }
   .shell main { padding: 22px 14px; }
   .role { display: none; }
 }
+
+/* 顶栏图标按钮（修改密码 / 前往学生端） */
+.icon-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  border: 1px solid rgba(18, 38, 56, 0.1);
+  border-radius: 9px;
+  color: #465b6d;
+  background: rgba(255, 255, 255, 0.7);
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.icon-button:hover { color: #095c57; border-color: rgba(11, 112, 106, 0.35); background: rgba(11, 112, 106, 0.08); }
+
+/* 修改密码弹窗按钮排布与成功提示 */
+.pwd-actions { display:flex; justify-content:flex-end; align-items:center; gap:14px; margin-top:8px; }
+.pwd-ok { color:#0b706a; font-weight:650; }
+
+/* 登录页返回学生端链接 */
+.auth-student-link { display:block; width:fit-content; margin:6px auto 0; font-size:13px; }
