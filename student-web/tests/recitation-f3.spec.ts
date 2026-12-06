@@ -66,7 +66,7 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
   return mutations
 }
 
-test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续', async ({page}) => {
+test('F3 草稿恢复确认前不自动保存，补充阶段继续', async ({page}) => {
   let releaseDetail!: () => void
   let detailStarted!: () => void
   const holdDetail = new Promise<void>(resolve => releaseDetail = resolve)
