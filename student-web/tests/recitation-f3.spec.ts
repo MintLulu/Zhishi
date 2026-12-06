@@ -177,3 +177,23 @@ test('别班旧草稿保留原数据，当前班级不恢复或同步', async ({
   expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
   expect(mutations).toEqual([])
 })
+
+test('失去原材料权限后按最新授权导出自己的两段及等级', async ({page}) => {
+  const item:FixtureRecord={...record,id:'export-owned',stage:'COMPLETE',flow:'F3_V02',mode:'CHALLENGE',body:'首轮内容',supplementBody:'补充内容'}
+  await openRecitation(page,item)
+  const authorizedSnapshot = {...item,stage:'COMPLETE',materialAccessible:false,content:undefined,points:undefined,
+    assessmentItems:[{knowledgePointId:'retired-point',result:'UNSURE'}],aiResult:null}
+  await page.route('**/recitations/export-owned/export',route=>route.fulfill({json:{code:'OK',data:authorizedSnapshot}}))
+  const download=page.waitForEvent('download')
+  await page.getByRole('button',{name:'导出复述'}).click()
+  const file=await download
+  const stream=await file.createReadStream()
+  const chunks:Buffer[]=[]
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  const text=Buffer.concat(chunks).toString('utf8')
+  expect(text).toContain('首轮内容')
+  expect(text).toContain('补充内容')
+  expect(text).toContain('知识点 1：存疑')
+  expect(text).not.toContain(point.pointText)
+  expect(text).not.toContain(record.content)
+})
