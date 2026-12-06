@@ -63,6 +63,11 @@ const classStatus=ref<'ALL'|'ACTIVE'|'DISABLED'>('ALL')
 const shownClasses=computed(()=>classRows.value.filter(row=>
   (!classFilter.value||row.name.toLowerCase().includes(classFilter.value.toLowerCase()))&&
   (classStatus.value==='ALL'||(row.status||'ACTIVE')===classStatus.value)))
+const adminFilter=ref('')
+const adminStatus=ref<'ALL'|'ON'|'OFF'>('ALL')
+const shownAdmins=computed(()=>admins.value.filter(row=>
+  (!adminFilter.value||row.account.toLowerCase().includes(adminFilter.value.toLowerCase())||row.displayName.toLowerCase().includes(adminFilter.value.toLowerCase()))&&
+  (adminStatus.value==='ALL'||(adminStatus.value==='ON')===row.enabled)))
 const fault=ref('')
 const modalError=ref('')
 const notice=ref('')
@@ -428,7 +433,8 @@ onMounted(()=>load())
         <ClassRecords v-else-if="tab==='members'||tab==='progress'" :key="tab" :view="tab" />
         <section v-else-if="tab==='admins'" class="panel table-panel">
           <div class="section-head"><h2>管理员账号</h2><ElButton type="primary" @click="adminDraft={account:'',displayName:''}">＋ 新增管理员</ElButton></div>
-          <ElTable :data="admins" empty-text="暂无管理员账号" stripe>
+          <div class="filters"><ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable /><select v-model="adminStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select></div>
+          <ElTable :data="shownAdmins" empty-text="未找到符合条件的管理员" stripe>
             <ElTableColumn prop="account" label="账号" min-width="140" /><ElTableColumn prop="displayName" label="显示名" min-width="130" />
             <ElTableColumn label="角色" min-width="110"><template #default="{row}"><ElTag :type="row.role==='SUPER_ADMIN'?'danger':'info'">{{ row.role==='SUPER_ADMIN'?'超级管理员':'普通管理员' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="状态" min-width="130"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag><ElTag v-if="row.mustChangePassword" type="warning">待改密</ElTag></template></ElTableColumn>
