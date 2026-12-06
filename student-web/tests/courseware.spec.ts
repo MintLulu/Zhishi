@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { zipSync, strToU8 } from 'fflate'
-import { adminLogin, joinClass } from './fixtures'
+import { adminLogin, joinClass, openLibraryMaterialImport } from './fixtures'
 
 function docx() {
   return Buffer.from(zipSync({
@@ -40,20 +40,21 @@ test('课件导入 · 学生 DOCX 直通 AUTO 并确认，TXT 重选与异步隔
   await page.getByLabel('密码',{exact:true}).fill('Courseware-test-2026')
   await page.getByRole('button',{name:'注册并登录'}).click()
   await joinClass(page)
-  await page.getByRole('link',{name:'知识复述',exact:true}).click()
-  await page.getByRole('button',{name:'添加材料'}).click()
-  const modal=page.getByRole('dialog',{name:'添加课程材料'})
+  const modal=await openLibraryMaterialImport(page,'课件验收课程','课件导入')
   const upload=modal.locator('input[type=file]')
   await upload.setInputFiles({name:'缓存.docx',mimeType:'application/octet-stream',buffer:docx()})
   await expect(modal.getByLabel('材料正文')).toHaveValue(/# 缓存基础/)
   await expect(modal.getByLabel('知识点提取方式')).toHaveValue('AUTO')
   await expect(modal.getByText(/内容摘要/)).toBeVisible()
-  await modal.getByRole('button',{name:'保存材料',exact:true}).click()
+  await modal.getByRole('button',{name:'导入并保存',exact:true}).click()
+  await expect(modal).toBeHidden()
+  await page.getByRole('link',{name:'关键词与知识点',exact:true}).click()
   await expect(page.getByText('该版本尚未确认知识点，请先维护知识点。')).toBeVisible()
   await page.getByRole('button',{name:'维护知识点',exact:true}).click()
   await page.getByRole('button',{name:'确认并保存知识点',exact:true}).click()
   await expect(page.getByRole('button',{name:/开始复述/})).toBeEnabled()
-  await page.getByRole('button',{name:'添加材料'}).click()
+  await page.getByRole('link',{name:'知识库',exact:true}).click()
+  await page.getByRole('button',{name:'导入材料',exact:true}).click()
   await upload.setInputFiles({name:'学生.pdf',mimeType:'application/pdf',buffer:pdf()})
   await expect(modal.getByLabel('材料正文')).toHaveValue(/Courseware Basics page 1/)
   await expect(modal.getByLabel('知识点提取方式')).toHaveValue('AUTO')
@@ -78,7 +79,7 @@ test('课件导入 · 学生 DOCX 直通 AUTO 并确认，TXT 重选与异步隔
   await expect(modal.getByLabel('材料正文')).toHaveValue('最新正文')
   await upload.setInputFiles({name:'slow-close.md',mimeType:'text/markdown',buffer:Buffer.from('关闭后迟到正文')})
   await modal.getByRole('button',{name:'关闭',exact:true}).click()
-  await page.getByRole('button',{name:'添加材料'}).click()
+  await page.getByRole('button',{name:'导入材料',exact:true}).click()
   await page.waitForTimeout(650)
   await expect(modal.getByLabel('材料正文')).toHaveValue('')
   await expect(modal.getByText(/内容摘要/)).toHaveCount(0)

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, openLibraryMaterialImport } from './fixtures'
 
 test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})=>{
   const run=Math.random().toString(36).slice(2,9)
@@ -11,17 +11,15 @@ test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})
   await page.getByLabel('密码',{exact:true}).fill('Student-test-2026')
   await page.getByRole('button',{name:'注册并登录'}).click()
   await joinClass(page)
-  await page.getByRole('link',{name:'知识复述',exact:true}).click()
-  await page.getByRole('button',{name:'添加材料'}).click()
-  const material=page.getByRole('dialog',{name:'添加课程材料'})
-  await material.getByLabel('材料标题').fill(title)
-  await material.getByLabel('课程分类').fill('计算机基础测试')
-  await material.getByLabel('材料正文').fill('栈只能在栈顶增加或删除元素。')
+  const course='计算机基础测试 '+run
+  const material=await openLibraryMaterialImport(page,course,'版本管理测试')
+  await page.locator('input[type=file]').setInputFiles({name:title+'.md',mimeType:'text/markdown',buffer:Buffer.from('# '+title+'\n栈只能在栈顶增加或删除元素。')})
   await material.getByLabel('评价知识点（每行一条）').fill('怎样应用栈')
-  await page.getByRole('button',{name:'保存材料'}).click()
-  await expect(page.getByRole('dialog',{name:'添加课程材料'})).toBeHidden()
+  await material.getByRole('button',{name:'导入并保存'}).click()
+  await expect(material).toBeHidden()
+  await page.getByRole('link',{name:'关键词与知识点',exact:true}).click()
   await page.getByLabel('搜索材料').fill(title)
-  await page.getByRole('combobox',{name:/课程分类/}).selectOption('计算机基础测试')
+  await page.getByRole('combobox',{name:/课程分类/}).selectOption(course)
   await expect(page.getByRole('button',{name:new RegExp(title)})).toHaveCount(1)
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'归档',exact:true}).click()
