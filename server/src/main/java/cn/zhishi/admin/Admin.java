@@ -60,22 +60,23 @@ public class Admin {
         scope.require(classId);
         db.row("""
             SELECT v.id FROM material_version v JOIN material m ON m.id=v.material_id
-            WHERE v.id=? AND m.class_id=? AND (m.visibility='CLASS' OR ?='TEACHER')
-            """,identifier(versionId,"versionId"),classId,viewer().role());
+            WHERE v.id=? AND m.class_id=? AND m.state<>'DELETED'
+            """,identifier(versionId,"versionId"),classId);
         return Map.of("items",db.list("""
             WITH recent AS (
-                SELECT a.knowledge_point_id,a.rating AS result,
-                       ROW_NUMBER() OVER(PARTITION BY r.user_id,a.knowledge_point_id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
-                FROM self_assessment a JOIN recitation r ON r.id=a.recitation_id
+                SELECT r.id,
+                       ROW_NUMBER() OVER(PARTITION BY r.user_id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
+                FROM recitation r
                 JOIN class_membership cm ON cm.user_id=r.user_id AND cm.class_id=?
-                 AND EXISTS (SELECT 1 FROM app_user learner WHERE learner.id=cm.user_id AND learner.role='STUDENT') AND cm.state='ACTIVE'
+                 AND EXISTS (SELECT 1 FROM app_user learner WHERE learner.id=cm.user_id AND learner.role='STUDENT' AND learner.status='ACTIVE') AND cm.state='ACTIVE'
                 WHERE r.version_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
             )
             SELECT p.id AS knowledgePointId,p.point_text AS pointText,
-                COUNT(CASE WHEN x.result='MASTERED' THEN 1 END) AS mastered,
-                COUNT(CASE WHEN x.result='MISSED' THEN 1 END) AS missed,
-                COUNT(CASE WHEN x.result='UNSURE' THEN 1 END) AS unsure,COUNT(x.result) AS assessed
-            FROM knowledge_point p LEFT JOIN recent x ON x.knowledge_point_id=p.id AND x.rank_no=1
+                COUNT(CASE WHEN a.rating='MASTERED' THEN 1 END) AS mastered,
+                COUNT(CASE WHEN a.rating='MISSED' THEN 1 END) AS missed,
+                COUNT(CASE WHEN a.rating='UNSURE' THEN 1 END) AS unsure,COUNT(a.rating) AS assessed
+            FROM knowledge_point p LEFT JOIN self_assessment a ON a.knowledge_point_id=p.id
+              AND a.recitation_id IN (SELECT id FROM recent WHERE rank_no=1)
             WHERE p.version_id=? GROUP BY p.id,p.point_text,p.position_no ORDER BY p.position_no
             """,classId,versionId,versionId));
     }

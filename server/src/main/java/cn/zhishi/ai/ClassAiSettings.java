@@ -9,7 +9,7 @@ import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
 
 @RestController
-@RequestMapping("/api/v1/admin/classes/{classId}/ai/settings")
+@RequestMapping("/api/v1/admin/classes/{classId}/ai")
 class ClassAiSettings {
     private final ClassAiProviderService classes;
     private final AiSettingsChannel channel;
@@ -23,13 +23,13 @@ class ClassAiSettings {
         this.workflow = workflow;
     }
 
-    @GetMapping
+    @GetMapping("/settings")
     Object get(@PathVariable String classId, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
         return classes.settings(viewer().id(), identifier(classId, "classId"), workflow.appConfigured());
     }
 
-    @PutMapping
+    @PutMapping("/settings")
     Object save(@PathVariable String classId, @RequestBody Map<String,Object> input,
                 HttpServletRequest request, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
@@ -37,14 +37,14 @@ class ClassAiSettings {
         return classes.save(viewer().id(), identifier(classId, "classId"), input, workflow.appConfigured());
     }
 
-    @PostMapping("/transport")
+    @PostMapping("/settings/transport")
     Object issue(@PathVariable String classId, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
         String actor = viewer().id();
         return limits.run("settings-transport-issue:" + actor, () -> classes.issue(actor, identifier(classId, "classId")));
     }
 
-    @PutMapping(path = "/transport", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PutMapping(path = "/settings/transport", consumes = MediaType.APPLICATION_JSON_VALUE)
     Object saveSealed(@PathVariable String classId, @RequestBody byte[] wrapper, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
         String actor = viewer().id();
@@ -52,14 +52,25 @@ class ClassAiSettings {
             () -> classes.saveSealed(actor, identifier(classId, "classId"), wrapper, workflow.appConfigured()));
     }
 
-    @PatchMapping
+    @PatchMapping("/settings")
     Object disable(@PathVariable String classId, @RequestBody Map<String,Object> input, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
         if (!Map.of("enabled", false).equals(input)) throw bad("停用请求需要 enabled=false");
         return classes.disable(viewer().id(), identifier(classId, "classId"), workflow.appConfigured());
     }
 
-    @DeleteMapping
+    @GetMapping("/student-access")
+    Object studentAccess(@PathVariable String classId) {
+        return classes.studentAccess(viewer().id(),identifier(classId,"classId"));
+    }
+
+    @PutMapping("/student-access")
+    Object setStudentAccess(@PathVariable String classId, @RequestBody Map<String,Object> input) {
+        if (!(input.get("studentApiEnabled") instanceof Boolean enabled)) throw bad("请提供学生使用权限");
+        return classes.setStudentAccess(viewer().id(),identifier(classId,"classId"),enabled);
+    }
+
+    @DeleteMapping("/settings")
     Object delete(@PathVariable String classId, HttpServletResponse response) {
         AiSettingsChannel.noStore(response);
         return classes.delete(viewer().id(), identifier(classId, "classId"), workflow.appConfigured());

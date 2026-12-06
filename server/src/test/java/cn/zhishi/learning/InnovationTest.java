@@ -173,7 +173,10 @@ class InnovationTest {
         };
         login();
         try {
-            var followUp=new FollowUp(db,analysis);
+            var source=new Materials(null,null,null) {
+                @Override public boolean accessible(String versionId) { return true; }
+            };
+            var followUp=new FollowUp(db,analysis,source);
             assertTrue(followUp.questions("record").stream().anyMatch(prompt->prompt.key().equals("K0")));
             assertEquals("历史答案",followUp.questions("record").stream().filter(prompt->prompt.key().equals("P99")).findFirst().orElseThrow().answer());
             var saved=followUp.save("record","P0",Map.of("answer","补充答案"));

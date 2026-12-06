@@ -14,7 +14,10 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Objects;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +120,57 @@ public class DifyWorkflow {
         source.put("enabled", enabled);
         if (enabled) source.put("classConsent", classes.consent(owner, recitationId, choice.generation()));
         return source;
+    }
+
+    public Map<String,Object> assessmentSources(String owner, String recitationId, boolean materialAccessible) {
+        var options=new ArrayList<Map<String,Object>>();
+        var personal=new LinkedHashMap<String,Object>();
+        personal.put("source","PERSONAL");
+        personal.put("enabled",materialAccessible && configured(owner));
+        if (providers.hasSettings(owner)) personal.put("provider",providers.providerName(owner));
+        options.add(personal);
+        if (materialAccessible) {
+            for (var classroom : classes.studentClasses(owner)) {
+                String classId=(String)classroom.get("id");
+                classes.eligible(owner,classId).ifPresent(choice -> {
+                    var option=new LinkedHashMap<String,Object>();
+                    option.put("source","CLASS");
+                    option.put("classId",classId);
+                    option.put("className",classroom.get("name"));
+                    option.put("provider",choice.provider());
+                    boolean enabled=appConfigured() && choice.generation()!=null;
+                    option.put("enabled",enabled);
+                    if (enabled) option.put("classConsent",classes.consent(owner,recitationId,choice.generation()));
+                    options.add(option);
+                });
+            }
+        }
+        var preference=classes.preference(owner);
+        var selected=options.stream().filter(option -> option.get("source").equals(preference.get("source"))
+            && Objects.equals(option.get("classId"),preference.get("classId"))).findFirst()
+            .orElse(Map.of("source","NONE","enabled",false));
+        var response=new LinkedHashMap<>(selected);
+        response.put("options",options);
+        response.put("preference",preference);
+        return response;
+    }
+
+    public BusinessAccess explicitAccess(String owner, String requested, String classId, String recordId, String consent) {
+        if ("PERSONAL".equals(requested)) {
+            return new BusinessAccess(owner,null,appConfigured()?providers.generation(owner).orElse(null):null,false,false);
+        }
+        var selected=appConfigured()?classes.eligible(owner,classId):Optional.<ClassAiProviderService.ClassChoice>empty();
+        String generation=selected.map(ClassAiProviderService.ClassChoice::generation).orElse(null);
+        boolean allowed=generation!=null && classes.matchesConsent(owner,recordId,generation,consent);
+        return new BusinessAccess(owner,classId,allowed?generation:null,true,!allowed);
+    }
+
+    public Map<String,Object> preference(String owner) {
+        return classes.preferenceWithEligibility(owner);
+    }
+
+    public Map<String,Object> setPreference(String owner, String source, String classId) {
+        return classes.setPreference(owner,source,classId);
     }
 
     public BusinessAccess businessAccess(String owner, String classId, String recitationId, String consent) {
@@ -260,7 +314,15 @@ public class DifyWorkflow {
     }
 
     private static boolean unmodifiedSubset(JsonNode original, JsonNode value) {
-        if (!fields(original, Set.of("items")) || !fields(value, Set.of("items"))) return false;
+        var permitted=Set.of("items","feedback","followups");
+        for (var node : List.of(original,value)) {
+            if (!node.isObject() || !node.has("items")) return false;
+            var names=node.fieldNames();
+            while (names.hasNext()) if (!permitted.contains(names.next())) return false;
+        }
+        for (String field : List.of("feedback","followups")) {
+            if (!original.path(field).equals(value.path(field))) return false;
+        }
         var originalItems = original.path("items");
         var finalItems = value.path("items");
         if (!originalItems.isArray() || !finalItems.isArray() || finalItems.size() > originalItems.size()) return false;

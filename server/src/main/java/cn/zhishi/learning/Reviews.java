@@ -2,6 +2,7 @@ package cn.zhishi.learning;
 
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
+import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.text.Normalizer;
@@ -17,10 +18,17 @@ import org.springframework.web.bind.annotation.*;
 public class Reviews {
     private static final String SELECT = """
         SELECT r.id,kp.version_id AS versionId,v.material_id AS materialId,
-               COALESCE(kp.point_text,'') AS point,kp.position_no-1 AS pointIndex,
+               COALESCE(m.class_id,m.context_class_id) AS classId,
+               CASE WHEN m.state<>'DELETED' AND (m.owner_id=r.owner_id OR (
+                 m.state='ACTIVE' AND (m.class_id IS NOT NULL OR m.class_shared) AND EXISTS (
+                   SELECT 1 FROM class_membership cm JOIN school_class c ON c.id=cm.class_id
+                   WHERE cm.user_id=r.owner_id AND cm.class_id=COALESCE(m.class_id,m.context_class_id)
+                     AND cm.state='ACTIVE' AND c.status='ACTIVE'
+                 )
+               )) THEN kp.point_text ELSE '' END AS point,kp.position_no-1 AS pointIndex,
                v.title,v.version_no AS version,r.rating,r.due,r.stage,r.state,r.note,r.priority,r.intervals
         FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id
-        JOIN material_version v ON kp.version_id=v.id
+        JOIN material_version v ON kp.version_id=v.id JOIN material m ON m.id=v.material_id
         """;
     private final Store db;
     private final ZoneId zone;
@@ -91,7 +99,14 @@ public class Reviews {
     }
     @GetMapping("/{id}/comparison")
     @Transactional(readOnly=true)
-    public Object comparison(@PathVariable String id) {
+    public Object comparison(@PathVariable String id,
+                             @RequestParam(defaultValue="false") boolean firstRounds,
+                             @RequestParam(required=false) String recitationId) {
+        if (!firstRounds) return comparison(id);
+        return firstRoundComparison(id, recitationId, ClassScope.selectedClass().orElse(null));
+    }
+
+    Object comparison(String id) {
         var task=view(check(id,false));
         String snapshot="""
             SELECT r.id,r.body AS text,r.mode,r.keyword_snapshot AS keywordSnapshot,
@@ -116,9 +131,67 @@ public class Reviews {
         result.put("diff",comparisonDiff(initial.orElse(null),latest.orElse(null),anchors));
         return result;
     }
+    Map<String,Object> firstRoundComparison(String id,String recitationId,String classId) {
+        var task=view(check(id,false));
+        if (classId!=null && task.get("classId")!=null && !classId.equals(task.get("classId"))) throw missing();
+
+        String snapshot="""
+            SELECT r.id,r.body AS text,r.mode,r.f3_flow AS flow,r.supplement_body AS supplementBody,
+                   r.challenge_sealed AS challengeSealed,h.id AS historyId,h.rating,h.created_at AS created,
+                   v.version_no AS version,r.version_id AS versionId
+            FROM review_history h JOIN recitation r ON r.id=h.recitation_id
+            JOIN material_version v ON r.version_id=v.id
+            WHERE h.review_id=? AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
+            """;
+        String practice=snapshot+" AND h.action='PRACTICE' AND r.review_id=h.review_id";
+        String recent=" ORDER BY h.created_at DESC,h.id DESC LIMIT 1";
+        String owner=viewer().id();
+        var current=recitationId==null ? db.find(practice+recent,id,owner).orElse(null)
+            : db.row(practice+" AND r.id=?",id,owner,identifier(recitationId,"recitationId"));
+        Map<String,Object> previous=null;
+        if (current!=null) {
+            previous=db.find(snapshot+"""
+                AND (h.action='ASSESS' OR (h.action='PRACTICE' AND r.review_id=h.review_id))
+                AND (h.created_at<? OR (h.created_at=? AND h.id<?))
+                """+recent,id,owner,current.get("created"),current.get("created"),current.get("historyId"))
+                .orElse(null);
+        } else {
+            current=db.find(snapshot+" AND h.action='ASSESS'"+recent,id,owner).orElse(null);
+        }
+
+        var result=new LinkedHashMap<String,Object>();
+        result.put("task",task);
+        result.put("previous",firstRoundSnapshot(previous));
+        result.put("current",firstRoundSnapshot(current));
+        result.put("challengeDiff",challengeDiff(previous,current,task.get("versionId"),anchorTerms((String)task.get("point"))));
+        return result;
+    }
+
+    private static Map<String,Object> firstRoundSnapshot(Map<String,Object> record) {
+        if (record==null) return null;
+        var snapshot=new LinkedHashMap<>(record);
+        snapshot.remove("historyId");
+        snapshot.remove("challengeSealed");
+        return snapshot;
+    }
+
+    Diff challengeDiff(Map<String,Object> previous,Map<String,Object> current,Object versionId,List<String> anchors) {
+        if (!hasIndependentRound(previous,versionId) || !hasIndependentRound(current,versionId)
+                || Objects.equals(previous.get("id"),current.get("id"))) return new Diff(false,List.of(),List.of());
+        return diff(analysis.analyze((String)previous.get("text"),anchors),
+                    analysis.analyze((String)current.get("text"),anchors));
+    }
+
+    private static boolean hasIndependentRound(Map<String,Object> record,Object versionId) {
+        return record!=null && versionId!=null && versionId.equals(record.get("versionId"))
+            && Recitations.F3_FLOW.equals(record.get("flow")) && "CHALLENGE".equals(record.get("mode"))
+            && Store.bool(record.get("challengeSealed"))
+            && record.get("text") instanceof String text && !text.isBlank();
+    }
+
     private Map<String,Object> analyzedSnapshot(Map<String,Object> snapshot,List<String> anchors) {
         var words=new ArrayList<String>();
-        if("HINT".equals(snapshot.get("mode"))) words.addAll(db.listJson(snapshot.get("keywordSnapshot")));
+        if (!anchors.isEmpty() && "HINT".equals(snapshot.get("mode"))) words.addAll(db.listJson(snapshot.get("keywordSnapshot")));
         words.addAll(anchors);
         var result=new LinkedHashMap<>(snapshot);
         result.remove("keywordSnapshot");
@@ -129,7 +202,7 @@ public class Reviews {
     private Diff comparisonDiff(Map<String,Object> initial,Map<String,Object> latest,List<String> anchors) {
         if(initial==null || latest==null) return new Diff(false,List.of(),List.of());
         var words=new ArrayList<String>();
-        if("HINT".equals(initial.get("mode")) && "HINT".equals(latest.get("mode"))) {
+        if(!anchors.isEmpty() && "HINT".equals(initial.get("mode")) && "HINT".equals(latest.get("mode"))) {
             words.addAll(db.listJson(initial.get("keywordSnapshot")));
             words.addAll(db.listJson(latest.get("keywordSnapshot")));
         }
@@ -276,41 +349,35 @@ public class Reviews {
     }
     private LocalDate today() { return LocalDate.now(zone); }
 
-    public void apply(String recitation,String version,String target,List<String> ratings,boolean keep) {
-        if (target!=null) check(target,true);
-        for(int index=0;index<ratings.size();index++) {
-            String rating=ratings.get(index);
+    public void apply(String recitation,String target,List<Map<String,Object>> ratings) {
+        for (var value : ratings) {
+            String point=(String)value.get("knowledgePointId");
+            String rating=(String)value.get("result");
+            String owner=viewer().id();
             var existing=db.find("""
-                SELECT r.id,r.stage,r.due,r.state,r.intervals FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id WHERE r.owner_id=? AND kp.version_id=? AND kp.position_no=?+1 FOR UPDATE
-                """,viewer().id(),version,index);
-            String reviewId=existing.map(row -> (String)row.get("id")).orElse(null);
-            if(reviewId!=null && reviewId.equals(target)) {
-                var row=existing.orElseThrow();
-                var days=savedIntervals(row.get("intervals"));
-                int stage=Math.min(((Number)row.get("stage")).intValue(),days.size()-1);
-                boolean mastered="MASTERED".equals(rating);
-                int next=mastered ? Math.min(stage+1,days.size()-1) : stage;
-                LocalDate due=today().plusDays(days.get(next));
-                db.run("UPDATE reviews SET rating=?,state=?,stage=?,due=? WHERE id=?",rating,mastered && !keep ? "MASTERED" : "PENDING",next,due,reviewId);
-                addHistory(reviewId,recitation,"PRACTICE",rating,due);
-            } else if (!"MASTERED".equals(rating)) {
-                LocalDate due=today().plusDays(1);
-                if(reviewId==null) {
-                    reviewId=uuid();
-                    db.run("INSERT INTO reviews(id,owner_id,knowledge_point_id,rating,due) SELECT ?,?,id,?,? FROM knowledge_point WHERE version_id=? AND position_no=?+1",
-                        reviewId,viewer().id(),rating,due,version,index);
-                } else {
-                    var row=existing.orElseThrow();
-                    if ("PENDING".equals(row.get("state"))) {
-                        due=LocalDate.parse(row.get("due").toString());
-                        db.run("UPDATE reviews SET rating=?,due=? WHERE id=?",rating,due,reviewId);
-                    } else {
-                        due=today().plusDays(savedIntervals(row.get("intervals")).get(0));
-                        db.run("UPDATE reviews SET rating=?,state='PENDING',stage=0,due=? WHERE id=?",rating,due,reviewId);
-                    }
-                }
-                addHistory(reviewId,recitation,"ASSESS",rating,due);
+                SELECT id,stage,intervals FROM reviews WHERE owner_id=? AND knowledge_point_id=? FOR UPDATE
+                """,owner,point);
+            var prior=existing.orElse(Map.of());
+            String reviewId=(String)prior.get("id");
+            boolean practice=reviewId!=null && reviewId.equals(target);
+            var days=savedIntervals(prior.get("intervals"));
+            int previous=((Number)prior.getOrDefault("stage",0)).intValue();
+            int stage="MASTERED".equals(rating)?Math.max(1,previous+(practice?1:0)):0;
+            stage=Math.min(stage,days.size()-1);
+            int delay=switch (rating) {
+                case "MASTERED" -> Math.max(3,days.get(stage));
+                case "UNSURE" -> 2;
+                default -> 1;
+            };
+            LocalDate due=today().plusDays(delay);
+            if (reviewId==null) {
+                reviewId=uuid();
+                db.run("INSERT INTO reviews(id,owner_id,knowledge_point_id,rating,due,stage) VALUES(?,?,?,?,?,?)",
+                    reviewId,owner,point,rating,due,stage);
+            } else {
+                db.run("UPDATE reviews SET rating=?,state='PENDING',stage=?,due=? WHERE id=?",rating,stage,due,reviewId);
             }
+            addHistory(reviewId,recitation,practice?"PRACTICE":"ASSESS",rating,due);
         }
     }
     private void addHistory(String review,String recitation,String action,String rating,LocalDate due) {

@@ -82,7 +82,8 @@ class AssessmentAssistantTest {
         assertEquals("MASTERED", change.get("result"));
         assertEquals(7, revision.get());
         verify(recitations, times(6)).detail(DRAFT_ID);
-        verifyNoMoreInteractions(recitations);
+        verify(recitations).savePreassessment(eq(DRAFT_ID),eq(7),anyMap(),eq(List.of()));
+        verify(recitations).saveAssessmentChat(eq(DRAFT_ID),eq(7),anyMap());
     }
 
     @Test

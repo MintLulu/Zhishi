@@ -40,7 +40,7 @@ public class AssessmentAssistant {
         var draft = assessmentDraft(id, revision);
         var points = materials.pointRows((String) draft.get("versionId"));
         String owner = viewer().id();
-        var access = workflow.businessAccess(owner, (String) draft.get("classId"), id, str(input, "classConsent", 160, false));
+        var access = access(owner,draft,id,input);
         if (!access.available()) return unavailableAccess(access, revision, true, "AI 预评尚未配置，可继续手选");
         var result = runWorkflow(access, Operation.PREASSESS, request(draft, points));
         assessmentDraft(id, revision);
@@ -51,7 +51,26 @@ public class AssessmentAssistant {
             ? Map.of("HINT", content(draft, "body"))
             : Map.of("INDEPENDENT", content(draft, "body"), "SUPPLEMENT", content(draft, "supplementBody"));
         var suggestions = AssessmentWorkflowContract.suggestions(result.get(), points, passages);
-        return Map.of("available", true, "revision", revision, "items", suggestions);
+        var answer=new LinkedHashMap<String,Object>();
+        answer.put("available",true);
+        answer.put("revision",revision);
+        answer.put("items",suggestions);
+        var feedback=result.get().path("feedback");
+        if (feedback.isTextual() && !feedback.asText().isBlank() && feedback.asText().length()<=2000) {
+            answer.put("feedback",feedback.asText());
+        }
+        var followups=new ArrayList<String>();
+        if (result.get().path("followups").isArray()) {
+            for (var prompt : result.get().path("followups")) {
+                var question=prompt.path("question");
+                if (question.isTextual() && !question.asText().isBlank() && question.asText().length()<=1000) {
+                    followups.add(question.asText());
+                }
+                if (followups.size()==5) break;
+            }
+        }
+        recitations.savePreassessment(id,revision,answer,followups);
+        return answer;
     }
 
     @PostMapping("/assessment-chat")
@@ -67,7 +86,7 @@ public class AssessmentAssistant {
         var selections = Recitations.assessmentChoices(points, input.get("selections"));
         var scope = AssessmentWorkflowContract.chatScope(message, target, points);
         String owner = viewer().id();
-        var access = workflow.businessAccess(owner, (String) draft.get("classId"), id, str(input, "classConsent", 160, false));
+        var access = access(owner,draft,id,input);
         if (!access.available()) return unavailableAccess(access, revision, false, "AI 对话尚未配置，可继续手选");
 
         var request = request(draft, points);
@@ -83,7 +102,21 @@ public class AssessmentAssistant {
         var reply = new LinkedHashMap<String, Object>(result.get());
         reply.put("available", true);
         reply.put("revision", revision);
+        var transcript=new LinkedHashMap<String,Object>(result.get());
+        transcript.put("question",message);
+        if (scope.target()!=null) transcript.put("requestedKnowledgePointId",scope.target());
+        recitations.saveAssessmentChat(id,revision,transcript);
         return reply;
+    }
+
+    private DifyWorkflow.BusinessAccess access(String owner, Map<String,Object> draft, String id, Map<String,Object> input) {
+        String consent=str(input,"classConsent",160,false);
+        if (!input.containsKey("source")) {
+            return workflow.businessAccess(owner,(String)draft.get("classId"),id,consent);
+        }
+        String source=choice(input,"source","PERSONAL","CLASS");
+        String classId="CLASS".equals(source)?identifier(input,"classId"):null;
+        return workflow.explicitAccess(owner,source,classId,id,consent);
     }
 
     private Optional<JsonNode> runWorkflow(DifyWorkflow.BusinessAccess access, Operation operation, Map<String, Object> request) {
@@ -92,6 +125,7 @@ public class AssessmentAssistant {
 
     private Map<String, Object> assessmentDraft(String id, int revision) {
         var record = recitations.detail(id);
+        if (Boolean.FALSE.equals(record.get("materialAccessible"))) throw missing();
         if (!Recitations.F3_FLOW.equals(record.get("flow")) || !"ASSESS".equals(record.get("stage"))) {
             throw conflict("请在新版复述的自评阶段使用 AI");
         }

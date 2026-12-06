@@ -25,14 +25,17 @@ public class Library {
             FROM library_courses c
             LEFT JOIN library_chapters ch ON ch.course_id=c.id AND ch.archived=FALSE
             LEFT JOIN library_materials lm ON lm.chapter_id=ch.id
-            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND COALESCE(m.class_id,m.context_class_id)=?
-              AND (m.visibility='CLASS' OR m.class_shared OR m.created_by=c.owner_id)
+            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND (m.owner_id=c.owner_id OR ((m.visibility='CLASS' OR m.class_shared) AND EXISTS (
+                SELECT 1 FROM class_membership cm JOIN school_class sc ON sc.id=cm.class_id
+                WHERE cm.user_id=c.owner_id AND cm.class_id=COALESCE(m.class_id,m.context_class_id)
+                  AND cm.state='ACTIVE' AND sc.status='ACTIVE'
+              )))
             LEFT JOIN material_version v ON v.material_id=m.id
             LEFT JOIN recitation r ON r.version_id=v.id AND r.user_id=c.owner_id AND r.state='COMPLETED' AND r.deleted=FALSE
             WHERE c.owner_id=? AND c.archived=?
             GROUP BY c.id,c.title,c.description,c.archived,c.created_at
             ORDER BY c.created_at DESC,c.id
-            """,viewer().cohort(),viewer().id(),archived).stream().map(row->db.booleans(row,"archived")).toList();
+            """,viewer().id(),archived).stream().map(row->db.booleans(row,"archived")).toList();
     }
     @PostMapping("/courses") @Transactional
     public Object createCourse(@RequestBody Map<String,Object> input) {
@@ -58,10 +61,14 @@ public class Library {
             JOIN library_chapters ch ON lm.chapter_id=ch.id
             JOIN material m ON m.id=lm.material_id
             JOIN material_version v ON v.id=m.current_version_id
-            WHERE ch.course_id=? AND m.state='ACTIVE' AND COALESCE(m.class_id,m.context_class_id)=?
-              AND (m.visibility='CLASS' OR m.class_shared OR m.created_by=?)
+            WHERE ch.course_id=? AND m.state='ACTIVE' AND (m.owner_id=? OR
+              ((m.visibility='CLASS' OR m.class_shared) AND EXISTS (
+                SELECT 1 FROM class_membership cm JOIN school_class sc ON sc.id=cm.class_id
+                WHERE cm.user_id=? AND cm.class_id=COALESCE(m.class_id,m.context_class_id)
+                  AND cm.state='ACTIVE' AND sc.status='ACTIVE'
+              )))
             ORDER BY lm.created_at DESC,lm.material_id
-            """,id,viewer().cohort(),viewer().id());
+            """,id,viewer().id(),viewer().id());
         var notes=db.list("""
             SELECT n.id,n.chapter_id AS chapterId,n.title,n.body,n.updated_at AS updated FROM library_entries n
             JOIN library_chapters ch ON ch.id=n.chapter_id WHERE n.kind='NOTE' AND ch.course_id=? ORDER BY n.updated_at DESC,n.id
@@ -149,9 +156,10 @@ public class Library {
     @PutMapping("/chapters/{id}/materials/{material}") @Transactional
     public Object attach(@PathVariable String id,@PathVariable String material) {
         chapter(id,true);
-        db.row("""
-            SELECT id FROM material WHERE id=? AND COALESCE(class_id,context_class_id)=? AND state='ACTIVE' AND (visibility='CLASS' OR class_shared OR created_by=?) FOR UPDATE
-            """,material,viewer().cohort(),viewer().id());
+        var linked=db.row("""
+            SELECT current_version_id AS versionId FROM material WHERE id=? AND state='ACTIVE' FOR UPDATE
+            """,material);
+        if (!materials.accessible((String)linked.get("versionId"))) throw missing();
         db.run("INSERT IGNORE INTO library_materials(chapter_id,material_id) VALUES(?,?)",id,material);
         return ok();
     }

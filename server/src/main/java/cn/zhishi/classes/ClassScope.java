@@ -46,9 +46,13 @@ public class ClassScope implements WebMvcConfigurer {
     }
 
     public static String currentClass() {
+        return selectedClass().orElseThrow(() -> new ApiProblem(403, "CLASS_ACCESS_DENIED", "请先加入或选择班级"));
+    }
+
+    public static Optional<String> selectedClass() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
-                && attrs.getRequest().getAttribute(SCOPE) instanceof String id) return id;
-        throw new ApiProblem(403, "CLASS_ACCESS_DENIED", "请先加入或选择班级");
+                && attrs.getRequest().getAttribute(SCOPE) instanceof String id) return Optional.of(id);
+        return Optional.empty();
     }
 
     @Override

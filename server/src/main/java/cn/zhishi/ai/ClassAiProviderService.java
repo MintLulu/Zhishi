@@ -6,6 +6,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -120,7 +121,7 @@ class ClassAiProviderService {
         response.put("configured", configured);
         response.put("enabled", enabled);
         response.put("usable", workflowReady && configured && enabled
-            && db.find(CONFIGURATION + " AND " + PROVIDER_AUTHORIZED, classId).isPresent());
+            && db.find(CONFIGURATION + " AND c.status='ACTIVE' AND c.student_api_enabled AND " + PROVIDER_AUTHORIZED, classId).isPresent());
         response.put("canRetainKey", configured && stored.orElseThrow().providerUserId().equals(actor));
         response.put("presets", ByokEndpoint.presets());
         stored.ifPresent(row -> {
@@ -129,6 +130,62 @@ class ClassAiProviderService {
             response.put("model", row.connection().model());
         });
         return response;
+    }
+
+    Map<String,Object> studentAccess(String actor, String classId) {
+        requireManager(actor,classId);
+        var row=db.row("SELECT student_api_enabled FROM school_class WHERE id=?",classId);
+        return Map.of("studentApiEnabled",Store.bool(row.get("student_api_enabled")));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String,Object> setStudentAccess(String actor, String classId, boolean enabled) {
+        lock(actor,classId);
+        int changed=db.run("UPDATE school_class SET student_api_enabled=? WHERE id=? AND student_api_enabled<>?",
+            enabled,classId,enabled);
+        if (changed>0) {
+            db.run("UPDATE class_ai_settings SET generation=? WHERE class_id=?",UUID.randomUUID().toString(),classId);
+        }
+        return Map.of("studentApiEnabled",enabled);
+    }
+
+    List<Map<String,Object>> studentClasses(String student) {
+        return db.list("""
+            SELECT c.id,c.name FROM school_class c JOIN class_membership m ON m.class_id=c.id
+            WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE' AND c.student_api_enabled
+            ORDER BY c.name,c.id
+            """,student);
+    }
+
+    Map<String,Object> preference(String owner) {
+        var result=new LinkedHashMap<String,Object>();
+        var row=db.find("""
+            SELECT api_source_preference,preferred_api_class_id FROM learner_preferences WHERE owner_id=?
+            """,owner).orElse(Map.of());
+        result.put("source",row.getOrDefault("api_source_preference","PERSONAL"));
+        result.put("classId",row.get("preferred_api_class_id"));
+        return result;
+    }
+
+    Map<String,Object> preferenceWithEligibility(String owner) {
+        var result=preference(owner);
+        result.put("eligibleClasses",studentClasses(owner).stream()
+            .filter(row -> eligible(owner,(String)row.get("id")).filter(choice -> choice.generation()!=null).isPresent())
+            .toList());
+        return result;
+    }
+
+    @Transactional
+    public Map<String,Object> setPreference(String owner, String source, String classId) {
+        if (classId!=null && eligible(owner,classId).filter(choice -> choice.generation()!=null).isEmpty()) {
+            throw new ApiProblem(403,"CLASS_ACCESS_DENIED","该班级的 AI 来源不可用");
+        }
+        db.run("""
+            INSERT INTO learner_preferences(owner_id,api_source_preference,preferred_api_class_id)
+            VALUES(?,?,?) AS incoming ON DUPLICATE KEY UPDATE
+              api_source_preference=incoming.api_source_preference,preferred_api_class_id=incoming.preferred_api_class_id
+            """,owner,source,classId);
+        return preferenceWithEligibility(owner);
     }
 
     Optional<ClassChoice> eligible(String student, String classId) {
@@ -172,14 +229,12 @@ class ClassAiProviderService {
     private Optional<Stored> active(String student, String classId) {
         if (classId == null) return Optional.empty();
         return db.find(CONFIGURATION + """
-             AND c.status='ACTIVE' AND p.enabled=TRUE AND NOT EXISTS (
-                SELECT 1 FROM student_ai_settings personal WHERE personal.user_id=?
-             ) AND EXISTS (
+             AND c.status='ACTIVE' AND c.student_api_enabled=TRUE AND p.enabled=TRUE AND EXISTS (
                 SELECT 1 FROM class_membership member JOIN app_user student ON student.id=member.user_id
                 WHERE member.class_id=c.id AND member.user_id=?
                     AND member.state='ACTIVE' AND student.role='STUDENT' AND student.status='ACTIVE'
              ) AND
-            """ + PROVIDER_AUTHORIZED, classId, student, student)
+            """ + PROVIDER_AUTHORIZED, classId, student)
             .map(row -> fromRow(classId, row)).filter(row -> !row.connection().officialProvider().isEmpty());
     }
 

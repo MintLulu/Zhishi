@@ -6938,7 +6938,9 @@ paths:
                   message:
                     type: string
                   data:
-                    $ref: '#/components/schemas/ReviewComparison'
+                    oneOf:
+                    - $ref: '#/components/schemas/ReviewComparison'
+                    - $ref: '#/components/schemas/ReviewFirstRounds'
                   requestId:
                     type: string
                 required:
@@ -6964,12 +6966,28 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: GET /reviews/{id}/comparison
       operationId: getreviews_id_comparison
-      description: 仅本人复习任务；initial 为最早 ASSESS，latest 为最近 PRACTICE，可为 null。快照不返回 keywordSnapshot；CHALLENGE 不参与提示词分析。diff 对两次正文使用同一词表，只有两次均 HINT 才合并提示词，始终加入知识点锚词。
+      description: >-
+        默认兼容既有 initial/latest/diff。firstRounds 模式限定本人且属当前班级，返回前次、本次和独立首轮表达线索。
+        默认将最近完成的关联 PRACTICE 作为本次，指定 recitationId 时必须确为该任务的关联 PRACTICE，否则返回 404。
+        前次按任务历史时间及 ID 稳定顺序取紧邻记录。没有 PRACTICE 时仅回看最近可见 ASSESS。
+        只有同一任务材料版本下两次已封存的新版挑战且首轮非空才对照，分析只使用独立首轮，不使用补充或提示词快照。
       parameters:
       - name: id
         in: path
         required: true
         schema: *id001
+      - name: firstRounds
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: 是否使用 Vue 的首轮对照模式。
+      - name: recitationId
+        in: query
+        required: false
+        schema: *id001
+        description: 仅在首轮模式下使用，固定本次已完成的关联复述。
       - name: X-Request-Id
         in: header
         required: false
@@ -10092,6 +10110,74 @@ paths:
               - commentsEnabled
               - reportsEnabled
               - reason
+  /recitations/{recitationId}/export:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 下载本人已完成复述的 JSON 快照
+      description: 使用当前资料访问权限生成快照，包括复述两段、逐点最终等级和可读取的 AI 结果、追问及作答。
+      responses:
+        '200': {description: 标准应答信封，带 Content-Disposition 下载头。}
+        '404': {description: 复述不存在或属于其他学生。}
+        '409': {description: 复述尚未完成。}
+  /recitations/{recitationId}/share-targets:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查找可发布该复述的班级
+      responses:
+        '200': {description: data 为班级数组，每项有 id 和 name。}
+        '404': {description: 复述不存在或属于其他学生。}
+  /recitations/{recitationId}/ai-source:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查看已授权的 AI 来源
+      description: options 列出可选来源。CLASS 调用须提交选中班级的 classId 与 classConsent。
+      responses:
+        '200': {description: 来源列表、首选项及本次班级授权票据。}
+  /ai/source-preference:
+    get:
+      summary: 读取当前学生默认 AI 来源
+      responses:
+        '200': {description: data 含 source、classId 和 eligibleClasses，个人来源的 classId 为 null。eligibleClasses 只含仍有资格的班级 id 和 name。}
+    put:
+      summary: 保存当前学生默认 AI 来源
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source: {type: string, enum: [PERSONAL, CLASS]}
+                classId: {type: string, description: 选择 CLASS 时必填。}
+      responses:
+        '200': {description: 已保存的默认来源及 eligibleClasses。}
+        '403': {description: 该班级来源当前不可用。}
+  /admin/classes/{classId}/ai/student-access:
+    parameters:
+      - {name: classId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查看班级是否授权学生使用共享 AI
+      responses:
+        '200': {description: data 含布尔值 studentApiEnabled。}
+        '403': {description: 无该班级管理权限。}
+    put:
+      summary: 更新学生使用共享 AI 的授权
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentApiEnabled]
+              properties:
+                studentApiEnabled: {type: boolean}
+      responses:
+        '200': {description: data 含更新后的 studentApiEnabled。}
+        '403': {description: 无该班级管理权限。}
   /ai:
     get:
       tags:
@@ -10992,6 +11078,7 @@ components:
       properties:
         id: *id001
         materialId: *id001
+        classId: *id001
         versionId: *id001
         reviewId:
           type: string
@@ -11217,6 +11304,7 @@ components:
       properties:
         id: *id001
         materialId: *id001
+        classId: *id001
         versionId: *id001
         title:
           type: string
@@ -11527,41 +11615,61 @@ components:
           - $ref: '#/components/schemas/ReviewSnapshot'
           nullable: true
         diff:
+          $ref: '#/components/schemas/ReviewComparisonDiff'
+    ReviewFirstRounds:
+      type: object
+      required: [task, previous, current, challengeDiff]
+      properties:
+        task:
+          $ref: '#/components/schemas/Review'
+        previous:
           type: object
-          properties:
-            comparable:
-              type: boolean
-            structure:
-              type: array
-              items:
-                type: object
-                properties:
-                  kind:
-                    type: string
-                    enum: [DEFINITION, REASON, EXAMPLE]
-                  initial:
-                    type: boolean
-                  latest:
-                    type: boolean
-                  status:
-                    type: string
-                    enum: [KEPT, REGRESSED, GAINED, MISSING]
-            keywords:
-              type: array
-              items:
-                type: object
-                properties:
-                  word:
-                    type: string
-                  initial:
-                    type: string
-                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
-                  latest:
-                    type: string
-                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
-                  status:
-                    type: string
-                    enum: [IMPROVED, REGRESSED, MISSING, KEPT]
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        current:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        challengeDiff:
+          $ref: '#/components/schemas/ReviewComparisonDiff'
+    ReviewComparisonDiff:
+      type: object
+      properties:
+        comparable:
+          type: boolean
+        structure:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum: [DEFINITION, REASON, EXAMPLE]
+              initial:
+                type: boolean
+              latest:
+                type: boolean
+              status:
+                type: string
+                enum: [KEPT, REGRESSED, GAINED, MISSING]
+        keywords:
+          type: array
+          items:
+            type: object
+            properties:
+              word:
+                type: string
+              initial:
+                type: string
+                enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+              latest:
+                type: string
+                enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+              status:
+                type: string
+                enum: [IMPROVED, REGRESSED, MISSING, KEPT]
     ReviewSnapshot:
       type: object
       description: keywordSnapshot 始终移除；analysis 为结构信号与关键词用法分析。
@@ -11581,5 +11689,14 @@ components:
         version:
           type: integer
         versionId: *id001
+        flow:
+          type: string
+          enum: [F3_V02, null]
+          nullable: true
+          description: 首轮对照模式的记录流程。旧版或提示复述不可作为独立首轮对照。
+        supplementBody:
+          type: string
+          nullable: true
+          description: 首轮对照模式单列的看词后补充，不参与对照。
         analysis:
           $ref: '#/components/schemas/ExpressionAnalysis'
