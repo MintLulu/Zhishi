@@ -35,7 +35,7 @@ public class ClassScope implements WebMvcConfigurer {
 
     private Optional<String> membership(CurrentUser user, String id) {
         if (id == null || id.isBlank()) return Optional.empty();
-        if ("ADMIN".equals(user.role())) {
+        if ("ADMIN".equals(user.role()) || "SUPER_ADMIN".equals(user.role())) {
             return db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE'", id)
                 .map(row -> (String) row.get("id"));
         }
@@ -65,7 +65,7 @@ public class ClassScope implements WebMvcConfigurer {
                     request.setAttribute(SCOPE, selected);
                     return true;
                 }
-                var first = "ADMIN".equals(user.role())
+                var first = "ADMIN".equals(user.role()) || "SUPER_ADMIN".equals(user.role())
                     ? db.find("SELECT id FROM school_class WHERE status='ACTIVE' ORDER BY created_at,id LIMIT 1")
                     : db.find("""
                         SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id

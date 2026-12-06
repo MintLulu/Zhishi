@@ -1,10 +1,13 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.Tokens;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import cn.zhishi.learning.Materials;
+import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.util.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -30,11 +33,24 @@ public class Admin {
 
     @GetMapping("/classes")
     public Object classes() {
-        if ("ADMIN".equals(viewer().role())) return db.list("SELECT id,name FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+        String role=viewer().role();
+        if ("ADMIN".equals(role)||"SUPER_ADMIN".equals(role)) return db.list("SELECT id,name FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
         return db.list("""
             SELECT c.id,c.name FROM school_class c JOIN class_membership m ON m.class_id=c.id
             WHERE m.user_id=? AND m.state='ACTIVE' AND m.member_role='TEACHER' AND c.status='ACTIVE' ORDER BY c.name,c.id
             """,viewer().id());
+    }
+
+    /** 超管专用：全部班级（含已禁用），供班级设置页管理 */
+    @GetMapping("/classes/all")
+    public Object allClasses() {
+        requireSuper();
+        return db.list("""
+            SELECT id,name,status,created_at AS createdAt FROM school_class ORDER BY status DESC,name,id
+            """).stream().map(row->{
+                row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
+                return row;
+            }).toList();
     }
 
     @GetMapping("/classes/{classId}/members")
@@ -94,7 +110,7 @@ public class Admin {
     @PutMapping("/users/{id}")
     @Transactional
     public Object toggle(@PathVariable String id,@RequestBody Map<String,Object> input) {
-        if (!"ADMIN".equals(viewer().role())) throw forbidden("仅管理员可停用账号");
+        if (!isManager()) throw forbidden("仅管理员可停用账号");
         if (!(input.get("enabled") instanceof Boolean enabled)) throw bad("请指定账号状态");
         String reason=str(input,"reason",500,true);
         var row=db.row("SELECT a.status "+MEMBERS+" AND a.id=? AND a.role='STUDENT' FOR UPDATE",
@@ -111,7 +127,7 @@ public class Admin {
     @PutMapping("/users/{id}/password")
     @Transactional
     public Object resetPassword(@PathVariable String id) {
-        if (!"ADMIN".equals(viewer().role())) throw forbidden("仅管理员可重置学生密码");
+        if (!isManager()) throw forbidden("仅管理员可重置学生密码");
         db.row("SELECT a.id "+MEMBERS+" AND a.id=? AND a.role='STUDENT' AND a.status='ACTIVE' FOR UPDATE",
             viewer().cohort(),id);
         db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
@@ -120,6 +136,146 @@ public class Admin {
         db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
             viewer().id(),"USER_PASSWORD_RESET",id,"重置为默认密码，学生下次登录须立即修改",viewer().cohort());
         return ok();
+    }
+
+    // ===== 超级管理员：普通管理员账号与班级管理 =====
+    private boolean isManager() {
+        String role=viewer().role();
+        return "ADMIN".equals(role)||"SUPER_ADMIN".equals(role);
+    }
+    private void requireSuper() {
+        if (!"SUPER_ADMIN".equals(viewer().role())) throw forbidden("仅超级管理员可执行此操作");
+    }
+    /** 生成 8 位入班码：大写字母+数字，去掉易混淆字符（0/O、1/I/L） */
+    private static String joinCode() {
+        String alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        var random=new SecureRandom();
+        var code=new StringBuilder(8);
+        for (int i=0;i<8;i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        return code.toString();
+    }
+
+    @GetMapping("/admins")
+    public Object admins() {
+        requireSuper();
+        return db.list("""
+            SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,
+                a.status='ACTIVE' AS enabled,a.must_change_password AS mustChangePassword,
+                a.created_at AS createdAt
+            FROM app_user a WHERE a.role IN ('ADMIN','SUPER_ADMIN') ORDER BY a.created_at,a.id
+            """).stream().map(row->{
+                row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
+                return db.booleans(row,"enabled","mustChangePassword");
+            }).toList();
+    }
+
+    @PostMapping("/admins")
+    @Transactional
+    public Object createAdmin(@RequestBody Map<String,Object> input) {
+        requireSuper();
+        String account=str(input,"account",254,true);
+        String displayName=str(input,"displayName",80,true);
+        String id=UUID.randomUUID().toString();
+        try {
+            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'ADMIN','ACTIVE',TRUE)",
+                id,Tokens.accountNorm(account),displayName,passwords.encode(RESET_PASSWORD));
+        } catch (DataIntegrityViolationException e) {
+            throw conflict("账号已存在，请换一个账号名");
+        }
+        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"ADMIN_CREATE",id,"超管新增普通管理员，初始密码为默认密码 12345678",viewer().cohort());
+        return Map.of("initialPassword",RESET_PASSWORD);
+    }
+
+    @PutMapping("/admins/{id}")
+    @Transactional
+    public Object updateAdmin(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        requireSuper();
+        var target=db.row("SELECT id,role,status FROM app_user WHERE id=? AND role IN ('ADMIN','SUPER_ADMIN') FOR UPDATE",id);
+        boolean changed=false;
+        if (input.get("displayName") instanceof String name && !name.isBlank()) {
+            db.run("UPDATE app_user SET display_name=? WHERE id=?",str(input,"displayName",80,true),id);
+            changed=true;
+        }
+        if (input.get("enabled") instanceof Boolean enabled) {
+            if ("SUPER_ADMIN".equals(target.get("role"))) throw forbidden("不能停用超级管理员");
+            if (id.equals(viewer().id())) throw bad("不能停用自己的账号");
+            String status=enabled?"ACTIVE":"DISABLED";
+            if (!status.equals(target.get("status"))) {
+                db.run("UPDATE app_user SET status=? WHERE id=?",status,id);
+                if (!enabled) db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+                changed=true;
+            }
+        }
+        if (changed) db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"ADMIN_UPDATE",id,str(input,"reason",500,false),viewer().cohort());
+        return ok();
+    }
+
+    @PutMapping("/admins/{id}/password")
+    @Transactional
+    public Object resetAdminPassword(@PathVariable String id) {
+        requireSuper();
+        db.row("SELECT id FROM app_user WHERE id=? AND role='ADMIN' AND status='ACTIVE' FOR UPDATE",id);
+        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
+            passwords.encode(RESET_PASSWORD),id);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"ADMIN_PASSWORD_RESET",id,"重置为默认密码，管理员下次登录须立即修改",viewer().cohort());
+        return ok();
+    }
+
+    @PostMapping("/classes")
+    @Transactional
+    public Object createClass(@RequestBody Map<String,Object> input) {
+        requireSuper();
+        String name=str(input,"name",120,true);
+        String code=input.get("joinCode") instanceof String custom && !custom.isBlank()
+            ? custom.strip().toUpperCase() : joinCode();
+        String id=UUID.randomUUID().toString();
+        try {
+            db.run("INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
+                id,name,Tokens.sha256(code));
+        } catch (DataIntegrityViolationException e) {
+            throw conflict("入班码已被使用，请换一个");
+        }
+        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"CLASS_CREATE",id,"新增班级："+name,viewer().cohort());
+        return Map.of("id",id,"name",name,"joinCode",code);
+    }
+
+    @PutMapping("/classes/{classId}")
+    @Transactional
+    public Object updateClass(@PathVariable String classId,@RequestBody Map<String,Object> input) {
+        requireSuper();
+        var target=db.row("SELECT id,name,status FROM school_class WHERE id=? FOR UPDATE",classId);
+        String newCode=null;
+        boolean changed=false;
+        if (input.get("name") instanceof String name && !name.isBlank()) {
+            db.run("UPDATE school_class SET name=? WHERE id=?",str(input,"name",120,true),classId);
+            changed=true;
+        }
+        if (input.get("joinCode") instanceof String custom && !custom.isBlank()) {
+            newCode=custom.strip().toUpperCase();
+            db.run("UPDATE school_class SET class_code_hash=? WHERE id=?",Tokens.sha256(newCode),classId);
+            changed=true;
+        }
+        if (Boolean.TRUE.equals(input.get("resetJoinCode"))) {
+            newCode=joinCode();
+            db.run("UPDATE school_class SET class_code_hash=? WHERE id=?",Tokens.sha256(newCode),classId);
+            changed=true;
+        }
+        if (input.get("status") instanceof String status && List.of("ACTIVE","DISABLED").contains(status)
+                && !status.equals(target.get("status"))) {
+            db.run("UPDATE school_class SET status=? WHERE id=?",status,classId);
+            changed=true;
+        }
+        if (changed) db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"CLASS_UPDATE",classId,str(input,"reason",500,false),viewer().cohort());
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("id",classId);
+        if (newCode!=null) result.put("joinCode",newCode);
+        return result;
     }
 
     @GetMapping("/audit")

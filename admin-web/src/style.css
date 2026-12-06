@@ -135,3 +135,15 @@ button { font: inherit; cursor: pointer; }
 
 /* 登录页返回学生端链接 */
 .auth-student-link { display:block; width:fit-content; margin:6px auto 0; font-size:13px; }
+
+/* 密码框小眼睛（明文/密文切换） */
+.pwd-field { position: relative; display: block; }
+.pwd-field input { width: 100%; padding-right: 2.7rem; }
+.pwd-eye {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+  color: #64748b; background: transparent;
+  transition: color .14s ease, background .14s ease;
+}
+.pwd-eye:hover { color: #0b706a; background: rgba(11, 112, 106, 0.08); }

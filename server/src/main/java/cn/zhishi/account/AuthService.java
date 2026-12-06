@@ -122,13 +122,13 @@ public class AuthService {
         var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
         String currentHash=(String)user.get("password_hash");
         if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
-            throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+            throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
         }
         String encoded=passwords.encode(newPassword);
         return tx.execute(status -> {
             var locked=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
             if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
-                throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+                throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
             }
             db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
             db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);

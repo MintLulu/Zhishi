@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { GraduationCap, KeyRound, ExternalLink, LogOut } from 'lucide-vue-next'
+import { GraduationCap, KeyRound, ExternalLink, LogOut, Eye, EyeOff } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
 import Dialog from './components/Dialog.vue'
 import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
@@ -18,6 +18,10 @@ const pwdConfirm = ref('')
 const pwdBusy = ref(false)
 const pwdError = ref('')
 const pwdDone = ref(false)
+// 小眼睛：逐框独立切换明文/密文
+const pwdOldVisible = ref(false)
+const pwdNewVisible = ref(false)
+const pwdConfirmVisible = ref(false)
 
 // 学生端线上同域部署在 /，本地联调默认指向学生端 dev server；可用 VITE_STUDENT_WEB_URL 覆盖
 const studentUrl = import.meta.env.VITE_STUDENT_WEB_URL || (import.meta.env.DEV ? 'http://localhost:5173/' : '/')
@@ -122,7 +126,7 @@ onUnmounted(() => {
         <span>管理后台</span>
         <span v-if="!session.user" class="role">教师 / 管理员</span>
         <template v-else>
-          <span class="role">{{ session.user.displayName }}</span>
+          <span class="role">{{ session.user.role === 'SUPER_ADMIN' ? '超级管理员' : '' }}{{ session.user.displayName }}</span>
           <select v-if="session.classes.length" aria-label="当前班级" :value="session.classId" @change="changeClass">
             <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
@@ -153,9 +157,15 @@ onUnmounted(() => {
     </main>
     <Dialog v-if="showPassword" title="修改密码" @close="showPassword = false">
       <form @submit.prevent="changePassword">
-        <label>原密码<input v-model="pwdOld" required type="password" autocomplete="current-password" /></label>
-        <label>新密码<input v-model="pwdNew" required type="password" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符" /></label>
-        <label>确认新密码<input v-model="pwdConfirm" required type="password" autocomplete="new-password" /></label>
+        <label>原密码
+          <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><EyeOff v-if="pwdOldVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+        </label>
+        <label>新密码
+          <span class="pwd-field"><input v-model="pwdNew" required :type="pwdNewVisible ? 'text' : 'password'" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="pwdNewVisible ? '隐藏新密码' : '显示新密码'" @click="pwdNewVisible = !pwdNewVisible"><EyeOff v-if="pwdNewVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+        </label>
+        <label>确认新密码
+          <span class="pwd-field"><input v-model="pwdConfirm" required :type="pwdConfirmVisible ? 'text' : 'password'" autocomplete="new-password" /><button type="button" class="pwd-eye" :aria-label="pwdConfirmVisible ? '隐藏确认密码' : '显示确认密码'" @click="pwdConfirmVisible = !pwdConfirmVisible"><EyeOff v-if="pwdConfirmVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+        </label>
         <p v-if="pwdError" class="error" role="alert">{{ pwdError }}</p>
         <p v-if="pwdDone" class="pwd-ok" role="status">密码已更新，本设备的登录状态已自动刷新。</p>
         <div class="pwd-actions">

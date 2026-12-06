@@ -8,7 +8,7 @@ export type User = {
   displayName: string
   name: string
   username: string
-  role: 'STUDENT' | 'TEACHER' | 'ADMIN'
+  role: 'STUDENT' | 'TEACHER' | 'ADMIN' | 'SUPER_ADMIN'
   status: string
   mustChangePassword?: boolean
 }
@@ -35,6 +35,7 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
   PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
@@ -247,6 +248,9 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     const generation = sessionGeneration
     let response = await send(path, method, data, token, classId, accept)
     if (response.status === 401 && token && generation === sessionGeneration) {
+      // 改密的"原密码错误"是业务性 401：令牌其实有效，不能当会话失效去刷新/登出，直接抛给表单提示
+      const body = await response.clone().json().catch(() => ({})) as Partial<Envelope>
+      if (body.code === 'WRONG_OLD_PASSWORD') throw await responseError(response, body)
       await refresh(token)
       if (generation !== sessionGeneration) throw await responseError(response)
       response = await send(path, method, data, state.token, classId, accept)
