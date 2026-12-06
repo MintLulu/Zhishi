@@ -523,12 +523,12 @@ onMounted(()=>load())
   </Dialog>
   <Dialog v-if="assignDraft" :title="'分配管理班级 · '+assignDraft.account" @close="assignDraft=undefined">
     <form @submit.prevent="saveAssign">
-      <p class="muted">勾选该管理员可管理的班级（可多选）。未分配任何班级时，对方登录后将看不到任何班级；改动会立即生效并记录审计。</p>
+      <p class="muted">勾选该管理员可管理的班级，可多选；保存后立即生效并记录审计。</p>
       <div class="assign-list">
         <label v-for="item in assignClassRows" :key="item.id" class="assign-row">
           <input type="checkbox" :value="item.id" v-model="assignDraft.selected" />
           <span class="assign-name">{{ item.name }}</span>
-          <ElTag :type="item.status==='ACTIVE'?'success':'warning'" size="small">{{ item.status==='ACTIVE'?'开放中':'已禁用' }}</ElTag>
+          <ElTag v-if="item.status!=='ACTIVE'" type="warning" size="small">已禁用</ElTag>
         </label>
       </div>
       <p v-if="modalError" class="error">{{ modalError }}</p>

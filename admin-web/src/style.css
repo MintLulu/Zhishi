@@ -159,24 +159,28 @@ button { font: inherit; cursor: pointer; }
 .join-code strong { font-weight: 700; letter-spacing: 0.4px; }
 @media (max-width: 760px) { .join-code { display: none; } }
 
-/* 超管为管理员分配班级的勾选列表 */
+/* 超管为管理员分配班级的勾选列表：双列卡片布局，替代单列长表的拥挤感 */
 .assign-list {
-  display: grid; gap: 6px;
-  max-height: 300px; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
+  max-height: 320px; overflow-y: auto;
+  min-width: 480px;
   margin: 10px 0 14px;
-  padding: 4px;
-  border: 1px solid rgba(18, 38, 56, 0.1);
-  border-radius: 10px;
 }
 .assign-row {
   display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid rgba(18, 38, 56, 0.12);
+  border-radius: 10px;
+  background: #fff;
   cursor: pointer;
   font-size: 14px;
 }
-.assign-row:hover { background: rgba(11, 112, 106, 0.06); }
-.assign-name { flex: 1; min-width: 0; }
+.assign-row:hover { border-color: rgba(11, 112, 106, 0.45); background: rgba(11, 112, 106, 0.05); }
+.assign-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 620px) {
+  .assign-list { min-width: 0; grid-template-columns: 1fr; }
+}
 
 /* 登录页返回学生端链接 */
 .auth-student-link { display:block; width:fit-content; margin:6px auto 0; font-size:13px; }
