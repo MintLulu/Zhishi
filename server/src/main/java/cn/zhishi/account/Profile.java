@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -44,6 +45,7 @@ public class Profile {
 }
 
 @Component
+@Order(2)
 class DemoAdministrator implements ApplicationRunner {
     private final Store db;
     private final PasswordEncoder encoder;
@@ -60,8 +62,16 @@ class DemoAdministrator implements ApplicationRunner {
         if (account.isBlank() && password.isBlank()) return;
         if (account.isBlank() || password.length()<8 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72)
             throw new IllegalStateException("Invalid explicit demo administrator configuration");
-        if (db.find("SELECT id FROM app_user WHERE account_norm=?",Tokens.accountNorm(account)).isPresent()) return;
-        db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role) VALUES(?,?,?,?,'ADMIN')",
-            uuid(),Tokens.accountNorm(account),"演示管理员",encoder.encode(password));
+        String adminId=db.find("SELECT id FROM app_user WHERE account_norm=?",Tokens.accountNorm(account))
+            .map(row -> (String) row.get("id"))
+            .orElseGet(() -> {
+                String id=uuid();
+                db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role) VALUES(?,?,?,?,'ADMIN')",
+                    id,Tokens.accountNorm(account),"演示管理员",encoder.encode(password));
+                return id;
+            });
+        // 演示/CI 环境语义：演示管理员自动分配到全部 ACTIVE 班级，对齐 V15 迁移对存量管理员的回填。
+        // 仅在配置了 DEMO_ADMIN_* 时生效；生产不配置这些变量，"未分配管理员不可见任何班级"的产品约束不受影响。
+        db.run("INSERT IGNORE INTO admin_class(admin_id,class_id) SELECT ?,id FROM school_class WHERE status='ACTIVE'",adminId);
     }
 }
