@@ -24,8 +24,8 @@ app:
   refresh-token-days: ${REFRESH_TOKEN_DAYS:7}
   demo-join-code: ${DEMO_JOIN_CODE:}
 
-  demo-admin-account: ${DEMO_ADMIN_ACCOUNT:}
-  demo-admin-password: ${DEMO_ADMIN_PASSWORD:}
+  demo-admin-account: ${ADMIN_ACCOUNT:${DEMO_ADMIN_ACCOUNT:}}
+  demo-admin-password: ${ADMIN_PASSWORD:${DEMO_ADMIN_PASSWORD:}}
   timezone: ${APP_TIMEZONE:Asia/Shanghai}
   study-min-seconds: ${STUDY_MIN_SECONDS:0}
   study-min-summary: ${STUDY_MIN_SUMMARY:0}

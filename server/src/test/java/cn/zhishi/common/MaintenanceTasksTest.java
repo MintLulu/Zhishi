@@ -29,7 +29,7 @@ class MaintenanceTasksTest {
         org.junit.jupiter.api.Assertions.assertEquals(4, queries.size());
         org.junit.jupiter.api.Assertions.assertTrue(queries.get(0).contains("DELETE FROM auth_session"));
         org.junit.jupiter.api.Assertions.assertTrue(queries.get(1).contains("DELETE FROM images"));
-        org.junit.jupiter.api.Assertions.assertTrue(queries.get(2).contains("p.state = 'WITHDRAWN'"));
+        org.junit.jupiter.api.Assertions.assertTrue(queries.get(2).contains("p.state = 'DELETED'"));
         org.junit.jupiter.api.Assertions.assertTrue(queries.get(3).contains("DELETE FROM ai_settings_transport WHERE expires_at<=CURRENT_TIMESTAMP(3)"));
     }
 }

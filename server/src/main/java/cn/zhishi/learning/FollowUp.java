@@ -29,9 +29,9 @@ public class FollowUp {
         String answer=str(input,"answer",4000,false);
         if(answer.isEmpty()) db.run("DELETE FROM recitation_followups WHERE recitation_id=? AND prompt_key=?",id,key);
         else db.run("""
-            INSERT INTO recitation_followups(recitation_id,prompt_key,answer) VALUES(?,?,?)
+            INSERT INTO recitation_followups(recitation_id,prompt_key,prompt,answer) VALUES(?,?,?,?)
             ON DUPLICATE KEY UPDATE answer=?
-            """,id,key,answer,answer);
+            """,id,key,prompt.question(),answer,answer);
         return new Prompt(key,prompt.question(),answer,prompt.reason());
     }
 
@@ -46,7 +46,7 @@ public class FollowUp {
         db.list("SELECT prompt_key,answer FROM recitation_followups WHERE recitation_id=?",id)
             .forEach(row->answers.put((String)row.get("prompt_key"),(String)row.get("answer")));
         var points=db.list("""
-            SELECT p.point_text,a.result AS rating
+            SELECT p.point_text,a.rating
             FROM knowledge_point p LEFT JOIN self_assessment a
               ON a.knowledge_point_id=p.id AND a.recitation_id=?
             WHERE p.version_id=? ORDER BY p.position_no

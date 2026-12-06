@@ -58,7 +58,7 @@ public class Preferences {
             String bind=String.join(",",Collections.nCopies(ids.length,"?"));
             var byRecitation=new HashMap<String,List<String>>();
             for (var a : db.list("""
-                SELECT a.recitation_id,a.result FROM self_assessment a
+                SELECT a.recitation_id,a.rating AS result FROM self_assessment a
                 JOIN knowledge_point p ON p.id=a.knowledge_point_id
                 WHERE a.recitation_id IN ("""+bind+") ORDER BY p.position_no",ids)) {
                 byRecitation.computeIfAbsent((String)a.get("recitation_id"),k->new ArrayList<>()).add((String)a.get("result"));
@@ -66,20 +66,20 @@ public class Preferences {
             for (var r : recitations) r.put("ratings",byRecitation.getOrDefault((String)r.get("id"),List.of()));
         }
         return Map.of("settings",get(),
-            "plan",db.list("SELECT id,parent_id,title,notes,priority,due,completed_at FROM learning_tasks WHERE owner_id=?",owner),
+            "plan",db.list("SELECT id,parent_id,title,notes,priority,COALESCE(DATE(due_at),exam_date) AS due,completed_at FROM learning_tasks WHERE owner_id=?",owner),
             "recitations",recitations,
             "studies",db.list("SELECT id,mode,goal,confirmed_ms,summary,ended_at FROM studies WHERE owner_id=? AND state<>'DELETED'",owner),
-            "reviews",db.list("SELECT version_id,point_idx,rating,due,state,note FROM reviews WHERE owner_id=?",owner),
+            "reviews",db.list("SELECT kp.version_id,kp.position_no-1 AS point_idx,r.rating,r.due,r.state,r.note FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id WHERE r.owner_id=?",owner),
             "keywords",db.list("SELECT version_id AS versionId,term FROM student_keyword WHERE user_id=? ORDER BY version_id,display_order IS NULL,display_order,created_at,id",owner),
             "courses",db.list("SELECT id,title,description,archived FROM library_courses WHERE owner_id=?",owner)
                 .stream().map(row->db.booleans(row,"archived")).toList(),
             "notes",db.list("""
-                SELECT n.id,n.title,n.body,n.chapter_id FROM library_notes n JOIN library_chapters h ON h.id=n.chapter_id
-                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?
+                SELECT n.id,n.title,n.body,n.chapter_id FROM library_entries n JOIN library_chapters h ON h.id=n.chapter_id
+                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=? AND n.kind='NOTE'
                 """,owner),
             "cards",db.list("""
-                SELECT n.id,n.question,n.answer,n.chapter_id FROM library_cards n JOIN library_chapters h ON h.id=n.chapter_id
-                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?
+                SELECT n.id,n.title AS question,n.body AS answer,n.chapter_id FROM library_entries n JOIN library_chapters h ON h.id=n.chapter_id
+                JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=? AND n.kind='CARD'
                 """,owner));
     }
 }

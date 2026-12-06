@@ -15,10 +15,10 @@ public class DemoClassSeed {
                                     @Value("${app.demo-join-code:}") String joinCode) {
         return args -> {
             if (joinCode.isBlank()) return;
-            String hash = Tokens.sha256(joinCode.strip());
-            if (db.find("SELECT id FROM school_class WHERE class_code_hash=?", hash).isPresent()) return;
-            db.run("INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
-                UUID.randomUUID().toString(), "软件工程演示班", hash);
+            String code = joinCode.strip();
+            if (db.find("SELECT id FROM school_class WHERE class_code=?", code).isPresent()) return;
+            db.run("INSERT INTO school_class(id,name,class_code,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
+                UUID.randomUUID().toString(), "软件工程演示班", code);
         };
     }
 }

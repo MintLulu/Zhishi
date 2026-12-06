@@ -25,13 +25,13 @@ public class Library {
             FROM library_courses c
             LEFT JOIN library_chapters ch ON ch.course_id=c.id AND ch.archived=FALSE
             LEFT JOIN library_materials lm ON lm.chapter_id=ch.id
-            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND m.class_id=?
-              AND (m.visibility='CLASS' OR m.uploader_id=c.owner_id)
+            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE' AND COALESCE(m.class_id,m.context_class_id)=?
+              AND (m.visibility='CLASS' OR m.class_shared OR m.created_by=c.owner_id)
             LEFT JOIN material_version v ON v.material_id=m.id
             LEFT JOIN recitation r ON r.version_id=v.id AND r.user_id=c.owner_id AND r.state='COMPLETED' AND r.deleted=FALSE
             WHERE c.owner_id=? AND c.archived=?
-            GROUP BY c.id,c.title,c.description,c.archived,c.created
-            ORDER BY c.created DESC,c.id
+            GROUP BY c.id,c.title,c.description,c.archived,c.created_at
+            ORDER BY c.created_at DESC,c.id
             """,viewer().cohort(),viewer().id(),archived).stream().map(row->db.booleans(row,"archived")).toList();
     }
     @PostMapping("/courses") @Transactional
@@ -51,24 +51,24 @@ public class Library {
     @GetMapping("/courses/{id}") @Transactional(readOnly=true)
     public Object details(@PathVariable String id) {
         var course=course(id,false,false);
-        var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created,id",id)
+        var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created_at,id",id)
             .stream().map(row->db.booleans(row,"archived")).toList();
         var selected=db.list("""
             SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version_no AS version,lm.source FROM library_materials lm
             JOIN library_chapters ch ON lm.chapter_id=ch.id
             JOIN material m ON m.id=lm.material_id
             JOIN material_version v ON v.id=m.current_version_id
-            WHERE ch.course_id=? AND m.state='ACTIVE' AND m.class_id=?
-              AND (m.visibility='CLASS' OR m.uploader_id=?)
-            ORDER BY lm.created DESC,lm.material_id
+            WHERE ch.course_id=? AND m.state='ACTIVE' AND COALESCE(m.class_id,m.context_class_id)=?
+              AND (m.visibility='CLASS' OR m.class_shared OR m.created_by=?)
+            ORDER BY lm.created_at DESC,lm.material_id
             """,id,viewer().cohort(),viewer().id());
         var notes=db.list("""
-            SELECT n.id,n.chapter_id AS chapterId,n.title,n.body,n.updated FROM library_notes n
-            JOIN library_chapters ch ON ch.id=n.chapter_id WHERE ch.course_id=? ORDER BY n.updated DESC,n.id
+            SELECT n.id,n.chapter_id AS chapterId,n.title,n.body,n.updated_at AS updated FROM library_entries n
+            JOIN library_chapters ch ON ch.id=n.chapter_id WHERE n.kind='NOTE' AND ch.course_id=? ORDER BY n.updated_at DESC,n.id
             """,id);
         var cards=db.list("""
-            SELECT c.id,c.chapter_id AS chapterId,c.question,c.answer,c.updated FROM library_cards c
-            JOIN library_chapters ch ON ch.id=c.chapter_id WHERE ch.course_id=? ORDER BY c.updated DESC,c.id
+            SELECT c.id,c.chapter_id AS chapterId,c.title AS question,c.body AS answer,c.updated_at AS updated FROM library_entries c
+            JOIN library_chapters ch ON ch.id=c.chapter_id WHERE c.kind='CARD' AND ch.course_id=? ORDER BY c.updated_at DESC,c.id
             """,id);
         var materialsByChapter=byChapter(selected);
         var notesByChapter=byChapter(notes);
@@ -141,7 +141,7 @@ public class Library {
         fields.put("course",chapter.get("courseTitle"));
         var material=materials.create(fields);
         db.run("INSERT INTO library_materials(chapter_id,material_id,source) VALUES(?,?,?)",
-            id,material.get("id"),str(input,"source",120,false));
+            id,material.get("id"),"CREATED");
         if(request!=null) db.run("INSERT INTO library_imports(owner_id,request_id,chapter_id,material_id) VALUES(?,?,?,?)",
             viewer().id(),request,id,material.get("id"));
         return material;
@@ -150,7 +150,7 @@ public class Library {
     public Object attach(@PathVariable String id,@PathVariable String material) {
         chapter(id,true);
         db.row("""
-            SELECT id FROM material WHERE id=? AND class_id=? AND state='ACTIVE' AND (visibility='CLASS' OR uploader_id=?) FOR UPDATE
+            SELECT id FROM material WHERE id=? AND COALESCE(class_id,context_class_id)=? AND state='ACTIVE' AND (visibility='CLASS' OR class_shared OR created_by=?) FOR UPDATE
             """,material,viewer().cohort(),viewer().id());
         db.run("INSERT IGNORE INTO library_materials(chapter_id,material_id) VALUES(?,?)",id,material);
         return ok();
@@ -166,54 +166,54 @@ public class Library {
     @PutMapping("/chapters/{id}/notes/{item}") @Transactional
     public Object editNote(@PathVariable String id,@PathVariable String item,@RequestBody Map<String,Object> input) {return note(id,item,input);}
     @DeleteMapping("/chapters/{id}/notes/{item}") @Transactional
-    public Object removeNote(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"library_notes"); }
+    public Object removeNote(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"NOTE"); }
     @PostMapping("/chapters/{id}/cards") @Transactional
     public Object addCard(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String item=creationId(input);
         chapter(id,true);
         String question=str(input,"question",400,true), answer=str(input,"answer",4000,true);
         if(input.containsKey("id")) {
-            var prior=db.find("SELECT id,chapter_id,question,answer FROM library_cards WHERE id=?",item);
+            var prior=db.find("SELECT id,chapter_id,title AS question,body AS answer FROM library_entries WHERE kind='CARD' AND id=?",item);
             if(prior.isPresent()) {
                 requireReplay(prior.get(),Map.of("chapter_id",id,"question",question,"answer",answer));
-                return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,id);
+                return db.row("SELECT id,title AS question,body AS answer,updated_at AS updated FROM library_entries WHERE kind='CARD' AND id=? AND chapter_id=?",item,id);
             }
         }
-        db.run("INSERT INTO library_cards(id,chapter_id,question,answer) VALUES(?,?,?,?)",item,id,question,answer);
-        return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,id);
+        db.run("INSERT INTO library_entries(id,chapter_id,title,body,kind) VALUES(?,?,?,?,'CARD')",item,id,question,answer);
+        return db.row("SELECT id,title AS question,body AS answer,updated_at AS updated FROM library_entries WHERE kind='CARD' AND id=? AND chapter_id=?",item,id);
     }
     @PutMapping("/chapters/{id}/cards/{item}") @Transactional
     public Object editCard(@PathVariable String id,@PathVariable String item,@RequestBody Map<String,Object> input) {return card(id,item,input);}
     @DeleteMapping("/chapters/{id}/cards/{item}") @Transactional
-    public Object removeCard(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"library_cards"); }
+    public Object removeCard(@PathVariable String id,@PathVariable String item) { return deleteItem(id,item,"CARD"); }
 
     private Object note(String chapter,String item,Map<String,Object> input) {
         chapter(chapter,true);
         String title=str(input,"title",120,true), body=str(input,"body",12000,true);
         if(item==null) {
             item=uuid();
-            db.run("INSERT INTO library_notes(id,chapter_id,title,body) VALUES(?,?,?,?)",item,chapter,title,body);
+            db.run("INSERT INTO library_entries(id,chapter_id,title,body,kind) VALUES(?,?,?,?,'NOTE')",item,chapter,title,body);
         } else {
-            db.row("SELECT id FROM library_notes WHERE id=? AND chapter_id=? FOR UPDATE",item,chapter);
-            db.run("UPDATE library_notes SET title=?,body=? WHERE id=?",title,body,item);
+            db.row("SELECT id FROM library_entries WHERE kind='NOTE' AND id=? AND chapter_id=? FOR UPDATE",item,chapter);
+            db.run("UPDATE library_entries SET title=?,body=? WHERE kind='NOTE' AND id=?",title,body,item);
         }
-        return db.row("SELECT id,title,body,updated FROM library_notes WHERE id=? AND chapter_id=?",item,chapter);
+        return db.row("SELECT id,title,body,updated_at AS updated FROM library_entries WHERE kind='NOTE' AND id=? AND chapter_id=?",item,chapter);
     }
     private Object card(String chapter,String item,Map<String,Object> input) {
         chapter(chapter,true);
         String question=str(input,"question",400,true), answer=str(input,"answer",4000,true);
         if(item==null) {
             item=uuid();
-            db.run("INSERT INTO library_cards(id,chapter_id,question,answer) VALUES(?,?,?,?)",item,chapter,question,answer);
+            db.run("INSERT INTO library_entries(id,chapter_id,title,body,kind) VALUES(?,?,?,?,'CARD')",item,chapter,question,answer);
         } else {
-            db.row("SELECT id FROM library_cards WHERE id=? AND chapter_id=? FOR UPDATE",item,chapter);
-            db.run("UPDATE library_cards SET question=?,answer=? WHERE id=?",question,answer,item);
+            db.row("SELECT id FROM library_entries WHERE kind='CARD' AND id=? AND chapter_id=? FOR UPDATE",item,chapter);
+            db.run("UPDATE library_entries SET title=?,body=? WHERE kind='CARD' AND id=?",question,answer,item);
         }
-        return db.row("SELECT id,question,answer,updated FROM library_cards WHERE id=? AND chapter_id=?",item,chapter);
+        return db.row("SELECT id,title AS question,body AS answer,updated_at AS updated FROM library_entries WHERE kind='CARD' AND id=? AND chapter_id=?",item,chapter);
     }
     private Object deleteItem(String chapter,String item,String table) {
         chapter(chapter,true);
-        db.run("DELETE FROM "+table+" WHERE id=? AND chapter_id=?",item,chapter);
+        db.run("DELETE FROM library_entries WHERE id=? AND chapter_id=? AND kind=?",item,chapter,table);
         return ok();
     }
     private String creationId(Map<String,Object> input) {

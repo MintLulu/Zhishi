@@ -167,7 +167,7 @@ class InnovationTest {
                 return List.of(point("当前概念","MISSED"));
             }
             @Override public int run(String sql,Object...args) {
-                assertEquals(List.of("record","P0","补充答案","补充答案"),List.of(args));
+                assertEquals(List.of("record","P0","怎样向别人解释「当前概念」？请说明一个作用或理由。","补充答案","补充答案"),List.of(args));
                 return 1;
             }
         };

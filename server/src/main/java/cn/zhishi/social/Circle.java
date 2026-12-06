@@ -18,10 +18,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class Circle {
     private static final String POST = """
-        SELECT p.id,p.text,p.tags,p.kind,p.state,p.created,p.course,p.result_card AS resultCard,
-        a.display_name AS author,p.owner_id AS ownerId,p.record_id AS recordId,
-        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='VISIBLE') AS commentCount,
-        (SELECT COUNT(*) FROM post_likes likes WHERE likes.post_id=p.id) AS likeCount
+        SELECT p.id,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
+        a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
+        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND (c.state='ACTIVE' AND c.visibility='PUBLIC')) AS commentCount,
+        (SELECT COUNT(*) FROM post_reactions likes WHERE likes.kind='LIKE' AND likes.post_id=p.id) AS likeCount
         FROM posts p JOIN app_user a ON p.owner_id=a.id
         """;
     private final Store db;
@@ -41,16 +41,16 @@ public class Circle {
     public Object list(@RequestParam(defaultValue="") String tag,
         @RequestParam(defaultValue="") String date,@RequestParam(defaultValue="false") boolean mine,
         @RequestParam(defaultValue="") String course,@RequestParam(defaultValue="false") boolean bookmarked) {
-        var where=new StringBuilder(" WHERE p.cohort=? ");
+        var where=new StringBuilder(" WHERE p.class_id=? ");
         var args=new ArrayList<Object>();
         args.add(viewer().cohort());
         if(mine) {
             where.append(" AND p.owner_id=? ");
             args.add(viewer().id());
         }
-        if(!mine || bookmarked) where.append(" AND p.state='VISIBLE' ");
+        if(!mine || bookmarked) where.append(" AND (p.state='ACTIVE' AND p.visibility='PUBLIC') ");
         if(bookmarked) {
-            where.append(" AND EXISTS (SELECT 1 FROM post_bookmarks b WHERE b.post_id=p.id AND b.account_id=?) ");
+            where.append(" AND EXISTS (SELECT 1 FROM post_reactions b WHERE b.kind='BOOKMARK' AND b.post_id=p.id AND b.user_id=?) ");
             args.add(viewer().id());
         }
         if(!course.isBlank()) {
@@ -64,33 +64,33 @@ public class Circle {
         if(!date.isBlank()) {
             try {
                 LocalDate day=LocalDate.parse(date);
-                where.append(" AND p.created>=? AND p.created<? ");
+                where.append(" AND p.created_at>=? AND p.created_at<? ");
                 args.add(java.sql.Timestamp.from(day.atStartOfDay(zone).toInstant()));
                 args.add(java.sql.Timestamp.from(day.plusDays(1).atStartOfDay(zone).toInstant()));
             } catch (java.time.DateTimeException ex) { throw bad("日期格式无效"); }
         }
-        return views(db.list(POST+where+" ORDER BY p.created DESC,p.id DESC LIMIT 100",args.toArray()));
+        return views(db.list(POST+where+" ORDER BY p.created_at DESC,p.id DESC LIMIT 100",args.toArray()));
     }
 
     @GetMapping("/posts/{id}") @Transactional(readOnly = true)
     public Map<String,Object> detail(@PathVariable String id) {
-        var row=view(db.row(POST+" WHERE p.cohort=? AND p.id=? AND p.state='VISIBLE'",viewer().cohort(),id));
+        var row=view(db.row(POST+" WHERE p.class_id=? AND p.id=? AND (p.state='ACTIVE' AND p.visibility='PUBLIC')",viewer().cohort(),id));
         row.put("comments",comments(id,false));
         return row;
     }
     @GetMapping("/admin/posts") @Transactional(readOnly = true)
     public Object moderation() {
-        return views(db.list(POST+" WHERE p.cohort=? AND p.state IN ('VISIBLE','HIDDEN') ORDER BY p.created DESC,p.id DESC LIMIT 150",
+        return views(db.list(POST+" WHERE p.class_id=? AND p.state='ACTIVE' ORDER BY p.created_at DESC,p.id DESC LIMIT 150",
             viewer().cohort()));
     }
     @GetMapping("/admin/posts/{id}") @Transactional(readOnly = true)
     public Object moderationDetail(@PathVariable String id) {
         var row=view(db.row(POST+"""
-            WHERE p.cohort=? AND p.id=? AND (
-                p.state IN ('VISIBLE','HIDDEN')
-                OR (p.state='WITHDRAWN' AND (
+            WHERE p.class_id=? AND p.id=? AND (
+                p.state='ACTIVE'
+                OR (p.state='DELETED' AND (
                     EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
-                    OR EXISTS (SELECT 1 FROM audit a WHERE a.target=p.id AND a.action='POST_HIDE')
+                    OR EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')
                 ))
             )
             """,viewer().cohort(),id));
@@ -122,7 +122,7 @@ public class Circle {
             ? legacy : List.of(legacy,content.course(),content.resultCard())));
         if (clientId) {
             var previous=db.find("""
-                SELECT request_digest,state FROM posts WHERE id=? AND owner_id=? AND record_id=? AND kind=? FOR UPDATE
+                SELECT request_digest,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM posts WHERE id=? AND owner_id=? AND COALESCE(recitation_id,study_id)=? AND IF(recitation_id IS NULL,'STUDY','RECITATION')=? FOR UPDATE
                 """,id,viewer().id(),record,kind);
             if(previous.isPresent()) {
                 var prior=previous.get();
@@ -134,7 +134,7 @@ public class Circle {
         }
         if(reason!=null) throw conflict(reason);
         var existing=db.find("""
-            SELECT id FROM posts WHERE owner_id=? AND record_id=? AND kind=? AND state IN ('VISIBLE','HIDDEN')
+            SELECT id FROM posts WHERE owner_id=? AND COALESCE(recitation_id,study_id)=? AND IF(recitation_id IS NULL,'STUDY','RECITATION')=? AND state='ACTIVE'
             """,viewer().id(),record,kind);
         if(existing.isPresent()) {
             var saved=db.row(POST+" WHERE p.id=? FOR UPDATE OF p",existing.get().get("id"));
@@ -145,9 +145,9 @@ public class Circle {
             }
         }
         db.run("""
-            INSERT INTO posts(id,owner_id,cohort,kind,record_id,text,tags,request_digest,course,result_card)
+            INSERT INTO posts(id,owner_id,class_id,recitation_id,study_id,text,tags,request_digest,course,result_card)
             VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,id,viewer().id(),viewer().cohort(),kind,record,content.text(),db.json(content.tags()),fingerprint,
+            """,id,viewer().id(),viewer().cohort(),"RECITATION".equals(kind)?record:null,"STUDY".equals(kind)?record:null,content.text(),db.json(content.tags()),fingerprint,
                 content.course(),content.resultCard());
         attach(id,content.images());
         return detail(id);
@@ -162,7 +162,7 @@ public class Circle {
                    (SELECT COUNT(*) FROM knowledge_point p WHERE p.version_id=r.version_id) AS pointCount
             FROM recitation r JOIN material_version v ON v.id=r.version_id
             JOIN material m ON m.id=v.material_id
-            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE AND COALESCE(m.class_id,m.context_class_id)=?
             """+(lock?" FOR UPDATE OF r":""),id,viewer().id(),viewer().cohort());
         if (!"COMPLETED".equals(row.get("state"))) return "请完成复述和知识点自评";
         if (row.get("text").toString().isBlank()) return "请填写复述正文";
@@ -174,7 +174,7 @@ public class Circle {
     @PutMapping("/posts/{id}") @Transactional
     public Object edit(@PathVariable String id,@RequestBody Map<String,Object> input) {
         own(id);
-        if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='OPEN'",id)>0) {
+        if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='PENDING'",id)>0) {
             throw conflict("成果已有待处理举报，暂不可编辑");
         }
         PostContent content=content(input);
@@ -188,12 +188,12 @@ public class Circle {
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
         db.row("SELECT id FROM posts WHERE id=? AND owner_id=? FOR UPDATE",id,viewer().id());
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE id=? AND state='VISIBLE'",id);
+        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND (state='ACTIVE' AND visibility='PUBLIC')",id);
         PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
     private void own(String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND state='VISIBLE' FOR UPDATE",id,viewer().id());
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND (state='ACTIVE' AND visibility='PUBLIC') FOR UPDATE",id,viewer().id());
     }
     private PostContent content(Map<String,Object> input) {
         String course=str(input,"course",80,false);
@@ -227,8 +227,8 @@ public class Circle {
         for (var image : db.list("SELECT id,post_id FROM images WHERE post_id IN ("+bind+") ORDER BY id",ids)) {
             images.computeIfAbsent(image.get("post_id"),key->new ArrayList<>()).add(image.get("id"));
         }
-        var liked=marks("post_likes",bind,ids);
-        var saved=marks("post_bookmarks",bind,ids);
+        var liked=marks("LIKE",bind,ids);
+        var saved=marks("BOOKMARK",bind,ids);
         for (var row : posts) {
             db.decode(row,"tags");
             boolean mine=viewer().id().equals(row.remove("ownerId"));
@@ -245,7 +245,7 @@ public class Circle {
         var args=new ArrayList<>(Arrays.asList(ids));
         args.add(viewer().id());
         var result=new HashSet<>();
-        for(var row : db.list("SELECT post_id FROM "+table+" WHERE post_id IN ("+bind+") AND account_id=?",args.toArray())) {
+        for(var row : db.list("SELECT post_id FROM post_reactions WHERE kind='"+table+"' AND post_id IN ("+bind+") AND user_id=?",args.toArray())) {
             result.add(row.get("post_id"));
         }
         return result;
@@ -253,13 +253,13 @@ public class Circle {
 
     private Object comments(String post,boolean includeHidden) {
         var rows=db.list("""
-            SELECT c.id,c.text,c.created,c.state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
+            SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
             FROM comments c JOIN app_user a ON a.id=c.owner_id
-            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='VISIBLE'
+            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND (parent.state='ACTIVE' AND parent.visibility='PUBLIC')
             LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
-            """+(includeHidden ? "" : " AND c.state='VISIBLE'")+" ORDER BY c.created,c.id LIMIT 150",post);
+            """+(includeHidden ? "" : " AND (c.state='ACTIVE' AND c.visibility='PUBLIC')")+" ORDER BY c.created_at,c.id LIMIT 150",post);
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
         return rows;
     }
@@ -280,7 +280,7 @@ public class Circle {
         }
         if(!policy.settings().commentsEnabled()) throw conflict("本班暂未开放评论");
         if(reply!=null) {
-            recipient=(String)db.row("SELECT owner_id FROM comments WHERE id=? AND post_id=? AND state='VISIBLE'",reply,id)
+            recipient=(String)db.row("SELECT owner_id FROM comments WHERE id=? AND post_id=? AND (state='ACTIVE' AND visibility='PUBLIC')",reply,id)
                 .get("owner_id");
         }
         db.run("INSERT INTO comments(id,post_id,owner_id,text,reply_to_id) VALUES(?,?,?,?,?)",comment,id,viewer().id(),text,reply);
@@ -292,10 +292,10 @@ public class Circle {
     public Object hidePost(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String reason=str(input,"reason",500,true);
         var row=db.row("""
-            SELECT state FROM posts WHERE id=? AND cohort=? AND state IN ('VISIBLE','HIDDEN') FOR UPDATE
+            SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' FOR UPDATE
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
-        db.run("UPDATE posts SET state='HIDDEN' WHERE id=?",id);
+        db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("POST_HIDE",id,reason);
         return ok();
     }
@@ -303,16 +303,16 @@ public class Circle {
     public Object hideComment(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String reason=str(input,"reason",500,true);
         var post=db.row("SELECT post_id FROM comments WHERE id=?",id).get("post_id");
-        db.row("SELECT id FROM posts WHERE id=? AND cohort=? AND state IN ('VISIBLE','HIDDEN') FOR UPDATE",post,viewer().cohort());
-        var row=db.row("SELECT state FROM comments WHERE id=? AND post_id=? FOR UPDATE",id,post);
+        db.row("SELECT id FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' FOR UPDATE",post,viewer().cohort());
+        var row=db.row("SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM comments WHERE id=? AND post_id=? FOR UPDATE",id,post);
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
-        db.run("UPDATE comments SET state='HIDDEN' WHERE id=?",id);
+        db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("COMMENT_HIDE",id,reason);
         return ok();
     }
     private void audit(String action,String target,String reason) {
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",viewer().id(),action,target,reason,viewer().cohort());
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",viewer().id(),action,target,reason,viewer().cohort());
     }
 
     @PostMapping("/images")
@@ -328,13 +328,13 @@ public class Circle {
             WHERE i.id=? AND (
                 (i.post_id IS NULL AND i.owner_id=?)
                 OR (
-                    p.owner_id=i.owner_id AND p.cohort=?
+                    p.owner_id=i.owner_id AND p.class_id=?
                     AND (
-                        p.state='VISIBLE'
+                        (p.state='ACTIVE' AND p.visibility='PUBLIC')
                         OR (? IN ('ADMIN','TEACHER') AND (
-                            p.state='HIDDEN'
-                            OR (p.state='WITHDRAWN' AND (
-                                EXISTS (SELECT 1 FROM audit a WHERE a.target=p.id AND a.action='POST_HIDE')
+                            (p.state='ACTIVE' AND p.visibility_locked=TRUE)
+                            OR (p.state='DELETED' AND (
+                                EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')
                                 OR EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
                             ))
                         ))

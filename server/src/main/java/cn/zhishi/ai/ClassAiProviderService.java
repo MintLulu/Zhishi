@@ -22,7 +22,7 @@ class ClassAiProviderService {
         provider.status='ACTIVE' AND (
             provider.role='ADMIN' OR (provider.role='TEACHER' AND EXISTS (
                 SELECT 1 FROM class_membership teacher WHERE teacher.class_id=c.id
-                    AND teacher.user_id=provider.id AND teacher.member_role='TEACHER' AND teacher.state='ACTIVE'
+                    AND teacher.user_id=provider.id AND teacher.state='ACTIVE'
             ))
         )
         """;
@@ -176,7 +176,7 @@ class ClassAiProviderService {
                 SELECT 1 FROM student_ai_settings personal WHERE personal.user_id=?
              ) AND EXISTS (
                 SELECT 1 FROM class_membership member JOIN app_user student ON student.id=member.user_id
-                WHERE member.class_id=c.id AND member.user_id=? AND member.member_role='STUDENT'
+                WHERE member.class_id=c.id AND member.user_id=?
                     AND member.state='ACTIVE' AND student.role='STUDENT' AND student.status='ACTIVE'
              ) AND
             """ + PROVIDER_AUTHORIZED, classId, student, student)
