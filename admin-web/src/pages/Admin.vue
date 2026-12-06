@@ -452,7 +452,8 @@ onMounted(()=>load())
         </section>
         <section v-else-if="tab==='classes'" class="panel table-panel">
           <div class="section-head"><h2>班级设置</h2><ElButton v-if="isSuper" type="primary" @click="classDraft={name:'',joinCode:''}">＋ 新增班级</ElButton></div>
-          <ElTable :data="classRows" empty-text="暂无班级" stripe>
+          <div class="filters"><ElInput v-model="classFilter" placeholder="搜索班级名称" clearable /><select v-if="isSuper" v-model="classStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ACTIVE">开放中</option><option value="DISABLED">已禁用</option></select></div>
+          <ElTable :data="shownClasses" empty-text="暂无班级" stripe>
             <ElTableColumn prop="name" label="班级名称" min-width="170" />
             <ElTableColumn label="入班码" min-width="120"><template #default="{row}">
               <button v-if="row.joinCode" class="link" type="button" :title="'点击复制入班码 '+row.joinCode" @click="copyText(row.joinCode||'')">{{ row.joinCode }}</button>

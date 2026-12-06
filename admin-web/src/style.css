@@ -163,7 +163,7 @@ button { font: inherit; cursor: pointer; }
 .filters { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
 .filters .el-input { flex: 1; max-width: 300px; }
 .filters select {
-  height: 32px; padding: 0 10px;
+  height: 32px; padding: 0 10px; width: auto; flex: none;
   border: 1px solid var(--line); border-radius: 8px;
   background: transparent; color: inherit; font-size: 13px;
 }
