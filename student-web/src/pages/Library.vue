@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Archive, BookOpen, FileText, Layers, Play, Plus, ScanText, StickyNote, Upload } from 'lucide-vue-next'
-import { api, message, newId } from '../api'
+import { api, message, newId, session } from '../api'
 import { listMaterials } from '../materials'
 import { parseCourseware } from '../courseware'
 import type { FlashcardItem } from '../../../packages/web-api/flashcards'
@@ -15,7 +15,7 @@ type Note = {id:string;title:string;body:string}
 type Card = {id:string;question:string;answer:string}
 type Chapter = {id:string;title:string;archived:boolean;notes:Note[];cards:Card[];materials:{id:string;title:string;version:number;source:string}[]}
 type CourseDetail = Course & {chapters:Chapter[]}
-type Edit = {kind:'course'|'chapter'|'import'|'note'|'card'|'attach';id?:string}
+type Edit = {kind:'course'|'chapter'|'import'|'version'|'note'|'card'|'attach';id?:string}
 const props=defineProps<{route?:string}>()
 const courses=ref<Course[]>([])
 const selected=ref<CourseDetail>()
@@ -65,9 +65,9 @@ const dialogError=ref('')
 const notice=ref('')
 let selection=0
 const titles={
-  course:'课程',chapter:'章节',import:'导入材料',note:'笔记',card:'知识卡片',attach:'关联已有材料',
+  course:'课程',chapter:'章节',import:'导入材料',version:'更新材料版本',note:'笔记',card:'知识卡片',attach:'关联已有材料',
 }
-const modalTitle=computed(()=>edit.value ? ['import','attach'].includes(edit.value.kind)
+const modalTitle=computed(()=>edit.value ? edit.value.kind==='version' ? titles.version : ['import','attach'].includes(edit.value.kind)
   ? titles[edit.value.kind] : (edit.value.id?'编辑':'新建')+titles[edit.value.kind] : '')
 const sections=[
   {id:'materials',label:'学习材料',icon:FileText},{id:'notes',label:'章节笔记',icon:StickyNote},
@@ -79,9 +79,12 @@ async function load(preferred?:string) {
   error.value=''
   loading.value=true
   try {
-    const list=await api<Course[]>('/library/courses?archived='+archiveView.value)
+    const [list,materialRows]=await Promise.all([
+      api<Course[]>('/library/courses?archived='+archiveView.value),listMaterials(),
+    ])
     if(revision!==selection)return
     courses.value=list
+    materials.value=materialRows
     const id=list.find(item=>item.id===(preferred||selected.value?.id))?.id||list[0]?.id
     if(id) await openCourse(id)
     else selected.value=undefined
@@ -101,6 +104,18 @@ async function openCourse(id:string, preferredChapter?:string) {
       ||result.chapters.find(item=>!item.archived)?.id||result.chapters[0]?.id||''
   } catch(e) { if(revision===selection)error.value=message(e) }
   finally { if(revision===selection) loading.value=false }
+}
+async function openVersion(link:{id:string}) {
+  const item=materials.value.find(row=>row.id===link.id)
+  if(!item || item.ownerId!==session.user?.id) return
+  try {
+    const detail=await api<Material>('/materials/'+item.id)
+    resetCourseware()
+    edit.value={kind:'version',id:detail.id}
+    parseMode.value=detail.parseStatus==='READY'?'MANUAL':'AUTO'
+    form.value={title:detail.title,description:'',body:detail.content,question:'',answer:'',points:detail.points.join('\n'),source:'',materialId:'',requestId:newId()}
+    dialogError.value=''
+  } catch(e) { error.value=message(e) }
 }
 function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:string;body?:string;question?:string;answer?:string}) {
   resetCourseware()
@@ -125,7 +140,7 @@ async function readFile(event:Event) {
   coursewareSummary.value='';coursewareWarning.value='';dialogError.value=''
   try {
     const result=await parseCourseware(file)
-    if(request!==coursewareRequest||edit.value?.kind!=='import')return
+    if(request!==coursewareRequest||!['import','version'].includes(edit.value?.kind||''))return
     form.value.body=result.content
     form.value.source=result.source.slice(0,120)
     if(!form.value.title)form.value.title=result.title.slice(0,120)
@@ -169,6 +184,16 @@ async function save() {
           source:value.source,requestId:value.requestId})
         break
       }
+      case 'version': {
+        const current=materials.value.find(item=>item.id===operation.id)
+        if(!current) throw new Error('未找到这份个人材料，请刷新后重试。')
+        const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
+        if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+        await api('/materials/'+operation.id+'/versions','POST',{
+          title:value.title,content:value.body,points,parseMode:parseMode.value,expectedVersionId:current.versionId,
+        })
+        break
+      }
       case 'note':
         await api('/library/chapters/'+chapterId+'/notes'+(operation.id?'/'+operation.id:''),method,{title:value.title,body:value.body})
         break
@@ -179,9 +204,12 @@ async function save() {
         await api('/library/chapters/'+chapterId+'/materials/'+value.materialId,'PUT')
         break
     }
-    if(!['course','chapter'].includes(operation.kind) && courseId) await openCourse(courseId)
+    if(!['course','chapter'].includes(operation.kind) && courseId) {
+      await openCourse(courseId)
+      materials.value=await listMaterials()
+    }
     edit.value=undefined
-    notice.value=operation.kind==='import'?'材料已导入并加入复述材料列表。':'已保存。'
+    notice.value=operation.kind==='import'?'材料已导入并加入复述材料列表。':operation.kind==='version'?'材料已更新为新版本，旧复述记录仍保留原版本。':'已保存。'
   } catch(e) { dialogError.value=message(e) }
   finally { busy.value=false }
 }
@@ -262,7 +290,7 @@ onMounted(()=>{
               <p v-if="!chapter.materials.length" class="muted">章节里还没有材料。</p>
               <article v-for="item in chapter.materials" :key="item.id" class="material-row">
                 <FileText :size="18" /><a class="resource-title" :href="'#recite?material='+item.id"><strong>{{ item.title }}</strong><small>版本 {{ item.version }}{{ item.source?' · '+item.source:'' }}</small></a>
-                <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="materials.some(row=>row.id===item.id && row.ownerId===session.user?.id) && !chapter.archived && !selected.archived" class="link" @click="openVersion(item)">更新版本</button><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
               </article>
             </section>
             <section v-else-if="category==='notes'" class="tab-panel">
@@ -303,19 +331,19 @@ onMounted(()=>{
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
-        <label v-if="edit.kind==='import'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
+        <label v-if="edit.kind==='import' || edit.kind==='version'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
-        <label v-if="edit.kind==='note' || edit.kind==='import'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
-        <label v-if="edit.kind==='import'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="edit.kind==='import' && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import'" class="muted">保存后将由服务端自动提取知识点建议，请前往“知识复述”确认后再开始复述。</p>
+        <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
+        <label v-if="edit.kind==='import' || edit.kind==='version'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="(edit.kind==='import' || edit.kind==='version') && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import' || edit.kind==='version'" class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p>
       </template>
-      <template v-if="edit.kind==='import'">
+      <template v-if="edit.kind==='import' || edit.kind==='version'">
         <p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p>
         <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
         <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
       </template>
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
-      <button class="primary" :disabled="busy || coursewareBusy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':'保存' }}</button>
+      <button class="primary" :disabled="busy || coursewareBusy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':edit.kind==='version'?'保存新版本':'保存' }}</button>
     </form>
   </Dialog>
 </template>
