@@ -43,6 +43,11 @@ const errorLabels: Record<string, string> = {
   ASSESSMENT_INCOMPLETE: '请完成此版本所有知识点的自评。',
   NO_KNOWLEDGE_POINTS: '请先确认该版本的知识点。',
 }
+// 后端校验错误 details 里的字段名 → 中文展示名
+const fieldLabels: Record<string, string> = {
+  account: '账号', password: '密码', oldPassword: '原密码', newPassword: '新密码', confirmPassword: '确认新密码',
+  displayName: '昵称', name: '名称', joinCode: '入班码', reason: '原因', title: '标题', content: '正文',
+}
 
 export class RequestError extends Error {
   constructor(
@@ -199,9 +204,12 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
 
   async function responseError(response: Response, body?: Partial<Envelope>) {
     const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
+    // 后端 details 携带"哪个字段、什么原因"，优先展示具体原因，避免笼统的"请求参数不合法"
+    const detail = error.details?.find(item => item.reason)
+    const specific = detail ? `${fieldLabels[detail.field] ?? detail.field}：${detail.reason}` : undefined
     return new RequestError(
       response.status,
-      (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
+      specific || (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
       error.code, error.details, error.requestId,
     )
   }

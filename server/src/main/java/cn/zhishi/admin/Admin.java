@@ -280,10 +280,21 @@ public class Admin {
         return Map.of("id",id,"name",name,"joinCode",code);
     }
 
+    /** 是否为"仅重置入班码"的请求——唯一允许普通管理员执行的班级更新；混入改名/自定义码/启停的一律回落到超管权限 */
+    static boolean isResetOnlyRequest(Map<String,Object> input) {
+        if (!Boolean.TRUE.equals(input.get("resetJoinCode"))) return false;
+        if (input.get("name") instanceof String name && !name.isBlank()) return false;
+        if (input.get("joinCode") instanceof String custom && !custom.isBlank()) return false;
+        return !(input.get("status") instanceof String status && !status.isBlank());
+    }
+
     @PutMapping("/classes/{classId}")
     @Transactional
     public Object updateClass(@PathVariable String classId,@RequestBody Map<String,Object> input) {
-        requireSuper();
+        boolean onlyReset=isResetOnlyRequest(input);
+        // 重置入班码下放给普通管理员：仅限分配给自己的班级（ClassScope 按 admin_class 校验）；其余班级变更仍超管专属
+        if (onlyReset && !"SUPER_ADMIN".equals(viewer().role())) scope.require(classId);
+        else requireSuper();
         var target=db.row("SELECT id,name,status FROM school_class WHERE id=? FOR UPDATE",classId);
         String newCode=null;
         boolean changed=false;
@@ -306,8 +317,12 @@ public class Admin {
             db.run("UPDATE school_class SET status=? WHERE id=?",status,classId);
             changed=true;
         }
-        if (changed) db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
-            viewer().id(),"CLASS_UPDATE",classId,str(input,"reason",500,false),viewer().cohort());
+        if (changed) {
+            String reason=str(input,"reason",500,false);
+            if (reason.isBlank()) reason=onlyReset?"重置入班码，旧码立即失效":"更新班级信息";
+            db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+                viewer().id(),"CLASS_UPDATE",classId,reason,viewer().cohort());
+        }
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("id",classId);
         if (newCode!=null) result.put("joinCode",newCode);

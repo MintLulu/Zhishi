@@ -173,7 +173,7 @@ public class AuthService {
 
     private static String password(Map<String, Object> input) {
         String value = raw(input, "password");
-        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，UTF-8 编码最多 72 字节");
+        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，最长 72 字节");
         return value;
     }
 
