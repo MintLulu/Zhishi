@@ -55,6 +55,14 @@ const posts=ref<Post[]>([])
 const audit=ref<Audit[]>([])
 const filter=ref('')
 const courseFilter=ref('')
+// 本地筛选：用户按状态、班级按名称与状态（数据本就全量加载，无需新接口）
+const userStatus=ref<'ALL'|'ON'|'OFF'>('ALL')
+const shownUsers=computed(()=>users.value.filter(row=>userStatus.value==='ALL'||(userStatus.value==='ON')===row.enabled))
+const classFilter=ref('')
+const classStatus=ref<'ALL'|'ACTIVE'|'DISABLED'>('ALL')
+const shownClasses=computed(()=>classRows.value.filter(row=>
+  (!classFilter.value||row.name.toLowerCase().includes(classFilter.value.toLowerCase()))&&
+  (classStatus.value==='ALL'||(row.status||'ACTIVE')===classStatus.value)))
 const fault=ref('')
 const modalError=ref('')
 const notice=ref('')
@@ -465,9 +473,9 @@ onMounted(()=>load())
           <p v-else class="muted">这里列出分配给你的班级。入班码点击可复制；重置后旧码立即失效，已在班级里的同学不受影响，但请把新码及时告知学生。新增班级、改名与禁用由超级管理员操作。</p>
         </section>
         <section v-else class="panel table-panel">
-          <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
+          <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><select v-model="userStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
           <label v-if="tab==='materials'" class="inline-field">课程筛选<select v-model="courseFilter"><option value="">全部课程</option><option v-for="course in categories" :key="course">{{ course }}</option></select></label>
-          <ElTable v-if="tab==='users'" :data="users" empty-text="未找到符合条件的账号" stripe>
+          <ElTable v-if="tab==='users'" :data="shownUsers" empty-text="未找到符合条件的账号" stripe>
             <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>

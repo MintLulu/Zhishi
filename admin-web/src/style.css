@@ -159,6 +159,15 @@ button { font: inherit; cursor: pointer; }
 .join-code strong { font-weight: 700; letter-spacing: 0.4px; }
 @media (max-width: 760px) { .join-code { display: none; } }
 
+/* 管理端筛选行：搜索框 + 状态下拉 */
+.filters { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.filters .el-input { flex: 1; max-width: 300px; }
+.filters select {
+  height: 32px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: inherit; font-size: 13px;
+}
+
 /* 超管为管理员分配班级的勾选列表：双列卡片布局，替代单列长表的拥挤感 */
 .assign-list {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
@@ -170,14 +179,16 @@ button { font: inherit; cursor: pointer; }
   display: flex; align-items: center; gap: 10px;
   min-height: 42px;
   padding: 8px 12px;
-  border: 1px solid rgba(18, 38, 56, 0.12);
+  border: 1px solid rgba(18, 38, 56, 0.16);
   border-radius: 10px;
-  background: #fff;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
   font-size: 14px;
 }
-.assign-row:hover { border-color: rgba(11, 112, 106, 0.45); background: rgba(11, 112, 106, 0.05); }
-.assign-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assign-row:hover { border-color: rgba(11, 112, 106, 0.5); background: rgba(11, 112, 106, 0.06); }
+.assign-row input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary); flex: none; }
+.assign-name { flex: 1; min-width: 0; }
 @media (max-width: 620px) {
   .assign-list { min-width: 0; grid-template-columns: 1fr; }
 }
