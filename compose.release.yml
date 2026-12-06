@@ -30,9 +30,8 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/zhishi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=DISABLED
       DB_USER: zhishi
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-      DEMO_JOIN_CODE: ${DEMO_JOIN_CODE:-}
-      DEMO_ADMIN_ACCOUNT: ${DEMO_ADMIN_ACCOUNT:-}
-      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      ADMIN_ACCOUNT: ${ADMIN_ACCOUNT:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AI_BYOK_MASTER_KEY: ${AI_BYOK_MASTER_KEY:-}
       AI_BYOK_MASTER_KEY_FILE: /app/ai-keystore/private/master.key
       AI_DIFY_WORKFLOW_KEY: ${AI_DIFY_WORKFLOW_KEY:-}

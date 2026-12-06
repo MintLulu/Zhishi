@@ -30,9 +30,9 @@ public class Recitations {
     private static final String SUMMARY_ROWS="""
         SELECT r.id,r.mode,
                CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
-               r.updated_at AS updated,v.title,v.version_no AS version,m.class_id AS classId,v.id AS versionId,r.f3_flow AS flow
+               r.updated_at AS updated,v.title,v.version_no AS version,COALESCE(m.class_id,m.context_class_id) AS classId,v.id AS versionId,r.f3_flow AS flow
         FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-        WHERE r.user_id=? AND r.deleted=FALSE AND m.class_id=?
+        WHERE r.user_id=? AND r.deleted=FALSE AND COALESCE(m.class_id,m.context_class_id)=?
         """;
 
     @GetMapping("/recitations")
@@ -91,7 +91,7 @@ public class Recitations {
             SELECT r.id,r.mode,r.keyword_snapshot AS keywords,r.body AS text,r.body,
                    CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS stage,
                    r.revision,r.updated_at AS updated,r.review_id AS reviewId,r.task_id AS taskId,
-                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,m.class_id AS classId,
+                   v.material_id AS materialId,v.id AS versionId,v.title,v.extracted_text AS content,COALESCE(m.class_id,m.context_class_id) AS classId,
                    v.version_no AS version,r.completed_at AS completedAt,
                    r.f3_flow AS flow,r.challenge_sealed AS challengeSealed,r.supplement_body AS supplementBody
             FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
@@ -155,7 +155,7 @@ public class Recitations {
         if (taskId!=null) db.row("SELECT id FROM learning_tasks WHERE id=? AND owner_id=?",taskId,owner);
         String reviewId=optionalId(input,"reviewId");
         if (reviewId!=null) {
-            db.row("SELECT id FROM reviews WHERE id=? AND owner_id=? AND version_id=? AND state='PENDING' FOR UPDATE",reviewId,owner,versionId);
+            db.row("SELECT rv.id FROM reviews rv JOIN knowledge_point kp ON kp.id=rv.knowledge_point_id WHERE rv.id=? AND rv.owner_id=? AND kp.version_id=? AND rv.state='PENDING' FOR UPDATE",reviewId,owner,versionId);
             var draft=db.find("""
                 SELECT id,body AS text FROM recitation
                 WHERE review_id=? AND user_id=? AND state='DRAFT' AND deleted=FALSE
@@ -275,7 +275,7 @@ public class Recitations {
 
     private List<Map<String,Object>> assessmentRows(String id) {
         return db.list("""
-            SELECT a.knowledge_point_id AS knowledgePointId,a.result FROM self_assessment a
+            SELECT a.knowledge_point_id AS knowledgePointId,a.rating AS result FROM self_assessment a
             JOIN knowledge_point p ON p.id=a.knowledge_point_id WHERE a.recitation_id=? ORDER BY p.position_no
             """,id);
     }
@@ -327,8 +327,8 @@ public class Recitations {
     private void writeAssessments(String id,Map<String,String> ratings) {
         db.run("DELETE FROM self_assessment WHERE recitation_id=?",id);
         ratings.forEach((point,result)->db.run("""
-            INSERT INTO self_assessment(id,recitation_id,knowledge_point_id,result) VALUES(?,?,?,?)
-            """,uuid(),id,point,result));
+            INSERT INTO self_assessment(recitation_id,knowledge_point_id,version_id,rating) SELECT ?,id,version_id,? FROM knowledge_point WHERE id=?
+            """,id,result,point));
     }
 
     @PostMapping("/recitations/{id}/complete")
@@ -374,7 +374,7 @@ public class Recitations {
     public Object delete(@PathVariable String id,@RequestParam(required=false) String flow) {
         if (enhanced(lock(id)) && !F3_FLOW.equals(flow)) throw revision();
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("UPDATE posts SET state='WITHDRAWN' WHERE kind='RECITATION' AND record_id=? AND owner_id=? AND state='VISIBLE'",id,viewer().id());
+        db.run("UPDATE posts SET state='DELETED' WHERE recitation_id=? AND owner_id=? AND state='ACTIVE' AND visibility='PUBLIC'",id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
@@ -398,13 +398,13 @@ public class Recitations {
         var rows=db.list("""
             WITH latest AS (
                 SELECT p.id AS knowledgePointId,p.point_text AS pointText,m.id AS materialId,
-                       v.title AS materialTitle,v.id AS versionId,a.result AS latestResult,
+                       v.title AS materialTitle,v.id AS versionId,a.rating AS latestResult,
                        a.assessed_at AS lastAssessedAt,r.id AS lastRecitationId,
                        ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
                 FROM self_assessment a JOIN knowledge_point p ON p.id=a.knowledge_point_id
                 JOIN recitation r ON r.id=a.recitation_id AND r.version_id=p.version_id
                 JOIN material_version v ON v.id=p.version_id JOIN material m ON m.id=v.material_id
-                WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND m.class_id=?
+                WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND COALESCE(m.class_id,m.context_class_id)=?
             )
             SELECT knowledgePointId,pointText,materialId,materialTitle,versionId,latestResult,lastAssessedAt,lastRecitationId
             FROM latest WHERE rank_no=1 AND latestResult IN ('MISSED','UNSURE')

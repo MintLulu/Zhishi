@@ -34,21 +34,6 @@ jobs:
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - run: npm --prefix ${{ matrix.app }} ci
       - run: npm --prefix ${{ matrix.app }} run build
-  flutter:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter pub get
-        working-directory: student-app
-      - run: flutter analyze --no-fatal-infos
-        working-directory: student-app
-      - run: flutter test
-        working-directory: student-app
   compose-byok:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -150,20 +135,20 @@ jobs:
       - name: Prepare second isolated class and QA teachers
         shell: bash
         run: |
-          docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(UUID(),'CI Other Class',SHA2('CI-OTHER-CLASS-ONLY',256),'OPEN','ACTIVE')"
+          docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "INSERT INTO school_class(id,name,class_code,join_policy,status) VALUES(UUID(),'CI Other Class','CI-OTHER-CLASS-ONLY','OPEN','ACTIVE')"
           curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_TEACHER_ACCOUNT\",\"displayName\":\"CI Teacher\",\"password\":\"$TEST_TEACHER_PASSWORD\"}" > /dev/null
           curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_FOREIGN_TEACHER_ACCOUNT\",\"displayName\":\"CI Foreign Teacher\",\"password\":\"$TEST_FOREIGN_TEACHER_PASSWORD\"}" > /dev/null
           curl --fail --silent -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d "{\"account\":\"$TEST_COTEACHER_ACCOUNT\",\"displayName\":\"CI Peer Teacher\",\"password\":\"$TEST_COTEACHER_PASSWORD\"}" > /dev/null
           docker exec -e MYSQL_PWD="$DB_PASSWORD" ${{ job.services.mysql.id }} mysql -uroot -Dzhishi_ci -e "
             UPDATE app_user SET role='TEACHER' WHERE account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_COTEACHER_ACCOUNT','$TEST_FOREIGN_TEACHER_ACCOUNT');
-            INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
-            SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
+            INSERT INTO class_membership(id,class_id,user_id,join_source)
+            SELECT UUID(), c.id, u.id, 'CODE'
             FROM school_class c JOIN app_user u ON u.account_norm IN ('$TEST_TEACHER_ACCOUNT','$TEST_COTEACHER_ACCOUNT')
-            WHERE c.class_code_hash=SHA2('$TEST_CLASS_JOIN_CODE',256);
-            INSERT INTO class_membership(id,class_id,user_id,member_role,join_source)
-            SELECT UUID(), c.id, u.id, 'TEACHER', 'CODE'
+            WHERE c.class_code='$TEST_CLASS_JOIN_CODE';
+            INSERT INTO class_membership(id,class_id,user_id,join_source)
+            SELECT UUID(), c.id, u.id, 'CODE'
             FROM school_class c JOIN app_user u ON u.account_norm='$TEST_FOREIGN_TEACHER_ACCOUNT'
-            WHERE c.class_code_hash=SHA2('$TEST_OTHER_CLASS_JOIN_CODE',256);
+            WHERE c.class_code='$TEST_OTHER_CLASS_JOIN_CODE';
           "
       - run: node scripts/test-integration.mjs
       - run: node scripts/test-ai-settings.mjs

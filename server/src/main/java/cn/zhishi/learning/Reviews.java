@@ -16,11 +16,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/reviews")
 public class Reviews {
     private static final String SELECT = """
-        SELECT r.id,r.version_id AS versionId,v.material_id AS materialId,
-               COALESCE(kp.point_text,'') AS point,r.point_idx AS pointIndex,
+        SELECT r.id,kp.version_id AS versionId,v.material_id AS materialId,
+               COALESCE(kp.point_text,'') AS point,kp.position_no-1 AS pointIndex,
                v.title,v.version_no AS version,r.rating,r.due,r.stage,r.state,r.note,r.priority,r.intervals
-        FROM reviews r JOIN material_version v ON r.version_id=v.id
-        LEFT JOIN knowledge_point kp ON kp.version_id=r.version_id AND kp.position_no=r.point_idx+1
+        FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id
+        JOIN material_version v ON kp.version_id=v.id
         """;
     private final Store db;
     private final ZoneId zone;
@@ -37,10 +37,10 @@ public class Reviews {
     @GetMapping("/{id}/history") public Object history(@PathVariable String id) {
         check(id,false);
         return db.list("""
-            SELECT r.id AS recitationId,h.action,h.rating,h.due,h.created
+            SELECT r.id AS recitationId,h.action,h.rating,h.due,h.created_at AS created
             FROM review_history h LEFT JOIN recitation r
             ON r.id=h.recitation_id AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
-            WHERE h.review_id=? ORDER BY h.created DESC,h.id DESC LIMIT 100
+            WHERE h.review_id=? ORDER BY h.created_at DESC,h.id DESC LIMIT 100
             """,viewer().id(),id);
     }
     @GetMapping("/{id}/practice-draft")
@@ -64,7 +64,7 @@ public class Reviews {
         var task=view(check(id,false));
         int point=((Number)task.get("pointIndex")).intValue();
         var entries=db.list("""
-            SELECT r.id,r.updated_at AS updated,r.review_id AS reviewId,a.result AS rating
+            SELECT r.id,r.updated_at AS updated,r.review_id AS reviewId,a.rating
             FROM recitation r
             JOIN knowledge_point kp ON kp.version_id=r.version_id AND kp.position_no=?
             JOIN self_assessment a ON a.recitation_id=r.id AND a.knowledge_point_id=kp.id
@@ -95,7 +95,7 @@ public class Reviews {
         var task=view(check(id,false));
         String snapshot="""
             SELECT r.id,r.body AS text,r.mode,r.keyword_snapshot AS keywordSnapshot,
-                   h.rating,h.created,v.version_no AS version,r.version_id AS versionId
+                   h.rating,h.created_at AS created,v.version_no AS version,r.version_id AS versionId
             FROM review_history h JOIN recitation r ON r.id=h.recitation_id
             JOIN material_version v ON r.version_id=v.id
             WHERE h.review_id=? AND r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND h.action IN ('ASSESS','PRACTICE')
@@ -103,9 +103,9 @@ public class Reviews {
         var initial=db.find(snapshot+"""
             AND h.id=(SELECT source.id FROM review_history source
               WHERE source.review_id=h.review_id AND source.action='ASSESS'
-              ORDER BY source.created,source.id LIMIT 1)
+              ORDER BY source.created_at,source.id LIMIT 1)
             """,id,viewer().id());
-        var latest=db.find(snapshot+" AND h.action='PRACTICE' ORDER BY h.created DESC,h.id DESC LIMIT 1",id,viewer().id());
+        var latest=db.find(snapshot+" AND h.action='PRACTICE' ORDER BY h.created_at DESC,h.id DESC LIMIT 1",id,viewer().id());
         var result=new LinkedHashMap<String,Object>();
         result.put("task",task);
         List<String> anchors=anchorTerms((String)task.get("point"));
@@ -281,7 +281,7 @@ public class Reviews {
         for(int index=0;index<ratings.size();index++) {
             String rating=ratings.get(index);
             var existing=db.find("""
-                SELECT id,stage,due,state,intervals FROM reviews WHERE owner_id=? AND version_id=? AND point_idx=? FOR UPDATE
+                SELECT r.id,r.stage,r.due,r.state,r.intervals FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id WHERE r.owner_id=? AND kp.version_id=? AND kp.position_no=?+1 FOR UPDATE
                 """,viewer().id(),version,index);
             String reviewId=existing.map(row -> (String)row.get("id")).orElse(null);
             if(reviewId!=null && reviewId.equals(target)) {
@@ -297,8 +297,8 @@ public class Reviews {
                 LocalDate due=today().plusDays(1);
                 if(reviewId==null) {
                     reviewId=uuid();
-                    db.run("INSERT INTO reviews(id,owner_id,version_id,point_idx,rating,due) VALUES(?,?,?,?,?,?)",
-                        reviewId,viewer().id(),version,index,rating,due);
+                    db.run("INSERT INTO reviews(id,owner_id,knowledge_point_id,rating,due) SELECT ?,?,id,?,? FROM knowledge_point WHERE version_id=? AND position_no=?+1",
+                        reviewId,viewer().id(),rating,due,version,index);
                 } else {
                     var row=existing.orElseThrow();
                     if ("PENDING".equals(row.get("state"))) {
