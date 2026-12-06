@@ -62,7 +62,7 @@ async function compose(post?:CirclePost) {
   try {
     const link = query.get('recitation') ? 'RECITATION:'+query.get('recitation') : query.get('study') ? 'STUDY:'+query.get('study') : ''
     if(!post) {
-      const [recitations,studies,ownPosts]=await Promise.all([api<Recitation[]>('/recitations?classId='+encodeURIComponent(session.classId)),api<Study[]>('/studies'),api<CirclePost[]>('/posts?mine=true')])
+      const [recitations,studies,ownPosts]=await Promise.all([api<Recitation[]>('/recitations'),api<Study[]>('/studies'),api<CirclePost[]>('/posts?mine=true')])
       const matched=ownPosts.find(item=>item.kind+':'+item.recordId===link && item.state!=='WITHDRAWN')
       if(matched?.state==='VISIBLE') { await compose(matched); return }
       if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }
@@ -111,7 +111,7 @@ async function act(work:()=>Promise<void>) {
 async function save() {
   await act(async()=>{
     const [kind,id]=recordId.value.split(':')
-    const body={id:requestId,kind,recordId:id,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
+    const body={id:requestId,kind,recordId:id,classId:session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
       tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
     const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
     notice.value=editing.value?'成果已更新':'成果已发布'

@@ -169,12 +169,13 @@ function switchClass(event: Event) {
       </form>
     </section>
   </main>
-  <main v-else-if="!session.classId" class="loading-screen enrollment">
+  <main v-else-if="!session.classId && (classesFailed || !['library','recite','review','profile'].includes(active.id))" class="loading-screen enrollment">
     <section class="panel">
       <Brand caption="学习工作台" />
       <h1>加入班级</h1>
       <p v-if="classesFailed" class="error" role="alert">{{ error }} <button class="link" @click="reloadClasses">重新载入班级</button></p>
       <JoinClass v-else />
+      <a v-if="!classesFailed" href="#library" class="secondary">进入个人知识库</a>
       <div class="enrollment-links">
         <a class="link" :href="adminUrl">教师 / 管理员？前往管理端</a>
         <button class="link" type="button" @click="logout">退出登录</button>

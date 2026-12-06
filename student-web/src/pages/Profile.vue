@@ -23,7 +23,7 @@ const settings=ref<Preferences>({...preferences})
 async function load() {
   loading.value=true;error.value=''
   try {[stats.value,recitations.value,studies.value,reviews.value,posts.value,activity.value]=await Promise.all([
-    api<Stats>('/overview'),api<Recitation[]>('/recitations?classId='+encodeURIComponent(session.classId)),api<Study[]>('/studies'),
+    api<Stats>('/overview'),api<Recitation[]>('/recitations'),api<Study[]>('/studies'),
     api<Review[]>('/reviews'),api<Post[]>('/posts?mine=true'),api<LearningActivity>('/overview/activity'),
   ])} catch(e) {error.value=message(e)}
   finally{loading.value=false}

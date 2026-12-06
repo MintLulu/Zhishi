@@ -68,3 +68,16 @@ export async function completeRecitation(request: APIRequestContext, headers: Sc
   await api(request, '/recitations/'+id+'/complete', 'POST', undefined, headers)
   return id
 }
+
+export async function openLibraryImport(page: Page, courseName: string) {
+  await page.getByRole('link', {name:'知识库',exact:true}).click()
+  await page.getByRole('button', {name:'新建课程',exact:true}).click()
+  let dialog = page.getByRole('dialog', {name:'新建课程'})
+  await dialog.getByLabel('标题', {exact:true}).fill(courseName)
+  await dialog.getByRole('button', {name:'保存',exact:true}).click()
+  await page.getByRole('button', {name:'新建章节',exact:true}).click()
+  dialog = page.getByRole('dialog', {name:'新建章节'})
+  await dialog.getByLabel('标题', {exact:true}).fill('练习材料')
+  await dialog.getByRole('button', {name:'保存',exact:true}).click()
+  await page.getByRole('button', {name:'导入材料',exact:true}).click()
+}

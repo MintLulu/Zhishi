@@ -6,6 +6,20 @@ import { aiSettingsTransport, api, RequestError, saveClassAiSettings } from '../
 type ClassAiSettings = AiSettings & { enabled: boolean; usable: boolean; canRetainKey: boolean }
 const props = defineProps<{classId:string}>()
 const path = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/settings'
+const accessPath = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/student-access'
+const studentAccess = ref<boolean>()
+const accessBusy = ref(false)
+const accessError = ref('')
+async function studentSharing(next?:boolean) {
+  accessBusy.value = true
+  accessError.value = ''
+  try {
+    const data = await api<{studentApiEnabled:boolean}>(accessPath, next === undefined ? 'GET' : 'PUT', next === undefined ? undefined : {studentApiEnabled:next})
+    studentAccess.value = data.studentApiEnabled
+  } catch { accessError.value = '班级学生使用权限未能同步，请重试。' }
+  finally { accessBusy.value = false }
+}
+onMounted(() => void studentSharing())
 const transport = ref(aiSettingsTransport(path))
 const heading = useId()
 const status = ref<ClassAiSettings>()
@@ -132,7 +146,7 @@ onMounted(load)
             <input v-model.trim="form.apiKey" type="password" autocomplete="new-password" spellcheck="false"
               :required="!canRetainKey" maxlength="2048" :placeholder="canRetainKey ? '留空保留已保存的密钥' : undefined" />
           </label>
-          <label class="checkbox"><input v-model="form.enabled" type="checkbox" /> 为本班开启共享</label>
+          <label class="checkbox"><input v-model="form.enabled" type="checkbox" /> 启用班级 AI 连接</label>
           <button type="submit" class="primary" :disabled="!canSave || !selected">保存班级配置</button>
         </fieldset>
       </form>
@@ -141,6 +155,8 @@ onMounted(load)
         <button type="button" class="link danger" :disabled="busy || loading" @click="remove">删除班级连接</button>
       </div>
     </template>
+    <label v-if="studentAccess !== undefined" class="checkbox"><input type="checkbox" :checked="studentAccess" :disabled="accessBusy" @change="studentSharing(!studentAccess)" />允许本班学生使用班级额度</label>
+    <p v-if="accessError" role="alert">{{ accessError }} <button class="link" @click="studentSharing()">重新读取</button></p>
     <p v-if="loading" class="muted" role="status">正在读取班级 AI 配置…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>

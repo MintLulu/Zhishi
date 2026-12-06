@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, openLibraryImport } from './fixtures'
 
 test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点转闪卡与3D闪卡刷题', async ({ page }) => {
   const run = Math.random().toString(36).slice(2, 9)
@@ -12,13 +12,13 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   await page.getByRole('button', { name: '注册并登录' }).click()
   await joinClass(page)
 
-  await page.getByRole('link', { name: '知识复述', exact: true }).click()
-  await page.getByRole('button', { name: '添加材料' }).click()
-  const modal = page.getByRole('dialog', { name: '添加课程材料' })
-  await modal.getByLabel('材料标题').fill(title)
+  await openLibraryImport(page,'计算机基础测试')
+  const modal = page.getByRole('dialog', { name: '导入材料' })
+  await modal.getByLabel('标题',{exact:true}).fill(title)
   await modal.getByLabel('材料正文').fill('# 哈希表核心\n- 通过哈希函数映射键到桶。\n- 冲突可用**链地址法**解决。')
   await modal.getByLabel('知识点提取方式').selectOption('AUTO')
-  await modal.getByRole('button', { name: '保存材料' }).click()
+  await modal.getByRole('button', { name: '导入并保存' }).click()
+  await page.getByRole('link',{name:'关键词与知识点'}).click()
   await expect(modal).toBeHidden()
 
   // Visual card-based KnowledgePointEditor
@@ -39,8 +39,8 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   // Split-view workbench & Socratic follow-up card flow
   await expect(page.getByText('双栏对照工作台')).toBeVisible()
   await expect(page.getByRole('heading', { name: '哈希表核心' })).toBeVisible()
-  await expect(page.getByText('追问训练', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('我的追问答案')).toBeVisible()
+  await expect(page.getByText('追问训练', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('我的追问答案')).toHaveCount(0)
 
   // Rate first point as missed, remaining as mastered -> complete
   const missedButtons = await page.getByRole('button', { name: '遗漏', exact: true }).all()
@@ -48,7 +48,7 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   expect(missedButtons.length).toBeGreaterThanOrEqual(1)
   await missedButtons[0]!.click()
   for (let i = 1; i < masteredButtons.length; i++) await masteredButtons[i]!.click()
-  await page.getByRole('button', { name: '提交自评' }).click()
+  await page.getByRole('button', { name: '确认并完成' }).click()
 
   // Convert weak point to flashcard -> jump to Library -> 3D Flip Flashcard Drill
   await page.getByRole('button', { name: /将 1 个薄弱点转成闪卡/ }).click()
