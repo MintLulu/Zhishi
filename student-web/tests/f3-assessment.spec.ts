@@ -17,7 +17,7 @@ function gate() {
   return { release, promise }
 }
 
-async function setup(page: Page, options: { delayed?: Promise<void>; unavailable?: boolean; conflict?: boolean; delayedChat?: Promise<void>; loseCompleteReply?: boolean; classSource?: boolean; revoked?: boolean } = {}) {
+async function setup(page: Page, options: { delayed?: Promise<void>; unavailable?: boolean; conflict?: boolean; delayedChat?: Promise<void>; loseCompleteReply?: boolean; classSource?: boolean; revoked?: boolean; reviewId?: string } = {}) {
   const writes: Request[] = []
   let revision = 3
   let items: Saved[] = []
@@ -40,7 +40,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
     else if (name === '/material-versions/version-one') data = { classId: 'class-one' }
     else if (name.endsWith('/knowledge-points')) data = {items: [pointA, pointB]}
     else if (name === '/recitations') data = [record]
-    else if (name === path) data = {...record, revision, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT'}
+    else if (name === path) data = {...record, reviewId:options.reviewId, revision, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT'}
     else if (name === path + '/assessments') {
       if (method === 'PUT') {
         if (conflict) {
@@ -112,8 +112,30 @@ test('F3 Web 自评保留手选，预评可见，聊天单点可撤销，确认�
   await expect.poll(() => writes.filter(request => request.path.endsWith('/assessments')).length).toBe(1)
   expect(writes.some(request => request.path.endsWith('/complete'))).toBe(false)
   await page.getByRole('button', {name:'确认并完成'}).click()
-  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5, keepReview:false}})
+  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5}})
   await expect(page.getByText('已完成', {exact:true})).toBeVisible()
+})
+
+test('再次预评展示本轮证据，保留手选并提示已掌握也会复习', async ({page}) => {
+  await setup(page, {reviewId:'review-one'})
+  const action = page.getByRole('button', {name:'获取 AI 逐点评估'})
+  await action.click()
+  await expect(page.getByText('首轮有原文')).toBeVisible()
+  await rating(page, '缓存复用', '存疑').click()
+
+  await page.route('**' + path + '/preassessment', route => route.fulfill({
+    json:{code:'OK', data:{available:true, revision:3, feedback:'第二轮整体反馈', items:[
+      {knowledgePointId:'ka', result:'MISSED', source:'NOT_FOUND', quote:'', reason:'第二轮遗漏理由'}
+    ]}}
+  }))
+  await action.click()
+  await expect(page.getByText('第二轮整体反馈')).toBeVisible()
+  await expect(page.getByText('第二轮遗漏理由')).toBeVisible()
+  await expect(page.getByText('首轮有原文')).toHaveCount(0)
+  await expect(page.getByText('补充提到了失效')).toHaveCount(0)
+  await expect(rating(page, '缓存复用', '存疑')).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByText('已掌握的知识点也会安排后续巩固。')).toBeVisible()
+  await expect(page.getByRole('checkbox', {name:'掌握后仍安排下一次复习'})).toHaveCount(0)
 })
 
 test('F3 Web 自评可绕过不可用 AI，冲突时保留选择并显式读回服务器状态', async ({page}) => {
@@ -130,7 +152,7 @@ test('F3 Web 自评可绕过不可用 AI，冲突时保留选择并显式读回�
   await expect(rating(page, '缓存失效','存疑')).toHaveAttribute('aria-pressed', 'true')
   await expect(rating(page, '缓存复用','遗漏')).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', {name:'确认并完成'}).click()
-  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5, keepReview:false}})
+  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5}})
 })
 
 test('F3 Web 自评忽略晚到的改评，完成响应丢失后读取权威结果', async ({page}) => {

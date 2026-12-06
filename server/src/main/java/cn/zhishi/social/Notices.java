@@ -1,5 +1,7 @@
 package cn.zhishi.social;
 
+import static cn.zhishi.social.SocialPolicy.PUBLIC_POST;
+
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
 import cn.zhishi.common.Store;
@@ -23,12 +25,12 @@ public class Notices {
         LEFT JOIN post_reports r ON r.id=n.report_id
         WHERE n.recipient_id=? AND (
           (n.kind='REPORT_RESULT' AND r.reporter_id=n.recipient_id AND r.state<>'PENDING')
-          OR (p.class_id=? AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND c.state='ACTIVE' AND c.visibility='PUBLIC')
+          OR (p.class_id=? AND %s AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked)
         )
         UNION ALL
         SELECT a.id,'ANNOUNCEMENT',a.title,a.body,a.created_at,NULL,NULL
         FROM notices a WHERE a.kind='ANNOUNCEMENT' AND a.class_id=? AND a.visible=TRUE
-        """;
+        """.formatted(PUBLIC_POST);
     private final Store db;
     public Notices(Store db) { this.db=db; }
 

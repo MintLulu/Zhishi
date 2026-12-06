@@ -21,7 +21,7 @@ async function loadWeakPoints(page = 1) {
   weakBusy.value = true
   weakError.value = ''
   try {
-    weak.value = await api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ classId: session.classId, page: String(page), size: '20' }))
+    weak.value = await api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ ...(session.classId ? {classId:session.classId} : {}), page: String(page), size: '20' }))
   } catch (cause) { weakError.value = message(cause) }
   finally { weakBusy.value = false }
 }

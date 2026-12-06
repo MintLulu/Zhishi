@@ -3,6 +3,8 @@ package cn.zhishi.social;
 import static cn.zhishi.account.Security.digest;
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
+import static cn.zhishi.social.SocialPolicy.PUBLIC_POST;
+import static cn.zhishi.social.SocialPolicy.READABLE_POST;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import cn.zhishi.study.Studies;
@@ -21,10 +23,12 @@ public class Circle {
     private static final String POST = """
         SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
         a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
-        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND (c.state='ACTIVE' AND c.visibility='PUBLIC')) AS commentCount,
+        %1$s AS sharedWithClass,
+        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='ACTIVE' AND c.visibility='PUBLIC'
+          AND NOT c.visibility_locked AND (%1$s OR c.owner_id=p.owner_id)) AS commentCount,
         (SELECT COUNT(*) FROM post_reactions likes WHERE likes.kind='LIKE' AND likes.post_id=p.id) AS likeCount
         FROM posts p JOIN app_user a ON p.owner_id=a.id
-        """;
+        """.formatted(PUBLIC_POST);
     private final Store db;
     private final Studies studies;
     private final PostImages postImages;
@@ -49,7 +53,10 @@ public class Circle {
             where.append(" AND p.owner_id=? ");
             args.add(viewer().id());
         }
-        if(!mine || bookmarked) where.append(" AND (p.state='ACTIVE' AND p.visibility='PUBLIC') ");
+        if(!mine || bookmarked) {
+            where.append(" AND ").append(READABLE_POST);
+            args.add(viewer().id());
+        }
         if(bookmarked) {
             where.append(" AND EXISTS (SELECT 1 FROM post_reactions b WHERE b.kind='BOOKMARK' AND b.post_id=p.id AND b.user_id=?) ");
             args.add(viewer().id());
@@ -79,9 +86,9 @@ public class Circle {
     }
 
     private Map<String,Object> publicDetail(String id,String classId) {
-        var row=view(db.row(POST+" WHERE p.class_id=? AND p.id=? AND (p.state='ACTIVE' AND p.visibility='PUBLIC')",classId,id));
-        row.put("comments",comments(id,false));
-        return row;
+        var row=db.row(POST+" WHERE p.class_id=? AND p.id=? AND "+READABLE_POST,classId,id,viewer().id());
+        row.put("comments",comments(id,false,Store.bool(row.get("sharedWithClass"))));
+        return view(row);
     }
     @GetMapping("/admin/posts") @Transactional(readOnly = true)
     public Object moderation() {
@@ -99,7 +106,7 @@ public class Circle {
                 ))
             )
             """,viewer().cohort(),id));
-        row.put("comments",comments(id,true));
+        row.put("comments",comments(id,true,true));
         return row;
     }
 
@@ -173,7 +180,11 @@ public class Circle {
     }
 
     private String shareReason(String kind,String id,String target,boolean lock) {
-        if ("STUDY".equals(kind)) return studies.shareReason(id,lock);
+        if ("STUDY".equals(kind)) {
+            if (db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled"
+                    +(lock?" FOR SHARE":""),target).isEmpty()) return "本班暂未开放成果发布";
+            return studies.shareReason(id,lock);
+        }
         var record=shareableRecitation(id,lock);
         String reason=recitationReason(record);
         if (reason!=null) return reason;
@@ -287,6 +298,7 @@ public class Circle {
         var liked=marks("LIKE",bind,ids);
         var saved=marks("BOOKMARK",bind,ids);
         for (var row : posts) {
+            row.remove("sharedWithClass");
             db.decode(row,"tags");
             boolean mine=viewer().id().equals(row.remove("ownerId"));
             row.put("mine",mine);
@@ -308,15 +320,18 @@ public class Circle {
         return result;
     }
 
-    private Object comments(String post,boolean includeHidden) {
+    private Object comments(String post,boolean includeHidden,boolean shared) {
+        var parentFilter=shared ? "" : " AND parent.owner_id=c.owner_id";
+        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked";
+        if (!shared) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
         var rows=db.list("""
             SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
             FROM comments c JOIN app_user a ON a.id=c.owner_id
-            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND (parent.state='ACTIVE' AND parent.visibility='PUBLIC')
+            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='ACTIVE' AND parent.visibility='PUBLIC' AND NOT parent.visibility_locked %s
             LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
-            """+(includeHidden ? "" : " AND (c.state='ACTIVE' AND c.visibility='PUBLIC')")+" ORDER BY c.created_at,c.id LIMIT 150",post);
+            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",post);
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
         return rows;
     }
@@ -387,9 +402,9 @@ public class Circle {
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?
                     AND (
-                        (p.state='ACTIVE' AND p.visibility='PUBLIC')
+                        %s
                         OR (? IN ('ADMIN','TEACHER') AND (
-                            (p.state='ACTIVE' AND p.visibility_locked=TRUE)
+                            p.state='ACTIVE'
                             OR (p.state='DELETED' AND (
                                 EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')
                                 OR EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
@@ -398,7 +413,7 @@ public class Circle {
                     )
                 )
             )
-            """,id,viewer().id(),viewer().cohort(),viewer().role());
+            """.formatted(READABLE_POST),id,viewer().id(),viewer().cohort(),viewer().id(),viewer().role());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .contentType(MediaType.parseMediaType((String)image.get("mime"))).body((byte[])image.get("data"));
     }

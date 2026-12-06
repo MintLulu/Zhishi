@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, useId } from 'vue'
 import type { AiSettings } from '../../../packages/web-api'
 import { aiSettingsTransport, api, RequestError, saveClassAiSettings } from '../api/client'
 
-type ClassAiSettings = AiSettings & { enabled: boolean; usable: boolean; canRetainKey: boolean }
+type ClassAiSettings = AiSettings & { enabled: boolean; usable: boolean; canRetainKey: boolean; reconfigurationRequired?: boolean }
 const props = defineProps<{classId:string}>()
 const path = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/settings'
 const accessPath = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/student-access'
@@ -44,6 +44,7 @@ const canRetainKey = computed(() => {
   ))
 })
 const stateLabel = computed(() => {
+  if (status.value?.reconfigurationRequired) return '原配置人的授权已失效，请重新填写密钥并保存。'
   if (!hasSaved.value) return '尚未配置共享连接'
   if (!status.value?.enabled) return '共享已停用'
   return status.value.usable ? '共享已启用' : '共享已开启，当前不可用'

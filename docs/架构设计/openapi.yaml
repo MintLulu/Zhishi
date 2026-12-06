@@ -10102,6 +10102,7 @@ paths:
                 likesEnabled: *id004
                 commentsEnabled: *id004
                 reportsEnabled: *id004
+                publishEnabled: { type: boolean, description: 关闭时屏蔽班级公开成果及评论。省略保留原值。 }
                 reason:
                   type: string
                   maxLength: 500
@@ -10870,6 +10871,7 @@ components:
         properties:
           enabled: { type: boolean, description: 班级已显式开启。 }
           usable: { type: boolean, description: 已开启且提供人有资格，密钥可解密，Dify 已配置。 }
+          reconfigurationRequired: { type: boolean, description: 原提供人离班或停用，须重新填写密钥并保存。 }
           canRetainKey: { type: boolean, description: 登录的管理者是此密钥提供人，可在允许的目的地留空保留。 }
     ClassAiSettingsWrite:
       type: object

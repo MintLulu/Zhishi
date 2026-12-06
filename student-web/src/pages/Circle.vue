@@ -30,6 +30,7 @@ const replyTo=ref<CircleComment>()
 const focusedComment=ref(query.get('comment')||'')
 const markers=ref(new Set<string>())
 const settings=ref<CircleSettings>({likesEnabled:true,commentsEnabled:true,reportsEnabled:true})
+const publishingOpen=computed(() => settings.value.publishEnabled!==false)
 const inbox=ref<CircleNotice[]>([])
 const inboxOpen=ref(false)
 const inboxLoading=ref(false)
@@ -59,6 +60,7 @@ async function load() {
 async function loadCourses(){try {courses.value=await api<string[]>('/posts/courses')}catch{}}
 async function compose(post?:CirclePost) {
   modalError.value=''
+  if (!post && !publishingOpen.value) { notice.value='本班已关闭公开发布。';return }
   try {
     const link = query.get('recitation') ? 'RECITATION:'+query.get('recitation') : query.get('study') ? 'STUDY:'+query.get('study') : ''
     if(!post) {
@@ -209,10 +211,11 @@ onMounted(async()=>{
 <template>
   <div class="page-title"><div><h1>学习圈子</h1><p>分享你选择公开的学习成果，与班级同学交流。</p></div><div class="actions">
     <button class="secondary" @click="inboxOpen=true;loadInbox()"><Bell :size="17" /> 通知<span v-if="unread" class="notice-count">{{ unread }}</span></button>
-    <button class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
+    <button v-if="publishingOpen" class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
   </div></div>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <p v-if="!publishingOpen" class="muted">本班已关闭公开发布，你仍可查看自己的成果。</p>
   <section class="panel circle-panel">
     <div class="section-head"><div class="segments">
       <button :class="{chosen:mode==='class'}" @click="mode='class';load()">班级成果</button><button :class="{chosen:mode==='mine'}" @click="mode='mine';load()">我的成果</button>
@@ -224,8 +227,8 @@ onMounted(async()=>{
       <button class="secondary"><Search :size="17" /> 搜索</button><button v-if="tag||date||course" type="button" class="link" @click="course='';tag='';date='';load()">清除筛选</button>
     </form>
     <p v-if="loading" class="empty">正在载入成果…</p>
-    <div v-else-if="!posts.length" class="empty"><Users :size="34" /><h3>{{ mode==='bookmarks'?'暂无符合条件的收藏':'暂无符合条件的成果' }}</h3><button v-if="mode!=='bookmarks'" class="link" @click="compose()">发布学习成果 <ArrowUpRight :size="16" /></button></div>
-    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id)"
+    <div v-else-if="!posts.length" class="empty"><Users :size="34" /><h3>{{ mode==='bookmarks'?'暂无符合条件的收藏':'暂无符合条件的成果' }}</h3><button v-if="publishingOpen && mode!=='bookmarks'" class="link" @click="compose()">发布学习成果 <ArrowUpRight :size="16" /></button></div>
+    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id) || !publishingOpen"
       @tag="tag=$event;load()" @course="course=$event;load()" @open="focusedComment='';open(post.id)" @like="mark(post,'likes')" @bookmark="mark(post,'bookmark')" />
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
@@ -249,9 +252,9 @@ onMounted(async()=>{
     <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
     <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
     <div class="actions">
-      <button class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
+      <button v-if="publishingOpen" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
       <template v-if="detail.mine"><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
-      <button v-else-if="settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
+      <button v-else-if="publishingOpen && settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
     </div>
     <div class="section-head subhead"><h2>评论</h2><span class="pill">{{ detail.commentCount }} 条</span></div>
     <p v-if="!detail.comments?.length" class="muted">还没有评论。</p>
@@ -259,12 +262,12 @@ onMounted(async()=>{
       <strong>{{ entry.author }}</strong> <small class="muted">{{ dateLabel(entry.created) }}</small><small v-if="entry.replyAuthor" class="reply-label">回复 {{ entry.replyAuthor }}</small>
       <p class="pre">{{ entry.text }}</p>
       <div class="actions">
-        <button v-if="settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
+        <button v-if="publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
         <a v-if="detail.mine && !entry.mine" class="link" :href="'#plan?post='+detail.id+'&comment='+entry.id">纳入改进计划</a>
         <button v-if="settings.reportsEnabled && !entry.mine" class="link danger" @click="report(detail.id,entry.id)">举报评论</button>
       </div>
     </div>
-    <form v-if="settings.commentsEnabled" @submit.prevent="sendComment">
+    <form v-if="publishingOpen && settings.commentsEnabled" @submit.prevent="sendComment">
       <p v-if="replyTo" class="reply-compose">回复 {{ replyTo.author }} <button type="button" class="link" @click="chooseReply()">取消回复</button></p>
       <label>添加评论<textarea id="comment-input" v-model="comment" rows="2" maxlength="1000" required></textarea></label>
       <button class="primary" :disabled="busy||!comment.trim()">发送评论</button>

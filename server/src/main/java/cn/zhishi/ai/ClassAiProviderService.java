@@ -28,8 +28,12 @@ class ClassAiProviderService {
         )
         """;
     private static final String CONFIGURATION = """
-        SELECT p.provider_user_id, p.protocol, p.endpoint, p.model, p.key_ciphertext, p.enabled, p.generation
-        FROM class_ai_settings p JOIN school_class c ON p.class_id=c.id
+        SELECT p.provider_user_id, p.protocol, p.endpoint, p.model,
+               IF(p.grant_valid,p.key_ciphertext,NULL) AS key_ciphertext,
+               p.enabled AND p.grant_valid AS enabled, p.generation
+        FROM (SELECT s.*, CASE WHEN s.grant_role='ADMIN' OR
+                  (s.grant_role='TEACHER' AND s.grant_member_id IS NOT NULL) THEN TRUE ELSE FALSE END AS grant_valid
+              FROM class_ai_settings s) p JOIN school_class c ON p.class_id=c.id
         JOIN app_user provider ON provider.id=p.provider_user_id
         WHERE c.id=?
         """;
@@ -82,14 +86,22 @@ class ClassAiProviderService {
         }
         connection.requireSafeMetadata(key);
         var stored = new Stored(classId, actor, connection, null, enabled, UUID.randomUUID().toString());
+        var approver=db.row("SELECT role FROM app_user WHERE id=? AND status='ACTIVE' FOR SHARE",actor);
+        Object role=approver.get("role");
+        Object memberId="TEACHER".equals(role) ? db.row("""
+            SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE
+            """,actor,classId).get("id") : null;
         db.run("""
-            INSERT INTO class_ai_settings(class_id,provider_user_id,protocol,endpoint,model,key_ciphertext,enabled,generation)
-            VALUES(?,?,?,?,?,?,?,?) AS incoming
+            INSERT INTO class_ai_settings(class_id,provider_user_id,protocol,endpoint,model,key_ciphertext,enabled,generation,
+                grant_user_id,grant_user_status,grant_role,grant_member_id,grant_member_state)
+            VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?) AS incoming
             ON DUPLICATE KEY UPDATE provider_user_id=incoming.provider_user_id,protocol=incoming.protocol,
                 endpoint=incoming.endpoint,model=incoming.model,key_ciphertext=incoming.key_ciphertext,
-                enabled=incoming.enabled,generation=incoming.generation
+                enabled=incoming.enabled,generation=incoming.generation,
+                grant_user_id=incoming.grant_user_id,grant_user_status=incoming.grant_user_status,
+                grant_role=incoming.grant_role,grant_member_id=incoming.grant_member_id,grant_member_state=incoming.grant_member_state
             """, classId, actor, connection.protocol(), connection.endpoint().toString(), connection.model(),
-                cipher.encrypt(key, stored.aad()), enabled, stored.generation());
+                cipher.encrypt(key, stored.aad()), enabled, stored.generation(),actor,role,memberId,memberId==null?null:"ACTIVE");
         envelopes.invalidate(target(classId));
         return view(actor, classId, workflowReady);
     }
@@ -119,6 +131,7 @@ class ClassAiProviderService {
         response.put("storageReady", cipher.ready());
         response.put("workflowReady", workflowReady);
         response.put("configured", configured);
+        response.put("reconfigurationRequired",stored.filter(row -> row.ciphertext()==null).isPresent());
         response.put("enabled", enabled);
         response.put("usable", workflowReady && configured && enabled
             && db.find(CONFIGURATION + " AND c.status='ACTIVE' AND c.student_api_enabled AND " + PROVIDER_AUTHORIZED, classId).isPresent());
@@ -229,7 +242,7 @@ class ClassAiProviderService {
     private Optional<Stored> active(String student, String classId) {
         if (classId == null) return Optional.empty();
         return db.find(CONFIGURATION + """
-             AND c.status='ACTIVE' AND c.student_api_enabled=TRUE AND p.enabled=TRUE AND EXISTS (
+             AND c.status='ACTIVE' AND c.student_api_enabled=TRUE AND p.enabled=TRUE AND p.grant_valid AND EXISTS (
                 SELECT 1 FROM class_membership member JOIN app_user student ON student.id=member.user_id
                 WHERE member.class_id=c.id AND member.user_id=?
                     AND member.state='ACTIVE' AND student.role='STUDENT' AND student.status='ACTIVE'
@@ -250,7 +263,7 @@ class ClassAiProviderService {
     }
 
     private Optional<String> key(Stored row) {
-        return cipher.decrypt(row.ciphertext(), row.aad());
+        return row.ciphertext()==null ? Optional.empty() : cipher.decrypt(row.ciphertext(), row.aad());
     }
 
     private void lock(String actor, String classId) {

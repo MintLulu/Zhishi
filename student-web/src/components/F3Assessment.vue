@@ -83,7 +83,6 @@ const target = ref('')
 const chatInput = ref('')
 const chatReply = ref<{ message: string; change?: string }>()
 const undo = ref<Undo>()
-const keepReview = ref(false)
 
 const recordPath = '/recitations/' + props.record.id
 const edits = new Map<string, number>()
@@ -199,13 +198,15 @@ async function preassess() {
     }
     feedback.value = reply.feedback || ''
     emit('assessed')
+    const latest: Partial<Record<string, Suggestion>> = {}
     for (const item of Array.isArray(reply.items) ? reply.items : []) {
-      if (!usableSuggestion(item) || suggestions.value[item.knowledgePointId]) continue
+      if (!usableSuggestion(item)) continue
       const id = item.knowledgePointId
-      suggestions.value[id] = item
+      latest[id] = item
       if (!selected.value[id] && (edits.get(id) ?? 0) <= atEdit) setChoice(id, item.result)
     }
-    if (!Object.keys(suggestions.value).length) preassessmentNotice.value = '暂无可用的预评建议，可继续手选。'
+    suggestions.value = latest
+    if (!Object.keys(latest).length) preassessmentNotice.value = '暂无可用的预评建议，可继续手选。'
   } catch (reason) {
     if (isCurrent(requested, token)) handleError(reason, notice => { preassessmentNotice.value = notice })
   } finally {
@@ -293,7 +294,7 @@ function isComplete(record: RecordDetail) {
 async function finish() {
   try {
     const record = await api<RecordDetail>(recordPath + '/complete', 'POST', {
-      revision: revision.value, keepReview: keepReview.value,
+      revision: revision.value,
     })
     if (!active) return
     if (isComplete(record)) emit('completed', record)
@@ -460,7 +461,7 @@ onBeforeUnmount(() => { active = false })
           <button v-if="pendingChoice" type="button" class="secondary" :disabled="busy || conflict" @click="acceptChat">采纳这项建议</button>
         </div>
       </form>
-      <label v-if="record.reviewId" class="checkbox"><input v-model="keepReview" type="checkbox" :disabled="busy" /> 掌握后仍安排下一次复习</label>
+      <p v-if="record.reviewId" class="muted">已掌握的知识点也会安排后续巩固。</p>
       <div class="actions">
         <button type="button" class="secondary" :disabled="busy || conflict || !changed" @click="save()">保存自评</button>
         <button type="button" class="primary" :disabled="busy || conflict || !allSelected" @click="save(true)">确认并完成</button>

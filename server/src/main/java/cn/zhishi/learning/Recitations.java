@@ -463,7 +463,8 @@ public class Recitations {
     @GetMapping("/weak-points")
     public Object weakPoints(@RequestParam(required=false) String classId,@RequestParam(defaultValue="1") int page,
                              @RequestParam(defaultValue="20") int size) {
-        if (classId!=null) scope.require(identifier(classId,"classId"));
+        String classroom=classId==null || classId.isBlank() ? null : identifier(classId,"classId");
+        if (classroom!=null) scope.require(classroom);
         if (page<1 || size<1 || size>100) throw bad("分页参数无效");
         var rows=db.list("""
             WITH latest AS (
@@ -475,13 +476,14 @@ public class Recitations {
                 JOIN recitation r ON r.id=a.recitation_id AND r.version_id=p.version_id
                 JOIN material_version v ON v.id=p.version_id JOIN material m ON m.id=v.material_id
                 WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND m.state<>'DELETED'
-                  AND (? IS NULL AND m.owner_id=r.user_id OR COALESCE(m.class_id,m.context_class_id)=?)
+                  AND (m.owner_id=r.user_id AND (? IS NULL OR (m.class_id IS NULL AND m.context_class_id IS NULL))
+                       OR COALESCE(m.class_id,m.context_class_id)=?)
                   AND (m.owner_id=r.user_id OR (m.state='ACTIVE' AND (m.class_id IS NOT NULL OR m.class_shared)))
             )
             SELECT knowledgePointId,pointText,materialId,materialTitle,versionId,latestResult,lastAssessedAt,lastRecitationId
             FROM latest WHERE rank_no=1 AND latestResult IN ('MISSED','UNSURE')
             ORDER BY lastAssessedAt DESC,knowledgePointId
-            """,viewer().id(),classId,classId);
+            """,viewer().id(),classroom,classroom);
         var items=rows.stream().skip((long)(page-1)*size).limit(size).map(row->{
             row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
             return row;

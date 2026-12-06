@@ -144,6 +144,26 @@ class F3WorkflowIntegrationTest {
         var revoked=request(learner,"GET","/ai/source-preference",null,200);
         assertEquals(classroom,revoked.path("classId").asText());
         assertTrue(revoked.path("eligibleClasses").isEmpty());
+        db.update("""
+            UPDATE class_membership SET state='ACTIVE' WHERE class_id=?
+              AND user_id=(SELECT id FROM app_user WHERE account_norm=?)
+            """,classroom,teacherAccount);
+        var expired=request(teacher,"GET",settings+"/settings",null,200);
+        assertTrue(expired.path("reconfigurationRequired").asBoolean());
+        assertFalse(expired.path("enabled").asBoolean());
+        assertFalse(expired.path("canRetainKey").asBoolean());
+        assertTrue(request(learner,"GET","/ai/source-preference",null,200).path("eligibleClasses").isEmpty());
+        var savedAgain=new java.util.HashMap<>(CONNECTION);
+        savedAgain.put("apiKey",CLASS_KEY);
+        savedAgain.put("enabled",true);
+        request(teacher,"PUT",settings+"/settings",savedAgain,200);
+        assertTrue(request(learner,"POST",path+"/preassessment",Map.of("revision",revision,
+            "source","CLASS","classId",classroom,"classConsent",fresh),200).path("refreshAiSource").asBoolean());
+        db.update("UPDATE app_user SET status='DISABLED' WHERE account_norm=?",teacherAccount);
+        db.update("UPDATE app_user SET status='ACTIVE' WHERE account_norm=?",teacherAccount);
+        assertFalse(request(teacher,"GET",settings+"/settings",null,200).path("enabled").asBoolean());
+        assertTrue(request(learner,"GET","/ai/source-preference",null,200).path("eligibleClasses").isEmpty());
+        assertEquals(before,dify.calls.get());
     }
 
     @Test

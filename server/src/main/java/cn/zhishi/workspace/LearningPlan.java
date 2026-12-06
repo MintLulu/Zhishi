@@ -1,5 +1,7 @@
 package cn.zhishi.workspace;
 
+import static cn.zhishi.social.SocialPolicy.PUBLIC_POST;
+
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
 import cn.zhishi.common.Store;
@@ -63,8 +65,8 @@ public class LearningPlan {
             else db.row("""
                 SELECT c.id FROM comments c JOIN posts p ON p.id=c.post_id
                 WHERE c.id=? AND p.id=? AND p.class_id=? AND p.owner_id=? AND c.owner_id<>?
-                  AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND c.state='ACTIVE' AND c.visibility='PUBLIC'
-                """,comment,post,viewer().cohort(),owner,owner);
+                  AND %s AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked
+                """.formatted(PUBLIC_POST),comment,post,viewer().cohort(),owner,owner);
         }
         LocalDate due=date(input);
         if("EXAM".equals(kind) && due==null) throw bad("考试计划需要日期");

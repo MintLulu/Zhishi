@@ -40,7 +40,7 @@ async function load() {
 
     const [reviewRes, weakRes] = await Promise.allSettled([
       api<Review[]>('/reviews'),
-      api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ classId: session.classId, page: '1', size: '8' })),
+      api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ ...(session.classId ? {classId:session.classId} : {}), page: '1', size: '8' })),
     ])
     if (token !== generation) return
     if (reviewRes.status === 'fulfilled') reviews.value = reviewRes.value
