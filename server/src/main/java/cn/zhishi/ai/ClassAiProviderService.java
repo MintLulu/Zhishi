@@ -56,23 +56,22 @@ class ClassAiProviderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,String> issue(String actor, String classId) {
-        lock(actor, classId);
+        lockManager(actor,classId);
         return envelopes.issue(actor, target(classId));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> saveSealed(String actor, String classId, byte[] wrapper, boolean workflowReady) {
-        lock(actor, classId);
-        return saveLocked(actor, classId, envelopes.open(actor, target(classId), wrapper), workflowReady);
+        String memberId=lockManager(actor,classId);
+        return saveLocked(actor,classId,memberId,envelopes.open(actor,target(classId),wrapper),workflowReady);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> save(String actor, String classId, Map<String,Object> input, boolean workflowReady) {
-        lock(actor, classId);
-        return saveLocked(actor, classId, input, workflowReady);
+        return saveLocked(actor,classId,lockManager(actor,classId),input,workflowReady);
     }
 
-    private Map<String,Object> saveLocked(String actor, String classId, Map<String,Object> input, boolean workflowReady) {
+    private Map<String,Object> saveLocked(String actor, String classId, String memberId, Map<String,Object> input, boolean workflowReady) {
         if (!cipher.ready()) throw new ApiProblem(503, "AI_KEY_STORAGE_UNAVAILABLE", "暂时无法保存 AI 配置");
         if (!SAVE_FIELDS.containsAll(input.keySet()) || !(input.get("enabled") instanceof Boolean enabled)) {
             throw bad("请明确选择是否启用班级共享");
@@ -86,11 +85,6 @@ class ClassAiProviderService {
         }
         connection.requireSafeMetadata(key);
         var stored = new Stored(classId, actor, connection, null, enabled, UUID.randomUUID().toString());
-        var approver=db.row("SELECT role FROM app_user WHERE id=? AND status='ACTIVE' FOR SHARE",actor);
-        Object role=approver.get("role");
-        Object memberId="TEACHER".equals(role) ? db.row("""
-            SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE
-            """,actor,classId).get("id") : null;
         db.run("""
             INSERT INTO class_ai_settings(class_id,provider_user_id,protocol,endpoint,model,key_ciphertext,enabled,generation,
                 grant_user_id,grant_user_status,grant_role,grant_member_id,grant_member_state)
@@ -101,14 +95,14 @@ class ClassAiProviderService {
                 grant_user_id=incoming.grant_user_id,grant_user_status=incoming.grant_user_status,
                 grant_role=incoming.grant_role,grant_member_id=incoming.grant_member_id,grant_member_state=incoming.grant_member_state
             """, classId, actor, connection.protocol(), connection.endpoint().toString(), connection.model(),
-                cipher.encrypt(key, stored.aad()), enabled, stored.generation(),actor,role,memberId,memberId==null?null:"ACTIVE");
+                cipher.encrypt(key, stored.aad()), enabled, stored.generation(),actor,memberId==null?"ADMIN":"TEACHER",memberId,memberId==null?null:"ACTIVE");
         envelopes.invalidate(target(classId));
         return view(actor, classId, workflowReady);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> disable(String actor, String classId, boolean workflowReady) {
-        lock(actor, classId);
+        lockManager(actor,classId);
         db.run("UPDATE class_ai_settings SET enabled=FALSE,generation=? WHERE class_id=? AND enabled=TRUE",
             UUID.randomUUID().toString(), classId);
         envelopes.invalidate(target(classId));
@@ -117,7 +111,7 @@ class ClassAiProviderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> delete(String actor, String classId, boolean workflowReady) {
-        lock(actor, classId);
+        lockManager(actor,classId);
         db.run("DELETE FROM class_ai_settings WHERE class_id=?", classId);
         envelopes.invalidate(target(classId));
         return view(actor, classId, workflowReady);
@@ -153,7 +147,7 @@ class ClassAiProviderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> setStudentAccess(String actor, String classId, boolean enabled) {
-        lock(actor,classId);
+        lockManager(actor,classId);
         int changed=db.run("UPDATE school_class SET student_api_enabled=? WHERE id=? AND student_api_enabled<>?",
             enabled,classId,enabled);
         if (changed>0) {
@@ -266,10 +260,20 @@ class ClassAiProviderService {
         return row.ciphertext()==null ? Optional.empty() : cipher.decrypt(row.ciphertext(), row.aad());
     }
 
-    private void lock(String actor, String classId) {
-        requireManager(actor, classId);
-        db.row("SELECT id FROM school_class WHERE id=? FOR UPDATE", classId);
-        requireManager(actor, classId);
+    // Hold the provider's exact authorization until the class configuration commits.
+    // Administrators have account-wide authority and do not need a membership.
+    private String lockManager(String actor, String classId) {
+        requireManager(actor,classId);
+        db.row("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' FOR UPDATE",classId);
+        var account=db.find("SELECT role FROM app_user WHERE id=? AND status='ACTIVE' AND role IN ('ADMIN','TEACHER') FOR SHARE",
+            actor).orElseThrow(ClassAiProviderService::managerDenied);
+        if ("ADMIN".equals(account.get("role"))) return null;
+        return (String)db.find("SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE",
+            actor,classId).orElseThrow(ClassAiProviderService::managerDenied).get("id");
+    }
+
+    private static ApiProblem managerDenied() {
+        return new ApiProblem(403,"CLASS_ACCESS_DENIED","没有该班级的管理权限");
     }
 
     private void requireManager(String actor, String classId) {
@@ -277,7 +281,7 @@ class ClassAiProviderService {
             SELECT c.id FROM school_class c JOIN app_user provider ON provider.id=?
             WHERE c.id=? AND c.status='ACTIVE' AND
             """ + PROVIDER_AUTHORIZED, actor, classId).isEmpty()) {
-            throw new ApiProblem(403, "CLASS_ACCESS_DENIED", "没有该班级的管理权限");
+            throw managerDenied();
         }
     }
 
