@@ -396,7 +396,7 @@ function rememberRecord(id:string) {
 async function openRecord(data: ApiRecitation, reviewId?:string, discardLocal=true) {
   const item = normalize(data)
   if(reviewId && item.reviewId !== reviewId) throw new Error('这份复述未关联当前复习任务。')
-  if (item.state !== 'COMPLETE' && item.classId && !session.classes.some(c => c.id === item.classId)) {
+  if (item.state !== 'COMPLETE' && (item.materialAccessible === false || (item.materialAccessible === undefined && item.classId && !session.classes.some(c => c.id === item.classId)))) {
     throw new Error('当前无法继续使用这份班级材料。')
   }
   const showAssessments = item.state === 'COMPLETE' || (item.state === 'ASSESS' && item.flow !== f3Flow)
@@ -539,20 +539,30 @@ function appendVoice(transcript:string) {
   editText()
 }
 async function exportRecitation() {
-  const item=record.value
-  if (!item || item.state !== 'COMPLETE') return
+  const selected = record.value
+  if (!selected || selected.state !== 'COMPLETE') return
   exporting.value=true
   error.value=''
   try {
-    const followups=await api<{question:string;answer:string}[]>('/recitations/'+item.id+'/follow-up')
-    const assessed=pointList.value.map(point=>'- '+point.pointText+'：'+(options.find(option=>option.value===ratings.value[point.id])?.label||''))
-    const answered=followups.filter(prompt=>prompt.answer).map(prompt=>'### '+prompt.question+'\n\n'+prompt.answer)
-    const markdown=['# '+item.title,'材料版本：'+item.version,'## 我的复述',item.text,...(item.mode === 'CHALLENGE' && item.supplementBody ? ['## 看词后的补充',item.supplementBody] : []),
+    const snapshot = await api<ApiRecitation & {followups?:{question:string;answer?:string|null}[]}>('/recitations/'+selected.id+'/export')
+    if (record.value?.id !== selected.id) return
+    const item = normalize(snapshot)
+    const entries = item.assessmentItems ?? []
+    const pointName = (i:number) => item.points?.[i] || '知识点 '+(i+1)
+    const ratingName = (value:string) => options.find(option=>option.value === value)?.label || value
+    const assessed = entries.map((entry,i) => '- '+pointName(i)+'：'+ratingName(entry.result))
+    const suggestions = (item.aiResult?.preassessment?.items ?? []).flatMap(s => {
+      const index = entries.findIndex(entry => entry.knowledgePointId === s.knowledgePointId)
+      return index < 0 ? [] : ['- '+pointName(index)+'：'+ratingName(s.result)+' · '+s.reason]
+    })
+    const prompts = (snapshot.followups ?? []).map(q => '### '+q.question+'\n\n'+(q.answer || '未作答'))
+    const chats = (item.aiResult?.chats ?? []).map(c => '提问：'+c.question+'\n\n回复：'+c.message)
+    const markdown = ['# '+item.title,'材料版本：'+item.version,'## 我的复述',item.text,
+      ...(item.supplementBody ? ['## 看词后的补充',item.supplementBody] : []),
       ...(item.aiResult?.preassessment?.feedback ? ['## AI 检验结果',item.aiResult.preassessment.feedback] : []),
-      ...(item.aiResult?.preassessment?.items ?? []).map(v => 'AI 建议 · '+(pointList.value.find(p=>p.id===v.knowledgePointId)?.pointText ?? '知识点')+'：'+(options.find(o=>o.value===v.result)?.label ?? v.result)+' — '+v.reason),
-      ...(item.aiResult?.chats ?? []).map(c => '提问：'+c.question+'\n\n回复：'+c.message),
-      '## 知识点自评',assessed.join('\n'),
-      ...(answered.length?['## 追问训练',answered.join('\n\n')]:[])].join('\n\n')
+      ...(suggestions.length ? ['## AI 逐点建议',suggestions.join('\n')] : []),
+      ...(chats.length ? ['## 单点讨论',chats.join('\n\n')] : []),
+      '## 最终自评',assessed.join('\n'),...(prompts.length ? ['## 追问训练',prompts.join('\n\n')] : [])].join('\n\n')
     const url=URL.createObjectURL(new Blob([markdown],{type:'text/markdown;charset=utf-8'}))
     const link=document.createElement('a')
     link.href=url;link.download=item.title.replace(/[\\/:*?"<>|]/g,'_')+'-复述.md'
