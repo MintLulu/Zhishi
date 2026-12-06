@@ -43,14 +43,17 @@ const mustChange = computed(() => session.user?.mustChangePassword === true)
 const forced = ref({ current: '', next: '', confirm: '', busy: false, error: '' })
 // 小眼睛：强制改密页逐框独立切换明文/密文
 const forcedVisible = ref({ current: false, next: false, confirm: false })
+// 登录/注册框密码也支持小眼睛切换明文/密文
+const loginVisible = ref(false)
 async function forcedChange() {
   forced.value.error = ''
-  if (forced.value.next.length < 8) { forced.value.error = '新密码至少 8 个字符'; return }
-  if (forced.value.next !== forced.value.confirm) { forced.value.error = '两次输入的新密码不一致'; return }
   forced.value.busy = true
   try {
-    // 后端会撤销全部旧会话并返回新会话，必须 signIn 接住；改密成功后标志位自动清除
-    signIn(await api<Session>('/auth/password', 'PUT', { oldPassword: forced.value.current, newPassword: forced.value.next }))
+    // 后端会撤销全部旧会话并返回新会话，必须 signIn 接住；改密成功后标志位自动清除。
+    // 校验顺序由服务端保证：原密码错误最优先，其次新密码格式，最后两次一致
+    signIn(await api<Session>('/auth/password', 'PUT', {
+      oldPassword: forced.value.current, newPassword: forced.value.next, confirmPassword: forced.value.confirm,
+    }))
     forced.value = { current: '', next: '', confirm: '', busy: false, error: '' }
     // 改密前 classes/mine 曾被 403 拦下，留下过期报错；新会话已恢复权限，清掉旧错误并重新加载班级
     classesFailed.value = false
@@ -163,7 +166,7 @@ function switchClass(event: Event) {
       <p>检测到你的密码刚被重置。为了账号安全，请先设置自己的新密码，再进入学习空间。</p>
       <form class="auth-form" @submit.prevent="forcedChange">
         <label>当前密码<span class="pwd-field"><input v-model="forced.current" required :type="forcedVisible.current ? 'text' : 'password'" autocomplete="current-password" placeholder="教师重置的默认密码" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.current ? '隐藏当前密码' : '显示当前密码'" @click="forcedVisible.current = !forcedVisible.current"><EyeOff v-if="forcedVisible.current" :size="16" /><Eye v-else :size="16" /></button></span></label>
-        <label>新密码<span class="pwd-field"><input v-model="forced.next" required :type="forcedVisible.next ? 'text' : 'password'" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.next ? '隐藏新密码' : '显示新密码'" @click="forcedVisible.next = !forcedVisible.next"><EyeOff v-if="forcedVisible.next" :size="16" /><Eye v-else :size="16" /></button></span></label>
+        <label>新密码<span class="pwd-field"><input v-model="forced.next" required :type="forcedVisible.next ? 'text' : 'password'" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.next ? '隐藏新密码' : '显示新密码'" @click="forcedVisible.next = !forcedVisible.next"><EyeOff v-if="forcedVisible.next" :size="16" /><Eye v-else :size="16" /></button></span></label>
         <label>确认新密码<span class="pwd-field"><input v-model="forced.confirm" required :type="forcedVisible.confirm ? 'text' : 'password'" autocomplete="new-password" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="forcedVisible.confirm = !forcedVisible.confirm"><EyeOff v-if="forcedVisible.confirm" :size="16" /><Eye v-else :size="16" /></button></span></label>
         <p v-if="forced.error" class="error" role="alert">{{ forced.error }}</p>
         <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并进入学习空间' }} <ArrowRight :size="16" /></button>

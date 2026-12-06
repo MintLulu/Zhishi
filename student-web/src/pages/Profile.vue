@@ -37,10 +37,9 @@ async function act(work:()=>Promise<void>) {
 }
 function updateProfile() {return act(async()=>{setUser(await api<UserProfile>('/profile','PUT',{name:name.value}));notice.value='个人信息已保存'})}
 function changePassword(){return act(async()=>{
-  if(passwords.value.newPassword.length<8) throw new Error('新密码至少 8 个字符')
-  if(passwords.value.newPassword!==passwords.value.confirmPassword) throw new Error('两次输入的新密码不一致')
-  const {oldPassword,newPassword}=passwords.value
-  signIn(await api<Session>('/auth/password','PUT',{oldPassword,newPassword}))
+  // 校验顺序由服务端保证：原密码错误最优先，其次新密码格式，最后两次一致
+  const {oldPassword,newPassword,confirmPassword}=passwords.value
+  signIn(await api<Session>('/auth/password','PUT',{oldPassword,newPassword,confirmPassword}))
   passwords.value={oldPassword:'',newPassword:'',confirmPassword:''}
   pwdVisible.value={old:false,next:false,confirm:false}
   notice.value='密码已更新，其他会话已退出'
@@ -84,7 +83,7 @@ async function revoke() {
     <section class="panel settings-panel"><div class="section-head"><h2>账号设置</h2><span class="motion-icon blue"><PenLine :size="18" /></span></div>
       <form @submit.prevent="updateProfile"><label>账号<input :value="session.user?.username" readonly /></label><label>昵称<input v-model.trim="name" required maxlength="60" /></label><button class="primary" :disabled="busy">保存信息</button></form>
       <div class="section-head subhead"><h2>修改密码</h2></div>
-      <form @submit.prevent="changePassword"><label>原密码<span class="pwd-field"><input v-model="passwords.oldPassword" :type="pwdVisible.old ? 'text' : 'password'" autocomplete="current-password" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.old ? '隐藏原密码' : '显示原密码'" @click="pwdVisible.old = !pwdVisible.old"><EyeOff v-if="pwdVisible.old" :size="16" /><Eye v-else :size="16" /></button></span></label><label>新密码<span class="pwd-field"><input v-model="passwords.newPassword" :type="pwdVisible.next ? 'text' : 'password'" autocomplete="new-password" minlength="8" maxlength="72" placeholder="至少 8 个字符" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.next ? '隐藏新密码' : '显示新密码'" @click="pwdVisible.next = !pwdVisible.next"><EyeOff v-if="pwdVisible.next" :size="16" /><Eye v-else :size="16" /></button></span></label><label>确认新密码<span class="pwd-field"><input v-model="passwords.confirmPassword" :type="pwdVisible.confirm ? 'text' : 'password'" autocomplete="new-password" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="pwdVisible.confirm = !pwdVisible.confirm"><EyeOff v-if="pwdVisible.confirm" :size="16" /><Eye v-else :size="16" /></button></span></label><button class="secondary" :disabled="busy">修改密码</button></form>
+      <form @submit.prevent="changePassword"><label>原密码<span class="pwd-field"><input v-model="passwords.oldPassword" :type="pwdVisible.old ? 'text' : 'password'" autocomplete="current-password" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.old ? '隐藏原密码' : '显示原密码'" @click="pwdVisible.old = !pwdVisible.old"><EyeOff v-if="pwdVisible.old" :size="16" /><Eye v-else :size="16" /></button></span></label><label>新密码<span class="pwd-field"><input v-model="passwords.newPassword" :type="pwdVisible.next ? 'text' : 'password'" autocomplete="new-password" maxlength="72" placeholder="至少 8 个字符" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.next ? '隐藏新密码' : '显示新密码'" @click="pwdVisible.next = !pwdVisible.next"><EyeOff v-if="pwdVisible.next" :size="16" /><Eye v-else :size="16" /></button></span></label><label>确认新密码<span class="pwd-field"><input v-model="passwords.confirmPassword" :type="pwdVisible.confirm ? 'text' : 'password'" autocomplete="new-password" required /><button type="button" class="pwd-eye" :aria-label="pwdVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="pwdVisible.confirm = !pwdVisible.confirm"><EyeOff v-if="pwdVisible.confirm" :size="16" /><Eye v-else :size="16" /></button></span></label><button class="secondary" :disabled="busy">修改密码</button></form>
       <div class="section-head subhead"><h2>学习偏好</h2></div>
       <form @submit.prevent="saveSettings">
         <div class="field-pair"><label>主题<select v-model="settings.theme" aria-label="主题"><option value="SYSTEM">跟随系统</option><option value="LIGHT">浅色</option><option value="DARK">深色</option></select></label>

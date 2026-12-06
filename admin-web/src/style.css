@@ -132,6 +132,51 @@ button { font: inherit; cursor: pointer; }
 /* 修改密码弹窗按钮排布与成功提示 */
 .pwd-actions { display:flex; justify-content:flex-end; align-items:center; gap:14px; margin-top:8px; }
 .pwd-ok { color:#0b706a; font-weight:650; }
+/* 密码被重置后的强制改密引导 */
+.pwd-forced-notice {
+  margin: 0 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.08);
+  border: 1px solid rgba(244, 63, 94, 0.22);
+  color: #b42334;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* 顶栏当前班级入班码（点击复制） */
+.join-code {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 10px;
+  border: 1px dashed rgba(18, 38, 56, 0.22);
+  border-radius: 9px;
+  background: rgba(11, 112, 106, 0.06);
+  color: #095c57; font-size: 12.5px; font-weight: 550;
+  cursor: copy;
+  transition: background .14s ease, border-color .14s ease;
+}
+.join-code:hover { background: rgba(11, 112, 106, 0.12); border-color: rgba(11, 112, 106, 0.4); }
+.join-code strong { font-weight: 700; letter-spacing: 0.4px; }
+@media (max-width: 760px) { .join-code { display: none; } }
+
+/* 超管为管理员分配班级的勾选列表 */
+.assign-list {
+  display: grid; gap: 6px;
+  max-height: 300px; overflow-y: auto;
+  margin: 10px 0 14px;
+  padding: 4px;
+  border: 1px solid rgba(18, 38, 56, 0.1);
+  border-radius: 10px;
+}
+.assign-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.assign-row:hover { background: rgba(11, 112, 106, 0.06); }
+.assign-name { flex: 1; min-width: 0; }
 
 /* 登录页返回学生端链接 */
 .auth-student-link { display:block; width:fit-content; margin:6px auto 0; font-size:13px; }

@@ -1,6 +1,7 @@
 package cn.zhishi.account;
 
 import static cn.zhishi.common.ApiSupport.*;
+import static cn.zhishi.core.Api.bad;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -118,11 +119,18 @@ public class AuthService {
         if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("oldPassword","UTF-8 编码最多 72 字节");
         }
-        String newPassword=password(Map.of("password",raw(input,"newPassword")));
         var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
         String currentHash=(String)user.get("password_hash");
+        // 先校验原密码，再校验新密码格式与两次一致：错误提示优先级与用户感知一致（原密码错误最优先）
         if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
             throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
+        }
+        String newPassword=raw(input,"newPassword");
+        if (newPassword.length()<8 || newPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
+            throw bad("新密码至少 8 个字符，UTF-8 编码最多 72 字节");
+        }
+        if (input.get("confirmPassword") instanceof String confirm && !newPassword.equals(confirm)) {
+            throw bad("两次输入的新密码不一致");
         }
         String encoded=passwords.encode(newPassword);
         return tx.execute(status -> {

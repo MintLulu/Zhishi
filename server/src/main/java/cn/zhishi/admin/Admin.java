@@ -34,7 +34,14 @@ public class Admin {
     @GetMapping("/classes")
     public Object classes() {
         String role=viewer().role();
-        if ("ADMIN".equals(role)||"SUPER_ADMIN".equals(role)) return db.list("SELECT id,name FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+        if ("SUPER_ADMIN".equals(role))
+            return db.list("SELECT id,name,join_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+        if ("ADMIN".equals(role))
+            // 普通管理员只看到被分配的班级（多对多授权见 admin_class 表）
+            return db.list("""
+                SELECT c.id,c.name,c.join_code AS joinCode FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
+                WHERE ac.admin_id=? AND c.status='ACTIVE' ORDER BY c.name,c.id
+                """,viewer().id());
         return db.list("""
             SELECT c.id,c.name FROM school_class c JOIN class_membership m ON m.class_id=c.id
             WHERE m.user_id=? AND m.state='ACTIVE' AND m.member_role='TEACHER' AND c.status='ACTIVE' ORDER BY c.name,c.id
@@ -46,7 +53,7 @@ public class Admin {
     public Object allClasses() {
         requireSuper();
         return db.list("""
-            SELECT id,name,status,created_at AS createdAt FROM school_class ORDER BY status DESC,name,id
+            SELECT id,name,join_code AS joinCode,status,created_at AS createdAt FROM school_class ORDER BY status DESC,name,id
             """).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 return row;
@@ -158,6 +165,16 @@ public class Admin {
     @GetMapping("/admins")
     public Object admins() {
         requireSuper();
+        Map<String,List<String>> assignedNames=new HashMap<>();
+        Map<String,List<String>> assignedIds=new HashMap<>();
+        for (var link : db.list("""
+                SELECT ac.admin_id,ac.class_id,c.name FROM admin_class ac JOIN school_class c ON c.id=ac.class_id
+                ORDER BY c.name,c.id
+                """)) {
+            String adminId=""+link.get("admin_id");
+            assignedNames.computeIfAbsent(adminId,key->new ArrayList<String>()).add(""+link.get("name"));
+            assignedIds.computeIfAbsent(adminId,key->new ArrayList<String>()).add(""+link.get("class_id"));
+        }
         return db.list("""
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,
                 a.status='ACTIVE' AS enabled,a.must_change_password AS mustChangePassword,
@@ -165,6 +182,8 @@ public class Admin {
             FROM app_user a WHERE a.role IN ('ADMIN','SUPER_ADMIN') ORDER BY a.created_at,a.id
             """).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
+                row.put("classNames",assignedNames.getOrDefault(""+row.get("id"),List.of()));
+                row.put("classIds",assignedIds.getOrDefault(""+row.get("id"),List.of()));
                 return db.booleans(row,"enabled","mustChangePassword");
             }).toList();
     }
@@ -225,6 +244,23 @@ public class Admin {
         return ok();
     }
 
+    /** 超管为普通管理员分配可管理的班级（多对多），整表替换式保存 */
+    @PutMapping("/admins/{id}/classes")
+    @Transactional
+    public Object assignClasses(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        requireSuper();
+        db.row("SELECT id FROM app_user WHERE id=? AND role='ADMIN' FOR UPDATE",id);
+        if (!(input.get("classIds") instanceof List<?> rawList)) throw bad("请指定要分配的班级列表");
+        List<String> classIds=rawList.stream().map(String::valueOf).map(String::strip)
+            .filter(item->!item.isEmpty()).distinct().toList();
+        for (String classId : classIds) db.row("SELECT id FROM school_class WHERE id=?",classId);
+        db.run("DELETE FROM admin_class WHERE admin_id=?",id);
+        for (String classId : classIds) db.run("INSERT INTO admin_class(admin_id,class_id) VALUES(?,?)",id,classId);
+        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            viewer().id(),"ADMIN_CLASS_ASSIGN",id,"设置可管理班级，共 "+classIds.size()+" 个",viewer().cohort());
+        return ok();
+    }
+
     @PostMapping("/classes")
     @Transactional
     public Object createClass(@RequestBody Map<String,Object> input) {
@@ -234,8 +270,8 @@ public class Admin {
             ? custom.strip().toUpperCase() : joinCode();
         String id=UUID.randomUUID().toString();
         try {
-            db.run("INSERT INTO school_class(id,name,class_code_hash,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
-                id,name,Tokens.sha256(code));
+            db.run("INSERT INTO school_class(id,name,class_code_hash,join_code,join_policy,status) VALUES(?,?,?,?,'OPEN','ACTIVE')",
+                id,name,Tokens.sha256(code),code);
         } catch (DataIntegrityViolationException e) {
             throw conflict("入班码已被使用，请换一个");
         }
@@ -257,12 +293,12 @@ public class Admin {
         }
         if (input.get("joinCode") instanceof String custom && !custom.isBlank()) {
             newCode=custom.strip().toUpperCase();
-            db.run("UPDATE school_class SET class_code_hash=? WHERE id=?",Tokens.sha256(newCode),classId);
+            db.run("UPDATE school_class SET class_code_hash=?,join_code=? WHERE id=?",Tokens.sha256(newCode),newCode,classId);
             changed=true;
         }
         if (Boolean.TRUE.equals(input.get("resetJoinCode"))) {
             newCode=joinCode();
-            db.run("UPDATE school_class SET class_code_hash=? WHERE id=?",Tokens.sha256(newCode),classId);
+            db.run("UPDATE school_class SET class_code_hash=?,join_code=? WHERE id=?",Tokens.sha256(newCode),newCode,classId);
             changed=true;
         }
         if (input.get("status") instanceof String status && List.of("ACTIVE","DISABLED").contains(status)

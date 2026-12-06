@@ -20,7 +20,7 @@ export type Session = {
   expiresIn: number
   user: UserProfile
 }
-export type Classroom = { id: string; name: string }
+export type Classroom = { id: string; name: string; joinCode?: string }
 export type Membership = { membershipId: string; class: Classroom; memberRole: string; state: string; joinedAt: string }
 export type Page<T> = { items: T[]; page: number; size: number; total: number }
 
