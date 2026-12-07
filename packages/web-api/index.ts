@@ -203,14 +203,16 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
   }
 
   async function responseError(response: Response, body?: Partial<Envelope>) {
-    const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
+    const payload = body ?? await response.json().catch(() => null)
+    const error: Partial<Envelope> = payload && typeof payload === 'object' ? payload : {}
     // 后端 details 携带"哪个字段、什么原因"，优先展示具体原因，避免笼统的"请求参数不合法"
-    const detail = error.details?.find(item => item.reason)
+    const details = Array.isArray(error.details) ? error.details : []
+    const detail = details.find(item => typeof item?.reason === 'string' && item.reason)
     const specific = detail ? `${fieldLabels[detail.field] ?? detail.field}：${detail.reason}` : undefined
     return new RequestError(
       response.status,
       specific || (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
-      error.code, error.details, error.requestId,
+      error.code, details, error.requestId ?? response.headers.get('X-Request-Id') ?? undefined,
     )
   }
 
