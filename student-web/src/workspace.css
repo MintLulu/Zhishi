@@ -223,6 +223,12 @@ input:focus, textarea:focus, select:focus {
 [data-theme=dark] .timer-stage { background: #182b36; }
 [data-theme=dark] .notice { background: #1c3f38; color: #c6f6e3; border-color: #2d6256; }
 [data-theme=dark] .error { background: #4a2634; color: #f8d2df; border-color: #6b394b; }
+html[data-theme=dark] .workspace .warn-banner {
+  background: #3b2e1a;
+  border-color: #7a5b2d;
+  color: #ffe0a3;
+}
+html[data-theme=dark] .workspace .points-chip-list li { color: var(--ink); }
 html[data-theme=dark] .workspace :is(.workbench-pane, .follow-up-deck, .assess-summary, .assessment-card, .points-preview, .kp-card, .weak-draft-card, .entry, .card-face) {
   background: #1a2934;
   border-color: var(--line);
