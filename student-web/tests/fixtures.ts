@@ -27,6 +27,17 @@ export async function joinClass(page: Page) {
   await expect(page.getByRole('navigation', {name: '学习导航'})).toBeVisible()
   return data.class
 }
+export async function openLibraryMaterialImport(page: Page, courseTitle: string, chapterTitle: string) {
+  await page.getByRole('link', {name:'知识库', exact:true}).click()
+  await page.getByRole('button', {name:'新建课程'}).click()
+  await page.getByLabel('标题', {exact:true}).fill(courseTitle)
+  await page.getByRole('button', {name:'保存', exact:true}).click()
+  await page.getByRole('button', {name:'新建章节'}).click()
+  await page.getByLabel('标题', {exact:true}).fill(chapterTitle)
+  await page.getByRole('button', {name:'保存', exact:true}).click()
+  await page.getByRole('button', {name:'导入材料', exact:true}).click()
+  return page.getByRole('dialog', {name:'导入材料'})
+}
 function bearer(token: string) { return { Authorization: 'Bearer ' + token } }
 function scoped(token: string, classId: string): Scope {
   return { classId, headers: {...bearer(token), 'X-Class-Id': classId} }

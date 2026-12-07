@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, openLibraryMaterialImport } from './fixtures'
 
 test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点转闪卡与3D闪卡刷题', async ({ page }) => {
   const run = Math.random().toString(36).slice(2, 9)
@@ -12,14 +12,13 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   await page.getByRole('button', { name: '注册并登录' }).click()
   await joinClass(page)
 
-  await page.getByRole('link', { name: '知识复述', exact: true }).click()
-  await page.getByRole('button', { name: '添加材料' }).click()
-  const modal = page.getByRole('dialog', { name: '添加课程材料' })
-  await modal.getByLabel('材料标题').fill(title)
+  const modal = await openLibraryMaterialImport(page, '工作台课程 '+run, '知识点练习')
+  await page.locator('input[type=file]').setInputFiles({name:title+'.md',mimeType:'text/markdown',buffer:Buffer.from('# '+title+'\n- 通过哈希函数映射键到桶。\n- 冲突可用**链地址法**解决。')})
   await modal.getByLabel('材料正文').fill('# 哈希表核心\n- 通过哈希函数映射键到桶。\n- 冲突可用**链地址法**解决。')
   await modal.getByLabel('知识点提取方式').selectOption('AUTO')
-  await modal.getByRole('button', { name: '保存材料' }).click()
+  await modal.getByRole('button', { name: '导入并保存' }).click()
   await expect(modal).toBeHidden()
+  await page.getByRole('link', {name:'关键词与知识点',exact:true}).click()
 
   // Visual card-based KnowledgePointEditor
   await page.getByRole('button', { name: '维护知识点', exact: true }).click()
