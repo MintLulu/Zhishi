@@ -27,6 +27,17 @@ export async function joinClass(page: Page) {
   await expect(page.getByRole('navigation', {name: '学习导航'})).toBeVisible()
   return data.class
 }
+export async function openLibraryMaterialImport(page: Page, courseTitle: string, chapterTitle: string) {
+  await page.getByRole('link', {name:'知识库', exact:true}).click()
+  await page.getByRole('button', {name:'新建课程'}).click()
+  await page.getByLabel('标题', {exact:true}).fill(courseTitle)
+  await page.getByRole('button', {name:'保存', exact:true}).click()
+  await page.getByRole('button', {name:'新建章节'}).click()
+  await page.getByLabel('标题', {exact:true}).fill(chapterTitle)
+  await page.getByRole('button', {name:'保存', exact:true}).click()
+  await page.getByRole('button', {name:'导入材料', exact:true}).click()
+  return page.getByRole('dialog', {name:'导入材料'})
+}
 function bearer(token: string) { return { Authorization: 'Bearer ' + token } }
 function scoped(token: string, classId: string): Scope {
   return { classId, headers: {...bearer(token), 'X-Class-Id': classId} }
@@ -67,17 +78,4 @@ export async function completeRecitation(request: APIRequestContext, headers: Sc
   await api(request, '/recitations/'+id+'/assessments', 'PUT', {items:points.map(point=>({knowledgePointId:point.id,result:'MASTERED'}))}, headers)
   await api(request, '/recitations/'+id+'/complete', 'POST', undefined, headers)
   return id
-}
-
-export async function openLibraryImport(page: Page, courseName: string) {
-  await page.getByRole('link', {name:'知识库',exact:true}).click()
-  await page.getByRole('button', {name:'新建课程',exact:true}).click()
-  let dialog = page.getByRole('dialog', {name:'新建课程'})
-  await dialog.getByLabel('标题', {exact:true}).fill(courseName)
-  await dialog.getByRole('button', {name:'保存',exact:true}).click()
-  await page.getByRole('button', {name:'新建章节',exact:true}).click()
-  dialog = page.getByRole('dialog', {name:'新建章节'})
-  await dialog.getByLabel('标题', {exact:true}).fill('练习材料')
-  await dialog.getByRole('button', {name:'保存',exact:true}).click()
-  await page.getByRole('button', {name:'导入材料',exact:true}).click()
 }

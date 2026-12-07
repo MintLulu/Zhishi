@@ -21,7 +21,9 @@ class ClassAiProviderService {
     private static final Set<String> SAVE_FIELDS = Set.of("protocol", "endpoint", "model", "apiKey", "enabled");
     private static final String PROVIDER_AUTHORIZED = """
         provider.status='ACTIVE' AND (
-            provider.role='ADMIN' OR (provider.role='TEACHER' AND EXISTS (
+            provider.role='SUPER_ADMIN' OR (provider.role='ADMIN' AND EXISTS (
+                SELECT 1 FROM admin_class ac WHERE ac.class_id=c.id AND ac.admin_id=provider.id
+            )) OR (provider.role='TEACHER' AND EXISTS (
                 SELECT 1 FROM class_membership teacher WHERE teacher.class_id=c.id
                     AND teacher.user_id=provider.id AND teacher.state='ACTIVE'
             ))
@@ -31,7 +33,8 @@ class ClassAiProviderService {
         SELECT p.provider_user_id, p.protocol, p.endpoint, p.model,
                IF(p.grant_valid,p.key_ciphertext,NULL) AS key_ciphertext,
                p.enabled AND p.grant_valid AS enabled, p.generation
-        FROM (SELECT s.*, CASE WHEN s.grant_role='ADMIN' OR
+        FROM (SELECT s.*, CASE WHEN s.grant_role='SUPER_ADMIN' OR
+                  (s.grant_role='ADMIN' AND s.grant_admin_class_id IS NOT NULL) OR
                   (s.grant_role='TEACHER' AND s.grant_member_id IS NOT NULL) THEN TRUE ELSE FALSE END AS grant_valid
               FROM class_ai_settings s) p JOIN school_class c ON p.class_id=c.id
         JOIN app_user provider ON provider.id=p.provider_user_id
@@ -62,8 +65,8 @@ class ClassAiProviderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String,Object> saveSealed(String actor, String classId, byte[] wrapper, boolean workflowReady) {
-        String memberId=lockManager(actor,classId);
-        return saveLocked(actor,classId,memberId,envelopes.open(actor,target(classId),wrapper),workflowReady);
+        var grant=lockManager(actor,classId);
+        return saveLocked(actor,classId,grant,envelopes.open(actor,target(classId),wrapper),workflowReady);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -71,7 +74,7 @@ class ClassAiProviderService {
         return saveLocked(actor,classId,lockManager(actor,classId),input,workflowReady);
     }
 
-    private Map<String,Object> saveLocked(String actor, String classId, String memberId, Map<String,Object> input, boolean workflowReady) {
+    private Map<String,Object> saveLocked(String actor, String classId, ManagerGrant grant, Map<String,Object> input, boolean workflowReady) {
         if (!cipher.ready()) throw new ApiProblem(503, "AI_KEY_STORAGE_UNAVAILABLE", "暂时无法保存 AI 配置");
         if (!SAVE_FIELDS.containsAll(input.keySet()) || !(input.get("enabled") instanceof Boolean enabled)) {
             throw bad("请明确选择是否启用班级共享");
@@ -87,15 +90,18 @@ class ClassAiProviderService {
         var stored = new Stored(classId, actor, connection, null, enabled, UUID.randomUUID().toString());
         db.run("""
             INSERT INTO class_ai_settings(class_id,provider_user_id,protocol,endpoint,model,key_ciphertext,enabled,generation,
-                grant_user_id,grant_user_status,grant_role,grant_member_id,grant_member_state)
-            VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?) AS incoming
+                grant_user_id,grant_user_status,grant_role,grant_member_id,grant_member_state,grant_admin_id,grant_admin_class_id)
+            VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?) AS incoming
             ON DUPLICATE KEY UPDATE provider_user_id=incoming.provider_user_id,protocol=incoming.protocol,
                 endpoint=incoming.endpoint,model=incoming.model,key_ciphertext=incoming.key_ciphertext,
                 enabled=incoming.enabled,generation=incoming.generation,
                 grant_user_id=incoming.grant_user_id,grant_user_status=incoming.grant_user_status,
-                grant_role=incoming.grant_role,grant_member_id=incoming.grant_member_id,grant_member_state=incoming.grant_member_state
+                grant_role=incoming.grant_role,grant_member_id=incoming.grant_member_id,grant_member_state=incoming.grant_member_state,
+                grant_admin_id=incoming.grant_admin_id,grant_admin_class_id=incoming.grant_admin_class_id
             """, classId, actor, connection.protocol(), connection.endpoint().toString(), connection.model(),
-                cipher.encrypt(key, stored.aad()), enabled, stored.generation(),actor,memberId==null?"ADMIN":"TEACHER",memberId,memberId==null?null:"ACTIVE");
+                cipher.encrypt(key, stored.aad()), enabled, stored.generation(), actor,
+                grant.role(), grant.memberId(), grant.memberId()==null?null:"ACTIVE",
+                grant.adminClassId()==null?null:actor, grant.adminClassId());
         envelopes.invalidate(target(classId));
         return view(actor, classId, workflowReady);
     }
@@ -261,15 +267,26 @@ class ClassAiProviderService {
     }
 
     // Hold the provider's exact authorization until the class configuration commits.
-    // Administrators have account-wide authority and do not need a membership.
-    private String lockManager(String actor, String classId) {
+    private ManagerGrant lockManager(String actor, String classId) {
         requireManager(actor,classId);
         db.row("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' FOR UPDATE",classId);
-        var account=db.find("SELECT role FROM app_user WHERE id=? AND status='ACTIVE' AND role IN ('ADMIN','TEACHER') FOR SHARE",
-            actor).orElseThrow(ClassAiProviderService::managerDenied);
-        if ("ADMIN".equals(account.get("role"))) return null;
-        return (String)db.find("SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE",
-            actor,classId).orElseThrow(ClassAiProviderService::managerDenied).get("id");
+        var account=db.find("SELECT role FROM app_user WHERE id=? AND status='ACTIVE' FOR SHARE",actor)
+            .orElseThrow(ClassAiProviderService::managerDenied);
+        String role=(String)account.get("role");
+        return switch (role) {
+            case "SUPER_ADMIN" -> new ManagerGrant(role,null,null);
+            case "ADMIN" -> {
+                var assignment=db.find("SELECT class_id FROM admin_class WHERE admin_id=? AND class_id=? FOR SHARE",actor,classId)
+                    .orElseThrow(ClassAiProviderService::managerDenied);
+                yield new ManagerGrant(role,null,(String)assignment.get("class_id"));
+            }
+            case "TEACHER" -> {
+                var member=db.find("SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE",actor,classId)
+                    .orElseThrow(ClassAiProviderService::managerDenied);
+                yield new ManagerGrant(role,(String)member.get("id"),null);
+            }
+            default -> throw managerDenied();
+        };
     }
 
     private static ApiProblem managerDenied() {
@@ -292,6 +309,8 @@ class ClassAiProviderService {
     private static String consentBinding(String student, String recordId) {
         return String.join("\n", "class-ai-consent", student, recordId);
     }
+
+    private record ManagerGrant(String role, String memberId, String adminClassId) {}
 
     record ClassChoice(String provider, String generation) {}
 

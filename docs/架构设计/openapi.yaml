@@ -10361,7 +10361,7 @@ paths:
       tags: [AI]
       operationId: putClassAiSettings
       summary: 用安全渠道保存并选择是否启用班级设置
-      description: 活动班级的有效任教教师或有管理权的管理员可操作。协议和地址必须是官方预设，只允许密钥提供人留空保留。
+      description: 超级管理员、有该班级分配记录的普通管理员或本班有效教师可操作。协议和地址限官方预设。撤销辖班或成员资格后需重新提供密钥。
       requestBody:
         required: true
         content:

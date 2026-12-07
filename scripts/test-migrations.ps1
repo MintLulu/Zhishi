@@ -64,16 +64,16 @@ BEGIN
     BEGIN
         DECLARE CONTINUE HANDLER FOR 1062 SET rejected = TRUE;
         INSERT INTO app_user (id, account_norm, display_name, password_hash, role)
-        VALUES ('admin-two', 'admin-two', '超级管理员', 'fixture-only', 'ADMIN');
+        VALUES ('admin-two', 'admin-two', '超级管理员', 'fixture-only', 'SUPER_ADMIN');
     END;
-    CALL assert_schema(rejected, 'Allowed a second administrator');
+    CALL assert_schema(rejected, 'Allowed a second super administrator');
 
     SET rejected = FALSE;
     BEGIN
         DECLARE CONTINUE HANDLER FOR 3819 SET rejected = TRUE;
         UPDATE app_user SET display_name = 'New nickname' WHERE id = 'admin';
     END;
-    CALL assert_schema(rejected, 'Allowed changing the administrator nickname');
+    CALL assert_schema(rejected, 'Allowed changing the super administrator nickname');
 
     SET rejected = FALSE;
     BEGIN
@@ -128,7 +128,9 @@ CALL assert_schema(
 );
 
 INSERT INTO app_user (id, account_norm, display_name, password_hash, role)
-VALUES ('admin', 'admin', '超级管理员', 'fixture-only', 'ADMIN'),
+VALUES ('admin', 'admin', '超级管理员', 'fixture-only', 'SUPER_ADMIN'),
+       ('manager-one', 'manager-one', '一班管理员', 'fixture-only', 'ADMIN'),
+       ('manager-two', 'manager-two', '二班管理员', 'fixture-only', 'ADMIN'),
        ('student', 'student', 'Student', 'fixture-only', 'STUDENT');
 INSERT INTO school_class (id, name, class_code) VALUES ('class-a', 'Class A', 'Class-A'), ('class-b', 'Class B', 'Class-B');
 INSERT INTO course (id, course_no, name, created_by) VALUES ('course', '0001', 'Course', 'admin');

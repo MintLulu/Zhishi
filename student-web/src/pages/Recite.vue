@@ -22,7 +22,6 @@ const mode = ref('HINT')
 const materialScope = ref<'PERSONAL'|'CLASS'>(session.classId ? 'CLASS' : 'PERSONAL')
 let materialRequest = 0
 const words = ref<string[]>([])
-const course = ref('')
 const category = ref('')
 const archiveView = ref(false)
 const materialFilter = ref('')
@@ -78,7 +77,6 @@ const draftConflict = ref<string>()
 const challengeWords = ref<string[]>([])
 const challengeWordsError = ref('')
 const loadingChallengeWords = ref(false)
-const editMaterial = ref<Material>()
 const editingPoints = ref(false)
 const editablePoints = ref<EditablePoint[]>([])
 const loadingPoints = ref(false)
@@ -88,10 +86,6 @@ const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
 const currentWords = ref<string[]>([])
-const titleField = ref('')
-const contentField = ref('')
-const pointsField = ref('')
-const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
 type AiSource = { enabled:boolean; source?:'PERSONAL'|'CLASS'|'NONE'; provider?:'OPENAI'|'ANTHROPIC'|'DEEPSEEK'; classConsent?:string }
 const aiSource = ref<AiSource>()
@@ -162,7 +156,6 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<RecitationDetail> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
 const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
-const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
 const visibleMaterials = computed(() => {
@@ -663,36 +656,6 @@ async function feedback() {
     if (request === aiSourceRequest) aiBusy.value = false
   }
 }
-function materialForm(item: Material) {
-  error.value=''
-  editMaterial.value = item
-  titleField.value = item?.title || ''
-  course.value = item?.course && item.course!=='未分类' ? item.course : ''
-  contentField.value = item?.content || ''
-  pointsField.value = item?.points.join('\n') || ''
-  parseMode.value = 'MANUAL'
-}
-async function saveMaterial() {
-  if (!editMaterial.value) return
-  await act(async () => {
-    const editing = editMaterial.value
-    if (!editing) return
-    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
-    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
-    await api<Material>('/materials/' + editing.id + '/versions', 'POST', {
-      parseMode: parseMode.value,
-      title:titleField.value,course:course.value,content:contentField.value,points,
-      expectedVersionId:editing?.versionId,
-    })
-    const item = await api<Material>('/materials/' + editing.id)
-    if(archiveView.value) await toggleArchive()
-    category.value=''
-    materialFilter.value=''
-    materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
-    editMaterial.value = undefined
-    await choose(item)
-  })
-}
 async function openPointsEditor() {
   const item = selected.value
   if (!item) return
@@ -889,7 +852,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
 
 <template>
   <div class="page-title"><div><h1>知识复述</h1><p>用自己的话讲一遍，再按知识点自评。</p></div>
-    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><a v-if="!record" href="#library" class="secondary">前往知识库</a></div>
+    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><a v-if="!record" class="secondary" href="#library">前往知识库管理材料</a></div>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!record" class="link" @click="load">重试</button></p>
   <div v-if="loading && !record" class="panel empty">正在载入…</div>
@@ -917,7 +880,6 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="secondary" @click="reading=true">阅读材料</button>
         <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
         <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
-        <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
       <p v-if="needsPoints(selected)" class="warn-banner" role="status">
@@ -1086,16 +1048,13 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     </template>
     <button v-if="!enhancedRecord && !checkingDraft" class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
-  <Dialog v-if="editMaterial!==undefined" title="发布材料新版本" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">保存材料</button></form>
-  </Dialog>
   <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="closePointsEditor">
     <KnowledgePointEditor
       :points="editablePoints"
       :loading="loadingPoints"
       :busy="busy"
       :error="error"
-      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请改为“编辑材料”发布新版本。"
+      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请到知识库发布新版本。"
       @save="saveConfirmedPoints"
     />
   </Dialog>
