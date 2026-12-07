@@ -100,6 +100,7 @@ public class Library {
     //update-begin---author:codex ---date:20261207  for：【F2】保留失效材料关联安全状态-----------
     private Map<String,Object> materialAvailability(Map<String,Object> row) {
         var material=new LinkedHashMap<String,Object>();
+        material.put("chapterId",row.get("chapterId"));
         material.put("id",row.get("id"));
         boolean available=Store.bool(row.get("available"));
         material.put("available",available);
