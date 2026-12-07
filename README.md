@@ -29,7 +29,9 @@ Flutter 源码目录已移除，学生端以 Web 为交付入口。见 [App 状�
 
 需要 JDK 25、Maven 3.9+、MySQL 8.0、Node.js 22.13+ 和 npm。本地 Web 开发入口为学生端 5173、管理端 5174（`/admin/`），开发代理默认指向后端的 8080。
 
-- [V1 基线](server/src/main/resources/db/migration/V1__initial_schema.sql) 用于空数据库。旧库与旧 Flyway 历史需保留备份并按旧版本单独维护。既有 Java 查询、旧接口契约与端到端用例仍需适配新表，新版全站运行以完成联调验收为准。
+> **禁止沿用重构前的数据库开展新版开发、联调、测试或部署。** 首次使用新版时创建独立的空 MySQL 8.0 数据库，由 Flyway 从[重构后的 V1 基线](server/src/main/resources/db/migration/V1__initial_schema.sql)按序执行迁移。不要复用旧库的数据卷、结构备份或 Flyway 历史。
+
+- 只有基于重构后 V1 初始化、且迁移历史与当前脚本一致的数据库才可增量升级。若已执行本轮重编号前的 `V13`–`V16` 中任一迁移，备份后在隔离副本单独评估迁移路径。具体规则见[数据库与部署](docs/开发指导手册.md#5-数据库与部署)。
 - 目标部署使用 `WEB_PORT=80` 对外提供 HTTP，入口为学生端 `/`、管理端 `/admin/` 和 API `/api/v1`。首次部署的 `.env` 通过 `ADMIN_ACCOUNT` 和 `ADMIN_PASSWORD` 初始化唯一管理员。班级由管理员登录后创建，班级与学生的 API Key 均在系统内配置。
 - 服务端构建及单测运行 `mvn -f server/pom.xml clean verify`，避免构建目录中的旧迁移被打包。两个 Web 分别运行 `npm ci` 和 `npm run build`。数据库与真实 HTTP 回归使用独立测试库。
 

@@ -1,4 +1,4 @@
--- The role split in V13 makes only SUPER_ADMIN the singleton account with a fixed name.
+-- The role split in V3 makes only SUPER_ADMIN the singleton account with a fixed name.
 -- Older dev versions allowed that account to edit its display name.
 UPDATE app_user SET display_name='超级管理员' WHERE role='SUPER_ADMIN' AND BINARY display_name<>BINARY '超级管理员';
 ALTER TABLE app_user DROP CHECK ck_user_admin,

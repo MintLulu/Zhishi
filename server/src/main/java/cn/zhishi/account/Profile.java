@@ -71,7 +71,7 @@ class DemoAdministrator implements ApplicationRunner {
         String adminId=uuid();
         db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role) VALUES(?,?,?,?,'ADMIN')",
             adminId,Tokens.accountNorm(account),"超级管理员",encoder.encode(password));
-        // 演示/CI 环境语义：演示管理员自动分配到全部 ACTIVE 班级，对齐 V14 迁移对存量管理员的回填。
+        // 演示/CI 环境语义：演示管理员自动分配到全部 ACTIVE 班级，对齐 V4 迁移对存量管理员的回填。
         // 仅在配置了 DEMO_ADMIN_* 时生效；生产不配置这些变量，"未分配管理员不可见任何班级"的产品约束不受影响。
         db.run("INSERT IGNORE INTO admin_class(admin_id,class_id) SELECT ?,id FROM school_class WHERE status='ACTIVE'",adminId);
     }
