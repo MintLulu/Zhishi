@@ -133,12 +133,34 @@ function removeConnection() {
   }, '删除失败，请重试。')
 }
 
+const defaultSource = ref('')
+const eligibleClasses = ref<{id:string;name:string}[]>([])
+const prefBusy = ref(false)
+const prefMessage = ref('')
+async function preference(save = false) {
+  prefBusy.value = true
+  prefMessage.value = ''
+  try {
+    const value = defaultSource.value
+    const body = value === 'PERSONAL' ? {source:'PERSONAL'} : {source:'CLASS',classId:value}
+    const data = await api<{source:string; classId:string|null;eligibleClasses:{id:string;name:string}[]}>('/ai/source-preference',save ? 'PUT' : 'GET',save ? body : undefined)
+    eligibleClasses.value = data.eligibleClasses ?? []
+    defaultSource.value = data.source === 'CLASS' ? eligibleClasses.value.find(c => c.id === data.classId)?.id || '' : 'PERSONAL'
+    if (!defaultSource.value) prefMessage.value = '原班级共享已失效，请重新选择默认来源。'
+    else if (save) prefMessage.value = '已保存默认来源'
+  } catch { prefMessage.value = '默认来源读取或保存失败，可以重试。' }
+  finally { prefBusy.value = false }
+}
+onMounted(() => void preference())
 onMounted(load)
 </script>
 
 <template>
   <section :aria-labelledby="heading" :aria-busy="busy || loading">
     <div class="section-head subhead"><h2 :id="heading">AI 连接</h2></div>
+    <label>默认 AI 来源<select v-model="defaultSource" :disabled="prefBusy"><option value="" disabled>请选择来源</option><option value="PERSONAL">我的个人配置</option><option v-for="c in eligibleClasses" :key="c.id" :value="c.id">班级 · {{ c.name }}</option></select></label>
+    <button type="button" class="secondary" :disabled="prefBusy || !defaultSource" @click="preference(true)">保存默认来源</button>
+    <p v-if="prefMessage" role="status">{{ prefMessage }}</p>
     <p v-if="loading" class="muted" role="status">正在检查 AI 连接保存条件…</p>
     <template v-if="status">
       <p class="muted">

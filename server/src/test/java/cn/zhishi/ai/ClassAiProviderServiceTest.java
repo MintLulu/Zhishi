@@ -70,7 +70,7 @@ class ClassAiProviderServiceTest {
             "provider_user_id", PROVIDER, "protocol", OPENAI, "endpoint", ENDPOINT, "model", model,
             "key_ciphertext", cipher.encrypt(KEY, connection.binding("CLASS:" + CLASS + "\n" + PROVIDER)),
             "enabled", true, "generation", GENERATION);
-        when(db.find(contains("NOT EXISTS"), eq(CLASS), eq(STUDENT), eq(STUDENT)))
+        when(db.find(contains("c.student_api_enabled=TRUE"), eq(CLASS), eq(STUDENT)))
             .thenReturn(Optional.of(stored), Optional.empty());
         var sent = new AtomicBoolean(false);
         when(transport.completeIfAuthorized(eq(OPENAI), eq(URI.create(ENDPOINT)), eq(model), eq(KEY),
@@ -82,7 +82,7 @@ class ClassAiProviderServiceTest {
 
         assertTrue(classes.complete(STUDENT, CLASS, GENERATION, "system", "task", 100).isEmpty());
         assertFalse(sent.get());
-        verify(db, times(2)).find(contains("NOT EXISTS"), eq(CLASS), eq(STUDENT), eq(STUDENT));
+        verify(db, times(2)).find(contains("c.student_api_enabled=TRUE"), eq(CLASS), eq(STUDENT));
         verify(transport).completeIfAuthorized(eq(OPENAI), eq(URI.create(ENDPOINT)), eq(model), eq(KEY),
             eq("system"), eq("task"), eq(100), any());
     }

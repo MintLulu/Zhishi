@@ -27,6 +27,11 @@ public class Store {
         try { return json.writeValueAsString(value); }
         catch (Exception e) { throw new IllegalStateException(e); }
     }
+    public Map<String,Object> jsonObject(Object value) {
+        if (value == null) return null;
+        try { return json.readValue(value.toString(), new TypeReference<Map<String,Object>>() {}); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
     public List<String> listJson(Object value) {
         if (value == null) return List.of();
         try { return json.readValue(value.toString(), new TypeReference<List<String>>() {}); }

@@ -38,8 +38,8 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   // Split-view workbench & Socratic follow-up card flow
   await expect(page.getByText('双栏对照工作台')).toBeVisible()
   await expect(page.getByRole('heading', { name: '哈希表核心' })).toBeVisible()
-  await expect(page.getByText('追问训练', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('我的追问答案')).toBeVisible()
+  await expect(page.getByText('追问训练', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('我的追问答案')).toHaveCount(0)
 
   // Rate first point as missed, remaining as mastered -> complete
   const missedButtons = await page.getByRole('button', { name: '遗漏', exact: true }).all()
@@ -47,7 +47,7 @@ test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点�
   expect(missedButtons.length).toBeGreaterThanOrEqual(1)
   await missedButtons[0]!.click()
   for (let i = 1; i < masteredButtons.length; i++) await masteredButtons[i]!.click()
-  await page.getByRole('button', { name: '提交自评' }).click()
+  await page.getByRole('button', { name: '确认并完成' }).click()
 
   // Convert weak point to flashcard -> jump to Library -> 3D Flip Flashcard Drill
   await page.getByRole('button', { name: /将 1 个薄弱点转成闪卡/ }).click()

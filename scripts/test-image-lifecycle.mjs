@@ -72,6 +72,21 @@ const admin=await login('TEST_ADMIN'),teacher=await login('TEST_TEACHER');
 const foreignTeacher=await login('TEST_FOREIGN_TEACHER');
 const visible=await published(owner);
 await imageStatus(visible.image,peer.token,owner.classId,200);
+
+const previousSettings=await api('/admin/settings','GET',undefined,teacher,owner.classId);
+const setPublishing=enabled=>api('/admin/settings','PUT',{
+  ...previousSettings,publishEnabled:enabled,reason:'隔离测试班级可见性',
+},teacher,owner.classId);
+try {
+  await setPublishing(false);
+  await imageStatus(visible.image,peer.token,owner.classId,404);
+  await imageStatus(visible.image,owner.token,owner.classId,200);
+  await imageStatus(visible.image,teacher,owner.classId,200);
+} finally {
+  await setPublishing(previousSettings.publishEnabled);
+}
+await imageStatus(visible.image,peer.token,owner.classId,200);
+
 await api('/posts/'+visible.post,'DELETE',undefined,owner.token,owner.classId);
 await api('/posts/'+visible.post,'DELETE',undefined,owner.token,owner.classId);
 await imageStatus(visible.image,owner.token,owner.classId,404);

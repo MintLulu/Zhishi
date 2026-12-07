@@ -35,7 +35,7 @@ public class Profile {
     public Map<String,Object> update(@RequestBody Map<String,Object> input) {
         String field=input.containsKey("displayName")?"displayName":"name";
         String name=str(input,field,80,true);
-        if ("ADMIN".equals(current().role()) && !"超级管理员".equals(name))
+        if ("SUPER_ADMIN".equals(current().role()) && !"超级管理员".equals(name))
             throw cn.zhishi.common.ApiSupport.forbidden("超级管理员昵称不可修改");
         db.run("UPDATE app_user SET display_name=? WHERE id=?",name,current().id());
         return get();
@@ -65,7 +65,7 @@ class DemoAdministrator implements ApplicationRunner {
         if (account.isBlank() && password.isBlank()) return;
         if (account.isBlank() || password.length()<8 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72)
             throw new IllegalStateException("Invalid explicit demo administrator configuration");
-        if (db.find("SELECT id FROM app_user WHERE role='ADMIN'").isPresent()) return;
+        if (db.find("SELECT id FROM app_user WHERE role IN ('ADMIN','SUPER_ADMIN') LIMIT 1").isPresent()) return;
         if (db.find("SELECT id FROM app_user WHERE account_norm=?",Tokens.accountNorm(account)).isPresent())
             throw new IllegalStateException("Administrator account is already used by another role");
         String adminId=uuid();

@@ -82,6 +82,7 @@ const first = await join('TEST_CLASS_JOIN_CODE');
 const second = await join('TEST_OTHER_CLASS_JOIN_CODE');
 assert.notEqual(first, second);
 const management = id => '/admin/classes/' + id + '/ai/settings';
+const studentAccess = id => '/admin/classes/' + id + '/ai/student-access';
 const firstSettings = management(first), secondSettings = management(second);
 const personalSettings = '/ai/settings';
 
@@ -108,11 +109,16 @@ try {
   await save(firstSettings, teacher, { ...openai, apiKey: syntheticKey, endpoint: 'https://llm-gateway.example.com/v1/chat/completions' }, { status: 400 });
   const a = await save(firstSettings, teacher, { ...openai, apiKey: syntheticKey });
   assert.equal(a.enabled, true);
-  assert.equal(a.usable, a.workflowReady, 'enabled class AI is unusable without the deployment workflow key');
+  assert.equal(a.usable, false, 'saving a shared key does not grant students access');
+  assert.equal((await request(studentAccess(first), { token: teacher })).studentApiEnabled, false);
+  await request(studentAccess(first), { token: student, method: 'PUT', body: { studentApiEnabled: true }, status: 403 });
+  await request(studentAccess(first), { token: teacher, method: 'PUT', body: { studentApiEnabled: true } });
+  assert.equal((await request(firstSettings, { token: teacher })).usable, a.workflowReady);
   assert.equal(a.canRetainKey, true);
   assert.equal((await request(firstSettings, { token: peerTeacher })).canRetainKey, false);
   await save(firstSettings, peerTeacher, openai, { status: 400 });
   await save(secondSettings, otherTeacher, { ...anthropic, apiKey: syntheticKey });
+  await request(studentAccess(second), { token: otherTeacher, method: 'PUT', body: { studentApiEnabled: true } });
   const firstSource = await sources(firstRecord, second);
   assert.equal(firstSource.source, 'CLASS');
   assert.equal(firstSource.provider, 'OPENAI');
@@ -144,6 +150,8 @@ try {
   assert.equal((await sources(secondRecord, first)).provider, 'ANTHROPIC');
   console.log('Passed real MySQL class AI permissions, official targets, JWE scope and invalidation, and per-record precedence.');
 } finally {
+  await request(studentAccess(first), { token: teacher, method: 'PUT', body: { studentApiEnabled: false } });
+  await request(studentAccess(second), { token: otherTeacher, method: 'PUT', body: { studentApiEnabled: false } });
   await request(firstSettings, { method: 'DELETE', token: teacher });
   await request(secondSettings, { method: 'DELETE', token: otherTeacher });
 }

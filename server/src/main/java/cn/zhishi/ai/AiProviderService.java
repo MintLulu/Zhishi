@@ -71,6 +71,11 @@ public class AiProviderService {
         return settings(owner);
     }
 
+    String providerName(String owner) {
+        return find(owner).map(row -> row.connection().officialProvider())
+            .filter(name -> !name.isBlank()).orElse("自定义服务");
+    }
+
     boolean hasSettings(String owner) {
         return db.find("SELECT user_id FROM student_ai_settings WHERE user_id=?", owner).isPresent();
     }

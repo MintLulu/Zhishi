@@ -111,12 +111,14 @@ public class ClassSocial {
     @PutMapping("/settings") @Transactional
     public SocialPolicy.Settings settings(@RequestBody Map<String,Object> input) {
         String reason=str(input,"reason",500,true);
-        var settings=new SocialPolicy.Settings(flag(input,"likesEnabled"),flag(input,"commentsEnabled"),flag(input,"reportsEnabled"));
         String cohort=viewer().cohort();
         db.row("SELECT id FROM school_class WHERE id=? FOR UPDATE",cohort);
-        if (settings.equals(policy.settings())) return settings;
-        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=? WHERE id=?",
-            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),cohort);
+        var current=policy.settings();
+        var settings=new SocialPolicy.Settings(flag(input,"likesEnabled"),flag(input,"commentsEnabled"),
+            flag(input,"reportsEnabled"),input.containsKey("publishEnabled")?flag(input,"publishEnabled"):current.publishEnabled());
+        if (settings.equals(current)) return settings;
+        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=?,publish_enabled=? WHERE id=?",
+            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),settings.publishEnabled(),cohort);
         audit("CIRCLE_SETTINGS",viewer().id(),reason);
         return settings;
     }

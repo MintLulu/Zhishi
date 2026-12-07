@@ -114,6 +114,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
     <section class="panel">
       <div class="section-head"><h2><SlidersHorizontal :size="18" /> 圈子配置</h2></div>
       <form v-if="settings" @submit.prevent="saveSettings">
+        <label class="setting-row"><input v-model="settings.publishEnabled" type="checkbox" /> 允许向本班公开成果和评论</label>
         <label class="setting-row"><input v-model="settings.likesEnabled" type="checkbox" /> 允许新点赞</label>
         <label class="setting-row"><input v-model="settings.commentsEnabled" type="checkbox" /> 允许评论及回复</label>
         <label class="setting-row"><input v-model="settings.reportsEnabled" type="checkbox" /> 允许提交举报</label>

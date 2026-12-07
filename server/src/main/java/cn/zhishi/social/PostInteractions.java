@@ -25,7 +25,7 @@ public class PostInteractions {
 
     @GetMapping("/posts/courses")
     public Object courses() {
-        return db.list("SELECT DISTINCT course FROM posts WHERE class_id=? AND (state='ACTIVE' AND visibility='PUBLIC') ORDER BY course",viewer().cohort())
+        return db.list("SELECT DISTINCT p.course FROM posts p WHERE p.class_id=? AND "+READABLE_POST+" ORDER BY p.course",viewer().cohort(),viewer().id())
             .stream().map(row->row.get("course")).toList();
     }
 

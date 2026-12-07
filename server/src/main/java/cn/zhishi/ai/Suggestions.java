@@ -7,12 +7,15 @@ import java.util.Objects;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.conflict;
+import static cn.zhishi.core.Api.choice;
+import static cn.zhishi.core.Api.missing;
 import static cn.zhishi.core.Api.identifier;
 import static cn.zhishi.core.Api.str;
 
@@ -36,14 +39,35 @@ public class Suggestions {
     public Object status(@RequestParam(required=false) String recitationId) {
         if (recitationId != null) {
             var record = recitations.detail(identifier(recitationId, "recitationId"));
+            if ("F3_V02".equals(record.get("flow"))) {
+                return workflow.assessmentSources(viewer().id(),recitationId,Boolean.TRUE.equals(record.get("materialAccessible")));
+            }
             return workflow.source(viewer().id(), (String) record.get("classId"), recitationId);
         }
         return Map.of("enabled", workflow.configured(viewer().id()));
     }
 
+    @GetMapping("/recitations/{id}/ai-source")
+    public Object assessmentSource(@PathVariable String id) {
+        return status(id);
+    }
+
+    @GetMapping("/ai/source-preference")
+    public Object sourcePreference() {
+        return workflow.preference(viewer().id());
+    }
+
+    @PutMapping("/ai/source-preference")
+    public Object sourcePreference(@RequestBody Map<String,Object> input) {
+        String source=choice(input,"source","PERSONAL","CLASS");
+        String classId="CLASS".equals(source)?identifier(input,"classId"):null;
+        return workflow.setPreference(viewer().id(),source,classId);
+    }
+
     @PostMapping({"/ai/recitations/{id}", "/recitations/{id}/agent"})
     public Object suggest(@PathVariable String id, @RequestBody(required=false) Map<String,Object> input) {
         var record = recitations.detail(id);
+        if (Boolean.FALSE.equals(record.get("materialAccessible"))) throw missing();
         if ("F3_V02".equals(record.get("flow"))) throw conflict("新版复述请使用逐点预评");
         String owner = viewer().id();
         String consent = input == null ? "" : str(input, "classConsent", 160, false);

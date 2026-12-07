@@ -80,7 +80,7 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   const region = page.getByRole('region',{name:'班级 AI 共享'})
   await expect(region).toBeVisible()
   const key = region.getByLabel('API 密钥',{exact:true})
-  const toggle = region.getByLabel('为本班开启共享')
+  const toggle = region.getByLabel('启用班级 AI 连接')
   await expect(toggle).not.toBeChecked()
   await region.getByLabel('服务预设').selectOption('DEEPSEEK_OPENAI')
   await toggle.check()

@@ -3,6 +3,9 @@ package cn.zhishi.social;
 import static cn.zhishi.account.Security.digest;
 import static cn.zhishi.account.Security.viewer;
 import static cn.zhishi.core.Api.*;
+import static cn.zhishi.social.SocialPolicy.PUBLIC_POST;
+import static cn.zhishi.social.SocialPolicy.READABLE_POST;
+import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import cn.zhishi.study.Studies;
 import java.time.*;
@@ -18,12 +21,14 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class Circle {
     private static final String POST = """
-        SELECT p.id,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
+        SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
         a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
-        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND (c.state='ACTIVE' AND c.visibility='PUBLIC')) AS commentCount,
+        %1$s AS sharedWithClass,
+        (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='ACTIVE' AND c.visibility='PUBLIC'
+          AND NOT c.visibility_locked AND (%1$s OR c.owner_id=p.owner_id)) AS commentCount,
         (SELECT COUNT(*) FROM post_reactions likes WHERE likes.kind='LIKE' AND likes.post_id=p.id) AS likeCount
         FROM posts p JOIN app_user a ON p.owner_id=a.id
-        """;
+        """.formatted(PUBLIC_POST);
     private final Store db;
     private final Studies studies;
     private final PostImages postImages;
@@ -48,7 +53,10 @@ public class Circle {
             where.append(" AND p.owner_id=? ");
             args.add(viewer().id());
         }
-        if(!mine || bookmarked) where.append(" AND (p.state='ACTIVE' AND p.visibility='PUBLIC') ");
+        if(!mine || bookmarked) {
+            where.append(" AND ").append(READABLE_POST);
+            args.add(viewer().id());
+        }
         if(bookmarked) {
             where.append(" AND EXISTS (SELECT 1 FROM post_reactions b WHERE b.kind='BOOKMARK' AND b.post_id=p.id AND b.user_id=?) ");
             args.add(viewer().id());
@@ -74,9 +82,13 @@ public class Circle {
 
     @GetMapping("/posts/{id}") @Transactional(readOnly = true)
     public Map<String,Object> detail(@PathVariable String id) {
-        var row=view(db.row(POST+" WHERE p.class_id=? AND p.id=? AND (p.state='ACTIVE' AND p.visibility='PUBLIC')",viewer().cohort(),id));
-        row.put("comments",comments(id,false));
-        return row;
+        return publicDetail(id,viewer().cohort());
+    }
+
+    private Map<String,Object> publicDetail(String id,String classId) {
+        var row=db.row(POST+" WHERE p.class_id=? AND p.id=? AND "+READABLE_POST,classId,id,viewer().id());
+        row.put("comments",comments(id,false,Store.bool(row.get("sharedWithClass"))));
+        return view(row);
     }
     @GetMapping("/admin/posts") @Transactional(readOnly = true)
     public Object moderation() {
@@ -94,14 +106,24 @@ public class Circle {
                 ))
             )
             """,viewer().cohort(),id));
-        row.put("comments",comments(id,true));
+        row.put("comments",comments(id,true,true));
         return row;
     }
 
+    @GetMapping("/recitations/{id}/share-targets")
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> shareTargets(@PathVariable String id) {
+        var record=shareableRecitation(id,false);
+        if (recitationReason(record)!=null) return List.of();
+        return targets(record,null,false);
+    }
+
     @GetMapping("/posts/eligibility")
-    public Object eligibility(@RequestParam String kind, @RequestParam String recordId) {
+    public Object eligibility(@RequestParam String kind, @RequestParam String recordId,
+                              @RequestParam(required=false) String classId) {
         kind=choice(Map.of("kind",kind),"kind","RECITATION","STUDY");
-        String reason=shareReason(kind,identifier(recordId,"recordId"),false);
+        String target=classId==null?ClassScope.selectedClass().orElse(null):identifier(classId,"classId");
+        String reason=shareReason(kind,identifier(recordId,"recordId"),target,false);
         var result=new LinkedHashMap<String,Object>();
         result.put("eligible",reason==null);
         result.put("reason",reason);
@@ -113,7 +135,10 @@ public class Circle {
         String kind=choice(input,"kind","RECITATION","STUDY");
         String record=identifier(input,"recordId");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
-        String reason=shareReason(kind,record,true);
+        String target="RECITATION".equals(kind) && input.containsKey("classId")
+            ? identifier(input,"classId") : viewer().cohort();
+        String reason=shareReason(kind,record,target,true);
+        if (reason!=null) throw conflict(reason);
         boolean clientId=input.containsKey("id");
         String id=clientId ? identifier(input,"id") : uuid();
         PostContent content=content(input);
@@ -122,17 +147,17 @@ public class Circle {
             ? legacy : List.of(legacy,content.course(),content.resultCard())));
         if (clientId) {
             var previous=db.find("""
-                SELECT request_digest,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM posts WHERE id=? AND owner_id=? AND COALESCE(recitation_id,study_id)=? AND IF(recitation_id IS NULL,'STUDY','RECITATION')=? FOR UPDATE
+                SELECT class_id,request_digest,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM posts WHERE id=? AND owner_id=? AND COALESCE(recitation_id,study_id)=? AND IF(recitation_id IS NULL,'STUDY','RECITATION')=? FOR UPDATE
                 """,id,viewer().id(),record,kind);
             if(previous.isPresent()) {
                 var prior=previous.get();
+                if (!target.equals(prior.get("class_id"))) throw conflict("成果请求编号已使用");
                 var original=prior.get("request_digest");
                 if(original!=null && !fingerprint.equals(original)) throw conflict("成果请求编号已使用");
                 if ("HIDDEN".equals(prior.get("state"))) throw conflict("该成果已被下架");
                 return view(db.row(POST+" WHERE p.id=? AND p.owner_id=?",id,viewer().id()));
             }
         }
-        if(reason!=null) throw conflict(reason);
         var existing=db.find("""
             SELECT id FROM posts WHERE owner_id=? AND COALESCE(recitation_id,study_id)=? AND IF(recitation_id IS NULL,'STUDY','RECITATION')=? AND state='ACTIVE'
             """,viewer().id(),record,kind);
@@ -140,6 +165,7 @@ public class Circle {
             var saved=db.row(POST+" WHERE p.id=? FOR UPDATE OF p",existing.get().get("id"));
             if("HIDDEN".equals(saved.get("state"))) throw conflict("该成果已被下架");
             if("VISIBLE".equals(saved.get("state"))) {
+                if (!target.equals(saved.get("classId"))) throw conflict("该记录已发布到其他班级");
                 if(clientId) throw conflict("该记录已有成果，请从我的成果打开并编辑");
                 return view(saved);
             }
@@ -147,28 +173,70 @@ public class Circle {
         db.run("""
             INSERT INTO posts(id,owner_id,class_id,recitation_id,study_id,text,tags,request_digest,course,result_card)
             VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,id,viewer().id(),viewer().cohort(),"RECITATION".equals(kind)?record:null,"STUDY".equals(kind)?record:null,content.text(),db.json(content.tags()),fingerprint,
+            """,id,viewer().id(),target,"RECITATION".equals(kind)?record:null,"STUDY".equals(kind)?record:null,content.text(),db.json(content.tags()),fingerprint,
                 content.course(),content.resultCard());
         attach(id,content.images());
-        return detail(id);
+        return publicDetail(id,target);
     }
 
-    private String shareReason(String kind,String id,boolean lock) {
-        if ("STUDY".equals(kind)) return studies.shareReason(id,lock);
-        var row=db.row("""
-            SELECT r.state,r.body AS text,
+    private String shareReason(String kind,String id,String target,boolean lock) {
+        if ("STUDY".equals(kind)) {
+            if (db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled"
+                    +(lock?" FOR SHARE":""),target).isEmpty()) return "本班暂未开放成果发布";
+            return studies.shareReason(id,lock);
+        }
+        var record=shareableRecitation(id,lock);
+        String reason=recitationReason(record);
+        if (reason!=null) return reason;
+        return target==null || targets(record,target,lock).isEmpty() ? "所选班级当前不可发布此复述" : null;
+    }
+
+    private Map<String,Object> shareableRecitation(String id,boolean lock) {
+        return db.row("""
+            SELECT r.id,r.state,r.body AS text,r.supplement_body,
+                   m.owner_id,m.class_id,m.context_class_id,m.class_shared,m.state AS material_state,
                    (SELECT COUNT(*) FROM self_assessment a JOIN knowledge_point p ON p.id=a.knowledge_point_id
                     WHERE a.recitation_id=r.id AND p.version_id=r.version_id) AS ratingCount,
                    (SELECT COUNT(*) FROM knowledge_point p WHERE p.version_id=r.version_id) AS pointCount
             FROM recitation r JOIN material_version v ON v.id=r.version_id
             JOIN material m ON m.id=v.material_id
-            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE AND COALESCE(m.class_id,m.context_class_id)=?
-            """+(lock?" FOR UPDATE OF r":""),id,viewer().id(),viewer().cohort());
+            WHERE r.id=? AND r.user_id=? AND r.deleted=FALSE
+            """+(lock?" FOR UPDATE OF r,m":""),id,viewer().id());
+    }
+
+    private String recitationReason(Map<String,Object> row) {
+        if (!"ACTIVE".equals(row.get("material_state"))) return "原材料当前不可用";
         if (!"COMPLETED".equals(row.get("state"))) return "请完成复述和知识点自评";
-        if (row.get("text").toString().isBlank()) return "请填写复述正文";
+        if (Objects.toString(row.get("text"),"").isBlank()
+                && Objects.toString(row.get("supplement_body"),"").isBlank()) return "请填写复述正文";
         if (!(row.get("ratingCount") instanceof Number ratings) || ratings.intValue()==0
             || ratings.intValue()!=((Number)row.get("pointCount")).intValue()) return "请完成全部知识点自评";
         return null;
+    }
+
+    private List<Map<String,Object>> targets(Map<String,Object> record,String target,boolean lock) {
+        boolean owner=viewer().id().equals(record.get("owner_id"));
+        Object sourceClass=record.get("class_id");
+        if (!owner && sourceClass==null) {
+            if (!Store.bool(record.get("class_shared"))) return List.of();
+            sourceClass=record.get("context_class_id");
+            if (sourceClass==null) return List.of();
+        }
+        var existing=db.find("""
+            SELECT class_id,visibility_locked FROM posts WHERE recitation_id=? AND state='ACTIVE'
+            """,record.get("id"));
+        if (existing.isPresent()) {
+            if (Store.bool(existing.get().get("visibility_locked"))) return List.of();
+            Object published=existing.get().get("class_id");
+            if (sourceClass!=null && !sourceClass.equals(published)) return List.of();
+            sourceClass=published;
+        }
+        return db.list("""
+            SELECT c.id,c.name FROM school_class c JOIN class_membership m ON m.class_id=c.id
+            WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE' AND c.publish_enabled
+              AND (? IS NULL OR c.id=?) AND (? IS NULL OR c.id=?)
+            ORDER BY c.name,c.id
+            """+(lock?" FOR SHARE":""),viewer().id(),sourceClass,sourceClass,target,target);
     }
 
     @PutMapping("/posts/{id}") @Transactional
@@ -230,6 +298,7 @@ public class Circle {
         var liked=marks("LIKE",bind,ids);
         var saved=marks("BOOKMARK",bind,ids);
         for (var row : posts) {
+            row.remove("sharedWithClass");
             db.decode(row,"tags");
             boolean mine=viewer().id().equals(row.remove("ownerId"));
             row.put("mine",mine);
@@ -251,15 +320,18 @@ public class Circle {
         return result;
     }
 
-    private Object comments(String post,boolean includeHidden) {
+    private Object comments(String post,boolean includeHidden,boolean shared) {
+        var parentFilter=shared ? "" : " AND parent.owner_id=c.owner_id";
+        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked";
+        if (!shared) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
         var rows=db.list("""
             SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
             FROM comments c JOIN app_user a ON a.id=c.owner_id
-            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND (parent.state='ACTIVE' AND parent.visibility='PUBLIC')
+            LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='ACTIVE' AND parent.visibility='PUBLIC' AND NOT parent.visibility_locked %s
             LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
-            """+(includeHidden ? "" : " AND (c.state='ACTIVE' AND c.visibility='PUBLIC')")+" ORDER BY c.created_at,c.id LIMIT 150",post);
+            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",post);
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
         return rows;
     }
@@ -330,9 +402,9 @@ public class Circle {
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?
                     AND (
-                        (p.state='ACTIVE' AND p.visibility='PUBLIC')
-                        OR (? IN ('ADMIN','TEACHER') AND (
-                            (p.state='ACTIVE' AND p.visibility_locked=TRUE)
+                        %s
+                        OR (? IN ('SUPER_ADMIN','ADMIN','TEACHER') AND (
+                            p.state='ACTIVE'
                             OR (p.state='DELETED' AND (
                                 EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')
                                 OR EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
@@ -341,7 +413,7 @@ public class Circle {
                     )
                 )
             )
-            """,id,viewer().id(),viewer().cohort(),viewer().role());
+            """.formatted(READABLE_POST),id,viewer().id(),viewer().cohort(),viewer().id(),viewer().role());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .contentType(MediaType.parseMediaType((String)image.get("mime"))).body((byte[])image.get("data"));
     }

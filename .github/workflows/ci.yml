@@ -150,6 +150,11 @@ jobs:
             FROM school_class c JOIN app_user u ON u.account_norm='$TEST_FOREIGN_TEACHER_ACCOUNT'
             WHERE c.class_code='$TEST_OTHER_CLASS_JOIN_CODE';
           "
+      - name: Verify F3 API with MySQL and a controlled workflow
+        run: mvn -B -ntp -f server/pom.xml -Dtest=F3WorkflowIntegrationTest test
+        env:
+          F3_MYSQL_IT: "true"
+      - run: node scripts/test-f3-v1.mjs
       - run: node scripts/test-integration.mjs
       - run: node scripts/test-ai-settings.mjs
       - run: node scripts/test-ai-settings-transport.mjs

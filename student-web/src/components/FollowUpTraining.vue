@@ -64,7 +64,7 @@ onMounted(fetchPrompts)
 </script>
 
 <template>
-  <section class="follow-up-deck">
+  <section v-if="!prompts || prompts.length || error" class="follow-up-deck">
     <div class="section-head">
       <h3><MessageSquarePlus :size="18" /> <span>追问训练</span></h3>
       <span v-if="prompts?.length" class="pill" :class="answeredCount === prompts.length ? 'cyan' : 'blue'">
@@ -73,7 +73,7 @@ onMounted(fetchPrompts)
     </div>
     <p class="muted deck-lead">基于你的复述表达针对性发问，用自己的话补全推理细节（仅保存在个人复述档案）。</p>
 
-    <p v-if="busy && !prompts" class="muted" role="status">正在生成靶向追问…</p>
+    <p v-if="busy && !prompts" class="muted" role="status">正在读取追问…</p>
     <p v-else-if="error && !prompts" class="error" role="alert">{{ error }} <button type="button" class="link" @click="fetchPrompts">重试</button></p>
 
     <template v-else-if="prompts?.length && currentPrompt">
