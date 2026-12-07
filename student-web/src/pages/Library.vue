@@ -13,7 +13,8 @@ import type { Material } from '../types'
 type Course = {id:string;title:string;description:string;archived:boolean}
 type Note = {id:string;title:string;body:string}
 type Card = {id:string;question:string;answer:string}
-type Chapter = {id:string;title:string;archived:boolean;notes:Note[];cards:Card[];materials:{id:string;title:string;version:number;source:string}[]}
+type ChapterMaterial = {id:string;available?:boolean;title?:string;version?:number;source?:string}
+type Chapter = {id:string;title:string;archived:boolean;notes:Note[];cards:Card[];materials:ChapterMaterial[]}
 type CourseDetail = Course & {chapters:Chapter[]}
 type Edit = {kind:'course'|'chapter'|'import'|'version'|'note'|'card'|'attach';id?:string}
 const props=defineProps<{route?:string}>()
@@ -289,8 +290,15 @@ onMounted(()=>{
               </div>
               <p v-if="!chapter.materials.length" class="muted">章节里还没有材料。</p>
               <article v-for="item in chapter.materials" :key="item.id" class="material-row">
-                <FileText :size="18" /><a class="resource-title" :href="'#recite?material='+item.id"><strong>{{ item.title }}</strong><small>版本 {{ item.version }}{{ item.source?' · '+item.source:'' }}</small></a>
-                <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="materials.some(row=>row.id===item.id && row.ownerId===session.user?.id) && !chapter.archived && !selected.archived" class="link" @click="openVersion(item)">更新版本</button><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                <FileText :size="18" />
+                <template v-if="item.available!==false">
+                  <a class="resource-title" :href="'#recite?material='+item.id"><strong>{{ item.title }}</strong><small>版本 {{ item.version }}{{ item.source?' · '+item.source:'' }}</small></a>
+                  <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="materials.some(row=>row.id===item.id && row.ownerId===session.user?.id) && !chapter.archived && !selected.archived" class="link" @click="openVersion(item)">更新版本</button><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                </template>
+                <template v-else>
+                  <strong class="resource-title">材料不可用</strong>
+                  <div class="actions compact"><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                </template>
               </article>
             </section>
             <section v-else-if="category==='notes'" class="tab-panel">

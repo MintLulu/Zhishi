@@ -57,18 +57,23 @@ public class Library {
         var chapters=db.list(CHAPTER+" WHERE course_id=? ORDER BY archived,created_at,id",id)
             .stream().map(row->db.booleans(row,"archived")).toList();
         var selected=db.list("""
-            SELECT lm.chapter_id AS chapterId,m.id,v.title,v.version_no AS version,lm.source FROM library_materials lm
+            SELECT lm.chapter_id AS chapterId,lm.material_id AS id,
+                   CASE WHEN v.id IS NOT NULL THEN v.title END AS title,
+                   CASE WHEN v.id IS NOT NULL THEN v.version_no END AS version,
+                   CASE WHEN v.id IS NOT NULL THEN lm.source END AS source,
+                   (v.id IS NOT NULL) AS available
+            FROM library_materials lm
             JOIN library_chapters ch ON lm.chapter_id=ch.id
-            JOIN material m ON m.id=lm.material_id
-            JOIN material_version v ON v.id=m.current_version_id
-            WHERE ch.course_id=? AND m.state='ACTIVE' AND (m.owner_id=? OR
-              ((m.visibility='CLASS' OR m.class_shared) AND EXISTS (
+            LEFT JOIN material m ON m.id=lm.material_id AND m.state='ACTIVE'
+              AND (m.owner_id=? OR ((m.visibility='CLASS' OR m.class_shared) AND EXISTS (
                 SELECT 1 FROM class_membership cm JOIN school_class sc ON sc.id=cm.class_id
                 WHERE cm.user_id=? AND cm.class_id=COALESCE(m.class_id,m.context_class_id)
                   AND cm.state='ACTIVE' AND sc.status='ACTIVE'
               )))
+            LEFT JOIN material_version v ON v.id=m.current_version_id AND v.material_id=m.id
+            WHERE ch.course_id=?
             ORDER BY lm.created_at DESC,lm.material_id
-            """,id,viewer().id(),viewer().id());
+            """,viewer().id(),viewer().id(),id).stream().map(this::materialAvailability).toList();
         var notes=db.list("""
             SELECT n.id,n.chapter_id AS chapterId,n.title,n.body,n.updated_at AS updated FROM library_entries n
             JOIN library_chapters ch ON ch.id=n.chapter_id WHERE n.kind='NOTE' AND ch.course_id=? ORDER BY n.updated_at DESC,n.id
@@ -92,6 +97,21 @@ public class Library {
     private Map<String,List<Map<String,Object>>> byChapter(List<Map<String,Object>> rows) {
         return rows.stream().collect(Collectors.groupingBy(row -> (String)row.remove("chapterId")));
     }
+    //update-begin---author:codex ---date:20261207  for：【F2】保留失效材料关联安全状态-----------
+    private Map<String,Object> materialAvailability(Map<String,Object> row) {
+        var material=new LinkedHashMap<String,Object>();
+        material.put("chapterId",row.get("chapterId"));
+        material.put("id",row.get("id"));
+        boolean available=Store.bool(row.get("available"));
+        material.put("available",available);
+        if(available) {
+            material.put("title",row.get("title"));
+            material.put("version",row.get("version"));
+            material.put("source",row.get("source"));
+        }
+        return material;
+    }
+    //update-end---author:codex ---date:20261207  for：【F2】保留失效材料关联安全状态-----------
     @PutMapping("/courses/{id}") @Transactional
     public Object updateCourse(@PathVariable String id,@RequestBody Map<String,Object> input) {
         course(id,true,false);
