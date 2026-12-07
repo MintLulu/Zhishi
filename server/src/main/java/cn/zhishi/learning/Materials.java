@@ -67,7 +67,7 @@ public class Materials {
             if ("STUDENT".equals(current().role())) {
                 filter.append(archived ? " AND m.created_by=? " : " AND (m.created_by=? OR m.visibility='CLASS' OR m.class_shared) ");
                 arguments.add(current().id());
-            } else if ("ADMIN".equals(current().role())) {
+            } else if ("ADMIN".equals(current().role()) || "SUPER_ADMIN".equals(current().role())) {
                 filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
             }
         }
@@ -332,7 +332,7 @@ public class Materials {
         var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type FROM material WHERE id=? FOR UPDATE",id);
         if (!scope.permits(user,(String)row.get("class_id"))) throw missing();
         if (user.id().equals(row.get("uploader_id")) || ("TEACHER_CLASS".equals(row.get("source_type"))
-                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role())))) return row;
+                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role()) || "SUPER_ADMIN".equals(user.role())))) return row;
         throw denied();
     }
 

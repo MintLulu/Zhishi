@@ -8,7 +8,7 @@ export type User = {
   displayName: string
   name: string
   username: string
-  role: 'STUDENT' | 'TEACHER' | 'ADMIN'
+  role: 'STUDENT' | 'TEACHER' | 'ADMIN' | 'SUPER_ADMIN'
   status: string
   mustChangePassword?: boolean
 }
@@ -20,7 +20,7 @@ export type Session = {
   expiresIn: number
   user: UserProfile
 }
-export type Classroom = { id: string; name: string }
+export type Classroom = { id: string; name: string; joinCode?: string }
 export type Membership = { membershipId: string; class: Classroom; memberRole: string; state: string; joinedAt: string }
 export type Page<T> = { items: T[]; page: number; size: number; total: number }
 
@@ -35,12 +35,18 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
   PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
   VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',
   ASSESSMENT_INCOMPLETE: '请完成此版本所有知识点的自评。',
   NO_KNOWLEDGE_POINTS: '请先确认该版本的知识点。',
+}
+// 后端校验错误 details 里的字段名 → 中文展示名
+const fieldLabels: Record<string, string> = {
+  account: '账号', password: '密码', oldPassword: '原密码', newPassword: '新密码', confirmPassword: '确认新密码',
+  displayName: '昵称', name: '名称', joinCode: '入班码', reason: '原因', title: '标题', content: '正文',
 }
 
 export class RequestError extends Error {
@@ -198,9 +204,12 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
 
   async function responseError(response: Response, body?: Partial<Envelope>) {
     const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
+    // 后端 details 携带"哪个字段、什么原因"，优先展示具体原因，避免笼统的"请求参数不合法"
+    const detail = error.details?.find(item => item.reason)
+    const specific = detail ? `${fieldLabels[detail.field] ?? detail.field}：${detail.reason}` : undefined
     return new RequestError(
       response.status,
-      (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
+      specific || (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
       error.code, error.details, error.requestId,
     )
   }
@@ -247,6 +256,9 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     const generation = sessionGeneration
     let response = await send(path, method, data, token, classId, accept)
     if (response.status === 401 && token && generation === sessionGeneration) {
+      // 改密的"原密码错误"是业务性 401：令牌其实有效，不能当会话失效去刷新/登出，直接抛给表单提示
+      const body = await response.clone().json().catch(() => ({})) as Partial<Envelope>
+      if (body.code === 'WRONG_OLD_PASSWORD') throw await responseError(response, body)
       await refresh(token)
       if (generation !== sessionGeneration) throw await responseError(response)
       response = await send(path, method, data, state.token, classId, accept)
