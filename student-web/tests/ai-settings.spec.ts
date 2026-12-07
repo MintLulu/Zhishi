@@ -112,9 +112,9 @@ for (const scheme of ['http', 'https']) {
     let failMethod = 'PUT'
     await page.addInitScript(() => sessionStorage.setItem('zhishi.student.access','fixture'))
     await page.route(origin + '/**', async route => {
-      const {pathname} = new URL(route.request().url())
+      const {pathname, search} = new URL(route.request().url())
       if (!pathname.startsWith('/api/')) {
-        return route.fulfill({response:await route.fetch({url:new URL(pathname, baseURL).href})})
+        return route.fulfill({response:await route.fetch({url:new URL(pathname + search, baseURL).href})})
       }
       const method = route.request().method()
       let data: unknown = []
