@@ -85,6 +85,110 @@ test('个人中心保存、测试、替换和删除个人 AI 连接', async ({pa
   expect(operations).toEqual(['save', 'test', 'save', 'delete'])
 })
 
+for (const scheme of ['http', 'https']) {
+  test(scheme + ' 保存连接按返回原因提示并保留草稿', async ({page, baseURL}) => {
+    const origin = scheme + '://ai-settings-feedback.invalid'
+    const settingsPath = '/api/v1/ai/settings'
+    const requestId = 'a752fb6b-680b-4807-9851-7961c15f0deb'
+    const draftKey = 'synthetic key'
+    const stored = scheme === 'https'
+    const {publicKey} = generateKeyPairSync('rsa', {modulusLength:2048})
+    const {n,e} = publicKey.export({format:'jwk'})
+    const attempts: string[] = []
+    const feedback = [
+      {status:400, code:'VALIDATION_ERROR', message:'API Key 格式无效', match:/密钥.*空格/},
+      {status:400, code:'VALIDATION_ERROR', message:'请输入有效模型名称', match:/模型名称/},
+      {status:400, code:'VALIDATION_ERROR', message:'AI 服务地址或模型无效', match:/服务地址.*模型/},
+      {status:400, code:'VALIDATION_ERROR', message:draftKey, match:/配置未通过校验/},
+      {status:429, match:/频繁|稍后再试/},
+      {status:502, body:'null', match:/服务.*暂时不可用/},
+      {status:503, body:'<html>unavailable</html>', headerId:requestId, match:/服务.*暂时不可用/},
+      {status:504, body:'', match:/服务.*暂时不可用/},
+      {status:403, code:'FORBIDDEN', message:draftKey, match:/确认保存结果/},
+      {status:0, match:/网络.*保存状态/},
+      {status:0, timeout:true, match:/网络.*保存状态/},
+    ]
+    let scenario = feedback[0]
+    let failMethod = 'PUT'
+    await page.addInitScript(() => sessionStorage.setItem('zhishi.student.access','fixture'))
+    await page.route(origin + '/**', async route => {
+      const {pathname} = new URL(route.request().url())
+      if (!pathname.startsWith('/api/')) {
+        return route.fulfill({response:await route.fetch({url:new URL(pathname, baseURL).href})})
+      }
+      const method = route.request().method()
+      let data: unknown = []
+      if (pathname === '/api/v1/users/me') data = {id:'s',role:'STUDENT',status:'ACTIVE',account:'s',displayName:'测试学生'}
+      if (pathname === '/api/v1/classes/mine') data = [{class:{id:'c',name:'测试班'}}]
+      if (pathname === '/api/v1/overview/activity') data = null
+      if (pathname.startsWith(settingsPath)) {
+        if (method === 'GET') {
+          data = {configured:stored, storageReady:true, presets, ...(stored ? {protocol,endpoint,model:'old-model'} : {})}
+        } else {
+          attempts.push(method + ' ' + pathname)
+          if (method === failMethod) {
+            if (scenario.timeout) {
+              // 让 fetch 自身的 8 秒保存超时先于网关响应。
+              await new Promise(resolve => setTimeout(resolve, 8500))
+              return route.fulfill({status:504, body:''})
+            }
+            if (!scenario.status) return route.abort('internetdisconnected')
+            if (scenario.body !== undefined) return route.fulfill({
+              status:scenario.status, body:scenario.body,
+              headers:scenario.headerId ? {'X-Request-Id':scenario.headerId} : {},
+            })
+            return route.fulfill({status:scenario.status, json:{
+              code:scenario.code, message:scenario.message, data:null,
+              requestId:scenario.message === draftKey ? draftKey : requestId,
+            }})
+          }
+          data = {kid:requestId,n,e}
+        }
+      }
+      return route.fulfill({json:{code:'OK',message:'',data}})
+    })
+
+    await page.goto(origin + '/#profile')
+    const settings = page.getByRole('region',{name:'AI 连接'})
+    const savedStatus = settings.getByText(stored ? /^已保存 API 密钥/ : '尚未保存 API 密钥')
+    await expect(savedStatus).toBeVisible()
+    await settings.getByLabel('服务预设').selectOption('OPENAI')
+    const model = settings.getByLabel('模型')
+    await model.fill('draft-model')
+    const key = settings.getByLabel('API 密钥',{exact:true})
+    await key.fill(draftKey)
+    const alert = settings.getByRole('alert')
+    for (scenario of feedback) {
+      const methods = scheme === 'http' && scenario.status >= 429 ? ['POST','PUT'] : ['PUT']
+      for (failMethod of methods) {
+        attempts.length = 0
+        await settings.getByRole('button',{name:'保存连接',exact:true}).click()
+        await expect(alert).toHaveText(scenario.match, {timeout:scenario.timeout ? 12000 : 5000})
+        await expect(alert).not.toContainText(draftKey)
+        if (scenario.headerId || (scenario.status && scenario.body === undefined && scenario.message !== draftKey)) {
+          await expect(alert).toContainText(requestId)
+        } else {
+          await expect(alert).not.toContainText('请求编号')
+        }
+        await expect(key).toHaveValue(draftKey)
+        await expect(model).toHaveValue('draft-model')
+        const expected = scheme === 'https' ? ['PUT ' + settingsPath] :
+          (failMethod === 'POST' ? ['POST'] : ['POST','PUT']).map(method => method + ' ' + settingsPath + '/transport')
+        expect(attempts).toEqual(expected)
+      }
+    }
+    await settings.getByRole('button',{name:'重新检查保存条件'}).click()
+    await expect(savedStatus).toBeVisible()
+    await expect(key).toHaveValue(draftKey)
+    expect(await page.evaluate(key => [sessionStorage,localStorage].some(storage =>
+      JSON.stringify(storage).includes(key)), draftKey)).toBe(false)
+    await page.reload()
+    await expect(savedStatus).toBeVisible()
+    await expect(model).toHaveValue(stored ? 'old-model' : '')
+    await expect(key).toHaveValue('')
+  })
+}
+
 test('HTTP 非回环正常入口封装完整密钥并在失败后保留待提交内容', async ({page, baseURL}) => {
   const origin = 'http://zhishi-transport-test.invalid'
   const {publicKey, privateKey} = generateKeyPairSync('rsa', {modulusLength:2048})

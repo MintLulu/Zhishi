@@ -98,22 +98,52 @@ function save() {
 }
 
 function saveFailure(cause: unknown) {
-  if (cause instanceof RequestError) {
-    switch (cause.code) {
-      case 'AI_KEY_STORAGE_UNAVAILABLE':
-        if (status.value) status.value.storageReady = false
-        return '服务端密钥存储未就绪，输入仍在当前页面。服务恢复后请重新检查保存条件。'
-      case 'AI_SETTINGS_TRANSPORT_EXPIRED':
-        return '本次密钥传输已失效，请重新保存。'
-      case 'AI_SETTINGS_INSECURE_TRANSPORT':
-      case 'SECURE_CHANNEL_REQUIRED':
-        return '当前连接无法安全提交。请使用同源课程页面或 HTTPS。'
-      case 'AI_SETTINGS_ENCRYPTION_FAILED':
-      case 'AI_SETTINGS_ENVELOPE_INVALID':
-        return '本次加密提交无法完成，输入仍在当前页面，请重新保存。'
-    }
+  if (!(cause instanceof RequestError)) return '暂时无法确认保存结果，请重新检查保存状态。'
+  const message = saveErrorMessage(cause)
+  const id = cause.requestId
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  if (typeof id === 'string' && uuid.test(id) && !(form.apiKey && id.includes(form.apiKey))) {
+    return message + ' 请求编号 ' + id
   }
-  return '保存失败，输入仍在当前页面。请核对服务地址、模型和密钥后重试。'
+  return message
+}
+
+function saveErrorMessage(cause: RequestError) {
+  switch (cause.code) {
+    case 'AI_KEY_STORAGE_UNAVAILABLE':
+      if (status.value) status.value.storageReady = false
+      return '服务端密钥存储未就绪，输入仍在当前页面。服务恢复后请重新检查保存条件。'
+    case 'AI_SETTINGS_TRANSPORT_EXPIRED':
+      return '本次密钥传输已失效，请重新保存。'
+    case 'AI_SETTINGS_INSECURE_TRANSPORT':
+    case 'SECURE_CHANNEL_REQUIRED':
+      return '当前连接无法安全提交。请使用同源课程页面或 HTTPS。'
+    case 'AI_SETTINGS_ENCRYPTION_FAILED':
+    case 'AI_SETTINGS_ENVELOPE_INVALID':
+      return '本次加密提交无法完成，输入仍在当前页面，请重新保存。'
+  }
+  if (cause.status === 400) {
+    if (cause.code === 'VALIDATION_ERROR') {
+      // 匹配后端约定的固定原因，避免把请求内容带入界面提示。
+      switch (cause.message) {
+        case 'API Key 格式无效':
+          return 'API 密钥格式不对，请检查密钥中是否夹了空格、中文或不可见字符。'
+        case '请输入有效模型名称':
+          return '模型名称格式不对，请核对服务商提供的模型名称。'
+        case 'AI 服务地址或模型无效':
+          return '请核对服务地址和模型名称。'
+        case '请为当前服务填写 API Key':
+          return '请为当前服务填写 API 密钥。'
+        case '请只在密钥字段填写服务密钥':
+          return '请只在 API 密钥栏填写密钥，并检查服务地址和模型名称。'
+      }
+    }
+    return '此配置未通过校验，请检查表单后重试。'
+  }
+  if (cause.status === 429) return '保存请求过于频繁，请稍后再试。'
+  if (cause.status >= 500 && cause.status < 600) return '保存服务暂时不可用，请稍后重新检查保存状态。'
+  if (cause.status === 0) return '保存失败，网络请求未收到响应。请检查网络后重新检查保存状态。'
+  return '暂时无法确认保存结果，请重新检查保存状态。'
 }
 
 function testConnection() {
@@ -202,7 +232,7 @@ onMounted(load)
     <div class="actions subhead">
       <button type="button" class="secondary" :disabled="busy || !storageAvailable || !status?.configured" @click="testConnection">测试已保存的连接</button>
       <button v-if="status?.hasSaved" type="button" class="link" :disabled="busy || loading" @click="removeConnection">删除连接</button>
-      <button v-if="!loading && (readFailed || status?.storageReady === false || transport === 'unavailable')" type="button" class="link"
+      <button v-if="!loading && (error || readFailed || status?.storageReady === false || transport === 'unavailable')" type="button" class="link"
         :disabled="busy" @click="load">重新检查保存条件</button>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
