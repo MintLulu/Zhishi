@@ -1,0 +1,1 @@
+-- V1 already defines the unique ADMIN role. No schema change is needed at V3.

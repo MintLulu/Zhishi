@@ -8,7 +8,7 @@ export type User = {
   displayName: string
   name: string
   username: string
-  role: 'STUDENT' | 'TEACHER' | 'ADMIN' | 'SUPER_ADMIN'
+  role: 'STUDENT' | 'TEACHER' | 'ADMIN'
   status: string
   mustChangePassword?: boolean
 }

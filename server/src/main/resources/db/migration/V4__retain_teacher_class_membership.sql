@@ -1,0 +1,1 @@
+-- Keep the migration number. Teachers use class_membership and ADMIN has global access.

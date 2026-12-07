@@ -94,7 +94,7 @@ function changeClass(event: Event) {
   selectClass((event.target as HTMLSelectElement).value)
 }
 
-// 顶栏展示当前班级的入班码，点击复制（管理员/超管都可见，无需再去班级设置查询）
+// 顶栏展示管理员可复制的当前班级入班码。
 const currentClass = computed(() => session.classes.find(item => item.id === session.classId))
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -162,7 +162,7 @@ onUnmounted(() => {
         <span>管理后台</span>
         <span v-if="!session.user" class="role">教师 / 管理员</span>
         <template v-else>
-          <span class="role">{{ session.user.role === 'SUPER_ADMIN' ? '超级管理员' : '' }}{{ session.user.displayName }}</span>
+          <span class="role">{{ session.user.displayName }}</span>
           <select v-if="session.classes.length" aria-label="当前班级" :value="session.classId" @change="changeClass">
             <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
@@ -186,7 +186,7 @@ onUnmounted(() => {
         <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
       </form>
     </main>
-    <Admin v-else-if="session.classId" :key="session.classId" :error="error" />
+    <Admin v-else-if="session.classId || session.user.role === 'ADMIN'" :key="session.classId" :error="error" />
     <main v-else class="login-page">
       <section class="panel">
         <h1>选择班级</h1>
