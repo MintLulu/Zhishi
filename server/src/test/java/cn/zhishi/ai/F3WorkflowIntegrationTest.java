@@ -11,15 +11,29 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import cn.zhishi.common.Store;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -34,7 +48,7 @@ import static org.mockito.Mockito.*;
 @EnabledIfEnvironmentVariable(named="F3_MYSQL_IT",matches="true")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
     classes={cn.zhishi.Application.class,F3WorkflowIntegrationTest.TestWorkflow.class},
-    properties="app.ai-allow-loopback-http=true")
+    properties={"app.ai-allow-loopback-http=true","app.ai-attempts-per-minute=100"})
 class F3WorkflowIntegrationTest {
     private static final String CLASS_KEY="fixture-class-f3-key";
     private static final String PERSONAL_KEY="fixture-personal-f3-key";
@@ -48,6 +62,14 @@ class F3WorkflowIntegrationTest {
     @Autowired ClassAiProviderService classAi;
     @MockitoBean ByokTransport provider;
     @LocalServerPort int port;
+    @Autowired AtomicReference<Instant> quotaTime;
+    @Value("${app.timezone}") String productTimezone;
+
+    @BeforeEach
+    void resetWorkflowStub() {
+        dify.calls.set(0);
+        dify.rejectNextPreparation.set(false);
+    }
 
     @Test
     void selectsExplicitSourcesAndPersistsActualWorkflowResultsWithoutChangingRatings() throws Exception {
@@ -123,6 +145,9 @@ class F3WorkflowIntegrationTest {
         assertFalse(request(learner,"POST",path+"/assessment-chat",personal,200).path("available").asBoolean());
         var result=request(learner,"GET",path,null,200).path("aiResult");
         assertEquals("Overall feedback",result.at("/preassessment/feedback").asText());
+        assertEquals(classroom,result.at("/preassessment/usedSource/classId").asText());
+        assertEquals(sources.at("/options/1/className").asText(),result.at("/preassessment/usedSource/className").asText());
+        assertEquals("PERSONAL",result.at("/chats/0/usedSource/source").asText());
         assertEquals("为什么第一个是掌握？",result.at("/chats/0/question").asText());
         assertEquals(1,result.path("chats").size());
 
@@ -272,6 +297,160 @@ class F3WorkflowIntegrationTest {
         assertTrue(request(learner,"GET",history+"/share-targets",null,200).isEmpty());
     }
 
+    @Test
+    void enforcesPerStudentDailyClassModelUsage() throws Exception {
+        var midnight=LocalDate.of(2030,1,15).atStartOfDay(ZoneId.of(productTimezone)).toInstant();
+        quotaTime.set(midnight.minusSeconds(1));
+        String suffix=UUID.randomUUID().toString();
+        String teacherAccount="f3-quota-teacher-"+suffix;
+        String teacher=register(teacherAccount);
+        String student=register("f3-quota-student-"+suffix);
+        String classroom=UUID.randomUUID().toString();
+        db.update("UPDATE app_user SET role='TEACHER' WHERE account_norm=?",teacherAccount);
+        db.update("INSERT INTO school_class(id,name,class_code) VALUES(?,?,?)",classroom,"F3 quota",suffix);
+        db.update("""
+            INSERT INTO class_membership(id,class_id,user_id,join_source)
+            SELECT UUID(),?,id,'ADMIN' FROM app_user WHERE account_norm=?
+            """,classroom,teacherAccount);
+        request(student,"POST","/classes/join",Map.of("joinCode",suffix),200);
+        String ai="/admin/classes/"+classroom+"/ai";
+        String usage=ai+"/daily-usage";
+        var initial=request(teacher,"GET",usage,null,200);
+        assertTrue(initial.required("dailyLimit").isNull());
+        assertEquals(0,initial.required("todayCalls").asInt());
+        request(student,"GET",usage,null,403);
+        request(student,"PUT",usage,Map.of("dailyLimit",100),403);
+        for (Object invalid : List.of(0,-1,10001,1.5,true,"1")) {
+            request(teacher,"PUT",usage,Map.of("dailyLimit",invalid),400);
+        }
+        request(teacher,"PUT",usage,Map.of(),400);
+        assertEquals(10000,request(teacher,"PUT",usage,Map.of("dailyLimit",10000),200).required("dailyLimit").asInt());
+        request(teacher,"PUT",usage,Map.of("dailyLimit",1),200);
+        String secondStudent=register("f3-quota-peer-"+suffix);
+        request(secondStudent,"POST","/classes/join",Map.of("joinCode",suffix),200);
+        String otherClass=UUID.randomUUID().toString();
+        db.update("INSERT INTO school_class(id,name,class_code) VALUES(?,?,?)",otherClass,"Other class",otherClass);
+        String otherAi="/admin/classes/"+otherClass+"/ai";
+        request(teacher,"GET",otherAi+"/daily-usage",null,403);
+        request(teacher,"PUT",otherAi+"/daily-usage",Map.of("dailyLimit",1),403);
+        db.update("""
+            INSERT INTO class_membership(id,class_id,user_id,join_source)
+            SELECT UUID(),?,id,'ADMIN' FROM app_user WHERE account_norm=?
+            """,otherClass,teacherAccount);
+        request(student,"POST","/classes/join",Map.of("joinCode",otherClass),200);
+        var connection=new HashMap<>(CONNECTION);
+        connection.put("enabled",true);
+        connection.put("apiKey",CLASS_KEY);
+        for (String admin : List.of(ai,otherAi)) {
+            request(teacher,"PUT",admin+"/settings",connection,200);
+            request(teacher,"PUT",admin+"/student-access",Map.of("studentApiEnabled",true),200);
+        }
+
+        String version=request(teacher,"POST","/admin/materials",Map.of("classId",classroom,"title","Quota fixture",
+            "content","Fixture","points",List.of("Quota point")),201).required("versionId").asText();
+        var first=quotaDraft(student,version,true);
+        var second=quotaDraft(secondStudent,version,true);
+        var legacy=quotaDraft(student,version,false);
+        var access=quotaAccess(student,first,classroom);
+        var chat=new HashMap<>(access);
+        chat.put("message","请解释知识点");
+        chat.put("selections",List.of());
+        String pre=first.path()+"/preassessment";
+        var wrong=new HashMap<>(access);
+        wrong.put("classConsent","invalid");
+        assertTrue(request(student,"POST",pre,wrong,200).path("refreshAiSource").asBoolean());
+        wrong.put("revision",-1);
+        request(student,"POST",pre,wrong,400);
+        dify.rejectNextPreparation.set(true);
+        assertFalse(request(student,"POST",pre,access,200).required("available").asBoolean());
+        assertEquals(0,request(teacher,"GET",usage,null,200).required("todayCalls").asInt());
+
+        var attempts=new AtomicInteger();
+        var contenders=new CyclicBarrier(2);
+        when(provider.completeIfAuthorized(anyString(),any(),anyString(),anyString(),anyString(),anyString(),anyInt(),any()))
+            .thenAnswer(call -> {
+                if (attempts.get()==0) contenders.await(5,TimeUnit.SECONDS);
+                if (!call.<BooleanSupplier>getArgument(7).getAsBoolean()) return Optional.empty();
+                attempts.incrementAndGet();
+                return Optional.empty(); // An authorized model attempt failed at the supplier.
+            });
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            var runs=pool.invokeAll(Collections.nCopies(2,
+                (Callable<HttpResponse<String>>)() -> exchange(student,"POST",pre,access)));
+            var responses=List.of(runs.getFirst().get(),runs.getLast().get());
+            assertEquals(List.of(200,429),responses.stream().map(HttpResponse::statusCode).sorted().toList());
+            var blocked=responses.stream().filter(reply -> reply.statusCode()==429).findFirst().orElseThrow();
+            assertEquals("CLASS_AI_DAILY_LIMIT",json.readTree(blocked.body()).required("code").asText());
+            assertTrue(json.readTree(blocked.body()).required("message").asText().contains("上限"));
+        }
+        assertEquals(1,attempts.get());
+        request(student,"POST",first.path()+"/assessment-chat",chat,429);
+        var legacyConsent=request(student,"GET",legacy.path()+"/ai-source",null,200).required("classConsent");
+        request(student,"POST",legacy.path()+"/agent",Map.of("classConsent",legacyConsent),429);
+        request(secondStudent,"POST",second.path()+"/preassessment",quotaAccess(secondStudent,second,classroom),200);
+        var total=request(teacher,"GET",usage,null,200);
+        assertEquals(2,total.required("todayCalls").asInt());
+        assertEquals(2,total.size());
+
+        // The selected supplying class governs quota, including when the material belongs to a different class.
+        var otherAccess=quotaAccess(student,first,otherClass);
+        request(student,"POST",pre,otherAccess,200);
+        assertEquals(1,request(teacher,"GET",otherAi+"/daily-usage",null,200).required("todayCalls").asInt());
+        request(teacher,"PUT",otherAi+"/daily-usage",Map.of("dailyLimit",1),200);
+        request(student,"POST",pre,otherAccess,429);
+        var personal=new HashMap<>(CONNECTION);
+        personal.put("apiKey",PERSONAL_KEY);
+        request(student,"PUT","/ai/settings",personal,200);
+        request(student,"POST",pre,Map.of("revision",first.revision(),"source","PERSONAL"),200);
+        verify(provider).complete(anyString(),any(),anyString(),eq(PERSONAL_KEY),anyString(),anyString(),anyInt());
+
+        request(teacher,"PATCH",ai+"/settings",Map.of("enabled",false),200);
+        connection.put("apiKey","changed-fixture-class-key");
+        request(teacher,"PUT",ai+"/settings",connection,200);
+        var fresh=quotaAccess(student,first,classroom);
+        request(student,"POST",pre,fresh,429);
+        assertEquals(2,request(teacher,"GET",usage,null,200).required("todayCalls").asInt());
+        assertTrue(request(teacher,"PUT",usage,Collections.singletonMap("dailyLimit",null),200)
+            .required("dailyLimit").isNull());
+        reset(provider);
+        when(provider.completeIfAuthorized(anyString(),any(),anyString(),anyString(),anyString(),anyString(),anyInt(),any()))
+            .thenAnswer(call -> {
+                assertTrue(call.<BooleanSupplier>getArgument(7).getAsBoolean());
+                return Optional.of("invalid finalized model JSON");
+            });
+        assertFalse(request(student,"POST",pre,fresh,200).required("available").asBoolean());
+        assertEquals(3,request(teacher,"GET",usage,null,200).required("todayCalls").asInt());
+        request(teacher,"PUT",usage,Map.of("dailyLimit",1),200);
+        request(student,"POST",pre,fresh,429);
+
+        quotaTime.set(midnight);
+        assertEquals(0,request(teacher,"GET",usage,null,200).required("todayCalls").asInt());
+        request(student,"POST",pre,fresh,200);
+        assertEquals(1,request(teacher,"GET",usage,null,200).required("todayCalls").asInt());
+        request(student,"POST",pre,fresh,429);
+    }
+
+    private record QuotaDraft(String path, int revision) {}
+
+    private QuotaDraft quotaDraft(String student,String version,boolean f3) throws Exception {
+        var input=new HashMap<String,Object>(Map.of("versionId",version,"mode","HINT","body","My recollection."));
+        if (f3) input.put("flow","F3_V02");
+        var created=request(student,"POST","/recitations",input,201);
+        String path="/recitations/"+created.required("id").asText();
+        var evaluate=f3 ? Map.of("flow","F3_V02","revision",created.required("revision")) : null;
+        return new QuotaDraft(path,request(student,"POST",path+"/evaluate",evaluate,200).required("revision").asInt());
+    }
+
+    private Map<String,Object> quotaAccess(String student,QuotaDraft draft,String classId) throws Exception {
+        for (var source : request(student,"GET",draft.path()+"/ai-source",null,200).required("options")) {
+            if (classId.equals(source.path("classId").asText())) {
+                return Map.of("revision",draft.revision(),"source","CLASS","classId",classId,
+                    "classConsent",source.required("classConsent").asText());
+            }
+        }
+        throw new AssertionError("Missing class AI source");
+    }
+
     private String finish(String learner,String version,String point,String rating) throws Exception {
         var created=request(learner,"POST","/recitations",Map.of("versionId",version,
             "mode","HINT","flow","F3_V02","body","My own practice."),201);
@@ -289,19 +468,33 @@ class F3WorkflowIntegrationTest {
     }
 
     private JsonNode request(String token,String method,String path,Map<String,?> payload,int status) throws Exception {
+        var reply=exchange(token,method,path,payload);
+        assertEquals(status,reply.statusCode(),method+" "+path+" "+reply.body());
+        return json.readTree(reply.body()).path("data");
+    }
+
+    private HttpResponse<String> exchange(String token,String method,String path,Map<String,?> payload) throws Exception {
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/v1"+path))
             .timeout(Duration.ofSeconds(15));
         if (token!=null) request.header("Authorization","Bearer "+token);
         if (payload!=null) request.header("Content-Type","application/json");
         request.method(method,payload==null?HttpRequest.BodyPublishers.noBody():
             HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)));
-        var reply=http.send(request.build(),HttpResponse.BodyHandlers.ofString());
-        assertEquals(status,reply.statusCode(),method+" "+path+" "+reply.body());
-        return json.readTree(reply.body()).path("data");
+        return http.send(request.build(),HttpResponse.BodyHandlers.ofString());
     }
 
     @TestConfiguration(proxyBeanMethods=false)
     static class TestWorkflow {
+        @Bean
+        AtomicReference<Instant> quotaTime() {
+            return new AtomicReference<>(Instant.now());
+        }
+
+        @Bean @Primary
+        ClassAiDailyUsage controlledUsage(Store db, @Value("${app.timezone}") String zone, AtomicReference<Instant> quotaTime) {
+            return new ClassAiDailyUsage(db, zone, quotaTime::get);
+        }
+
         @Bean(destroyMethod="close")
         WorkflowStub workflowStub(ObjectMapper json) throws IOException {
             return new WorkflowStub(json);
@@ -318,6 +511,7 @@ class F3WorkflowIntegrationTest {
         private final HttpServer server;
         private final ObjectMapper json;
         private final AtomicInteger calls=new AtomicInteger();
+        private final AtomicBoolean rejectNextPreparation=new AtomicBoolean();
 
         WorkflowStub(ObjectMapper json) throws IOException {
             this.json=json;
@@ -336,7 +530,7 @@ class F3WorkflowIntegrationTest {
                 var output=json.createObjectNode().put("stage",stage).put("operation",input.path("operation").asText())
                     .put("correlationId",input.path("correlation_id").asText());
                 if ("PREPARE".equals(stage)) {
-                    output.put("system","Fixture assessment prompt").put("user",input.path("request_json").asText()).put("maxTokens",300);
+                    output.put("system","Fixture assessment prompt").put("user",input.path("request_json").asText()).put("maxTokens",rejectNextPreparation.getAndSet(false) ? 0 : 300);
                 } else {
                     output.set("value",json.readTree(input.path("model_text").asText()));
                 }

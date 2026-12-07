@@ -45,6 +45,7 @@ class AssessmentAssistantTest {
             "flow", "F3_V02", "stage", "ASSESS", "mode", "CHALLENGE", "versionId", "version",
             "revision", revision.get(), "body", "", "supplementBody", "缓存能复用数据。", "content", "缓存参考", "classId", CLASS));
         when(materials.pointRows("version")).thenReturn(List.of(Map.of("id", POINT, "pointText", "缓存")));
+        when(workflow.usedSource(PERSONAL)).thenReturn(Map.of("source","PERSONAL"));
         when(workflow.configured(OWNER)).thenReturn(true);
         when(workflow.businessAccess(eq(OWNER), nullable(String.class), anyString(), eq(""))).thenReturn(PERSONAL);
     }
@@ -64,7 +65,7 @@ class AssessmentAssistantTest {
             assertEquals("缓存能复用数据。", input.get("supplementBody"));
             return Optional.of(json.valueToTree(Map.of("items", List.of(valid))));
         });
-        assertEquals(Map.of("available", true, "revision", 7, "items", List.of(valid)),
+        assertEquals(Map.of("available", true, "revision", 7, "items", List.of(valid),"usedSource",Map.of("source","PERSONAL")),
             assistant.preassessment(DRAFT_ID, Map.of("revision", 7)));
 
         when(workflow.run(eq(PERSONAL), eq(CHAT), anyMap())).thenAnswer(call -> {

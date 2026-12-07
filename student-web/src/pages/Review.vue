@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, CalendarCheck, Clock3, NotebookPen } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api'
 import type { Review } from '../types'
+import PointRecall from '../components/PointRecall.vue'
 import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
@@ -12,8 +13,16 @@ const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
 type Priority='LOW'|'NORMAL'|'HIGH'
 type ArchiveReview = Review & {classId?:string;note?:string;priority?:Priority;intervals?:number[]}
-type WeakPoint = { knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
+type WeakPoint = { version:number; pointIndex:number; reviewId?:string; knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
 const items = ref<ArchiveReview[]>([])
+type RecallTarget=Pick<Review,'id'|'version'|'title'|'pointIndex'>
+const recalling=ref<RecallTarget>()
+const recallNotice=ref('')
+async function recalled(due:string) {
+  recalling.value=undefined
+  recallNotice.value='已保存本次练习，下次复习日期为 '+due
+  await load()
+}
 const weak = ref<Page<WeakPoint>>()
 const weakError = ref('')
 const weakBusy = ref(false)
@@ -82,7 +91,7 @@ const pendingCount = computed(()=>items.value.filter(item=>item.state==='PENDING
 const masteredCount = computed(()=>items.value.filter(item=>item.state==='MASTERED').length)
 const todayIso = new Date().toISOString().slice(0, 10)
 const urgency = computed(()=>classifyReviewUrgency(items.value, todayIso))
-const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述' }
+const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述',RECALL:'单点复习' }
 const ratingName:Record<string,string> = { UNSURE:'存疑',MISSED:'遗漏',MASTERED:'掌握' }
 function viewTab(value:string) { tab.value=value;calendarDate.value='';checked.value=[] }
 function viewCalendar(value:string) { calendarDate.value=value;checked.value=[] }
@@ -203,6 +212,8 @@ onMounted(async()=>{
 <template>
   <div class="page-title"><div><h1>复习中心</h1><p>从卡住的地方继续，用新的复述看看自己讲清了什么。</p></div></div>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
+  <p v-if="recallNotice" role="status">{{ recallNotice }}</p>
+  <PointRecall v-if="recalling" :key="recalling.id" v-bind="recalling" @close="recalling=undefined" @completed="recalled" />
   <details class="panel weak-points">
     <summary>我的薄弱点<span v-if="weak"> · {{ weak.total }} 项</span></summary>
     <p v-if="weakBusy" role="status" class="muted">正在载入…</p>
@@ -212,7 +223,8 @@ onMounted(async()=>{
       <ul v-else>
         <li v-for="item in weak.items" :key="item.knowledgePointId">
           <a :href="'#recite?record=' + item.lastRecitationId">{{ item.pointText }}</a>
-          <span class="muted"> · {{ item.materialTitle }} · {{ ratingName[item.latestResult] }}</span>
+          <span class="muted"> · {{ item.materialTitle }} · V{{ item.version }} · {{ ratingName[item.latestResult] }}</span>
+          <button v-if="item.reviewId" type="button" class="link" @click="recalling={id:item.reviewId,title:item.materialTitle,version:item.version,pointIndex:item.pointIndex}">只练这一点</button>
         </li>
       </ul>
       <div v-if="weak.total > weak.size" class="actions">
@@ -244,6 +256,7 @@ onMounted(async()=>{
         <label class="checkbox"><input type="checkbox" v-model="checked" :value="item.id" :aria-label="'选择 '+item.point" :disabled="checked.length>=50&&!checked.includes(item.id)" />选择</label>
         <button class="link" @click="openHistory(item)">查看历史</button><button class="secondary" @click="openArchive(item)">卡壳档案</button><button class="secondary" @click="compare(item.id)">复述对照</button>
         <button class="secondary" @click="openPreferences(item)">复习设置</button><button class="secondary" @click="editing=item;due=item.due;state=item.state">{{ item.state==='MASTERED'?'重新安排':'调整计划' }}</button>
+        <button v-if="item.point" type="button" class="secondary" @click="recalling=item">只练这一点</button>
         <a v-if="item.state==='PENDING'" class="primary" :href="'#recite?review='+item.id">再次复述 <ArrowRight :size="16" /></a>
       </div>
     </article>

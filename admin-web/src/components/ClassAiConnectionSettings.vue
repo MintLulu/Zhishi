@@ -20,6 +20,32 @@ async function studentSharing(next?:boolean) {
   finally { accessBusy.value = false }
 }
 onMounted(() => void studentSharing())
+type DailyUsage = {dailyLimit:number | null; todayCalls:number}
+const usagePath = '/admin/classes/' + encodeURIComponent(props.classId) + '/ai/daily-usage'
+const dailyUsage = ref<DailyUsage>()
+const limitInput = ref<number | ''>('')
+const usageBusy = ref(false)
+const usageError = ref('')
+const usageNotice = ref('')
+
+async function syncDailyUsage(save = false) {
+  if (usageBusy.value) return
+  usageBusy.value = true
+  usageError.value = ''
+  usageNotice.value = ''
+  try {
+    const body = save ? {dailyLimit:limitInput.value === '' ? null : limitInput.value} : undefined
+    const result = await api<DailyUsage>(usagePath, save ? 'PUT' : 'GET', body)
+    dailyUsage.value = result
+    limitInput.value = result.dailyLimit ?? ''
+    if (save) usageNotice.value = '调用上限已保存'
+  } catch (cause) {
+    usageError.value = cause instanceof Error ? cause.message : '暂时无法同步调用上限和今日用量。'
+  } finally {
+    usageBusy.value = false
+  }
+}
+onMounted(() => void syncDailyUsage())
 const transport = ref(aiSettingsTransport(path))
 const heading = useId()
 const status = ref<ClassAiSettings>()
@@ -123,7 +149,7 @@ onMounted(load)
 <template>
   <section class="panel class-ai-card" :aria-labelledby="heading" :aria-busy="busy || loading">
     <h2 :id="heading">班级 AI 共享</h2>
-    <p class="muted">开启后，本班未配置个人密钥的学生可选择使用此连接。调用消耗提供者账号的模型额度，学生仍可手选自评。</p>
+    <p class="muted">开启后，本班学生可在自评时选择此连接。调用消耗提供者账号的模型额度，学生仍可手选自评。</p>
     <p v-if="transport === 'encrypted-http'" class="muted">HTTP 课程模式会加密提交的设置。登录和页面仍经 HTTP，网络可篡改页面或公钥。演示请用可撤销的测试密钥。</p>
     <template v-if="status">
       <p class="muted">{{ stateLabel }}<span v-if="status.configured" aria-hidden="true"> ••••••••</span></p>
@@ -156,6 +182,21 @@ onMounted(load)
         <button type="button" class="link danger" :disabled="busy || loading" @click="remove">删除班级连接</button>
       </div>
     </template>
+    <form v-if="dailyUsage" @submit.prevent="syncDailyUsage(true)">
+      <p>今日班级调用 {{ dailyUsage.todayCalls }} 次</p>
+      <label>每人每日调用上限
+        <input v-model.number="limitInput" type="number" min="1" max="10000" step="1"
+          placeholder="留空表示无限制" :disabled="usageBusy" />
+      </label>
+      <div class="actions">
+        <button type="submit" class="secondary" :disabled="usageBusy">保存调用上限</button>
+        <button type="button" class="link" :disabled="usageBusy" @click="syncDailyUsage()">刷新用量</button>
+      </div>
+    </form>
+    <p v-if="usageNotice" role="status">{{ usageNotice }}</p>
+    <p v-if="usageError" role="alert">{{ usageError }}
+      <button v-if="!dailyUsage" type="button" class="link" @click="syncDailyUsage()">重新读取用量</button>
+    </p>
     <label v-if="studentAccess !== undefined" class="checkbox"><input type="checkbox" :checked="studentAccess" :disabled="accessBusy" @change="studentSharing(!studentAccess)" />允许本班学生使用班级额度</label>
     <p v-if="accessError" role="alert">{{ accessError }} <button class="link" @click="studentSharing()">重新读取</button></p>
     <p v-if="loading" class="muted" role="status">正在读取班级 AI 配置…</p>

@@ -197,3 +197,24 @@ test('失去原材料权限后按最新授权导出自己的两段及等级', as
   expect(text).not.toContain(point.pointText)
   expect(text).not.toContain(record.content)
 })
+
+test('历史评语只定位指定段首次匹配，旧引用失效仍保留评语', async ({page}) => {
+  const suggestion={knowledgePointId:point.id,result:'UNSURE',source:'SUPPLEMENT',reason:'看词后才补出',quote:'缓存'}
+  const item={...record,id:'history-evidence',mode:'CHALLENGE' as const,stage:'COMPLETE' as const,flow:'F3_V02' as const,
+    body:'缓存',supplementBody:'先说缓存，再说缓存。',aiResult:{
+      preassessment:{usedSource:{source:'CLASS',classId,className:'算法一班'},items:[suggestion,
+        {...suggestion,knowledgePointId:'old',source:'INDEPENDENT',quote:'不存在',reason:'旧评语仍可回看'}]},
+      chats:[{question:'为什么？',message:'这是旧讨论。'}]}}
+  await openRecitation(page,item,{openByRecord:true})
+  await page.getByText('查看 AI 建议和讨论记录').click()
+  await expect(page.getByText('本次预评使用：班级 · 算法一班')).toBeVisible()
+  await expect(page.getByText('来源未记录',{exact:true})).toBeVisible()
+  await expect(page.getByText('旧评语仍可回看',{exact:false})).toBeVisible()
+  const links=page.getByRole('button',{name:'定位原句'})
+  await expect(links).toHaveCount(1)
+  await links.press('Enter')
+  const mark=page.locator('mark.evidence-match')
+  await expect(mark).toBeFocused()
+  await expect(mark.locator('..')).toHaveText('先说缓存，再说缓存。')
+  expect(await mark.evaluate(el=>el.previousSibling?.textContent)).toBe('先说')
+})

@@ -2,10 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, message, RequestError } from '../api'
 import { knowledgePoints, type KnowledgePoint } from '../materials'
+import { usedSourceLabel, type UsedAiSource } from '../types'
+import { hasQuotedPassage } from '../learning/evidence'
 import type { AiPointSuggestion, Recitation, SavedPreassessment } from '../types'
 
 type AssessmentRecord = Pick<Recitation, 'id' | 'versionId' | 'revision'> & {
-  aiResult?: {preassessment?: SavedPreassessment} | null
+  aiResult?: {preassessment?: SavedPreassessment; chats?:SavedChat[]} | null
   reviewId?: string | null
   mode?: string
   body?: string
@@ -13,13 +15,14 @@ type AssessmentRecord = Pick<Recitation, 'id' | 'versionId' | 'revision'> & {
   supplementBody?: string | null
 }
 type RecordDetail = Recitation & {
+  assessmentItems?:AssessmentItem[]
   flow?: string | null
   body?: string
   stage?: 'DRAFT' | 'SUPPLEMENT' | 'ASSESS' | 'COMPLETE'
   supplementBody?: string | null
 }
 const props = defineProps<{ record: AssessmentRecord }>()
-const emit = defineEmits<{ completed: [record: RecordDetail]; assessed: [] }>()
+const emit = defineEmits<{ completed: [record: RecordDetail]; assessed: []; locate: [item:AiPointSuggestion] }>()
 
 const ratingOptions = [
   { value: 'MASTERED', label: '已掌握' },
@@ -31,8 +34,9 @@ type Choices = Partial<Record<string, Rating>>
 type AssessmentItem = { knowledgePointId: string; result: Rating }
 type AssessmentSnapshot = { items: AssessmentItem[]; revision: number }
 type Suggestion = AiPointSuggestion
-type Preassessment = { feedback?: string; refreshAiSource?: boolean; available: boolean; revision: number; message?: string; items?: Suggestion[] }
-type ChatReply = { refreshAiSource?: boolean; available: boolean; revision: number; kind?: string; message?: string; knowledgePointId?: string; result?: Rating }
+type Preassessment = { usedSource?:UsedAiSource; feedback?: string; refreshAiSource?: boolean; available: boolean; revision: number; message?: string; items?: Suggestion[] }
+type SavedChat = {question:string; message:string; usedSource?:UsedAiSource}
+type ChatReply = { usedSource?:UsedAiSource; refreshAiSource?: boolean; available: boolean; revision: number; kind?: string; message?: string; knowledgePointId?: string; result?: Rating }
 type Undo = { pointId: string; previous?: Rating }
 
 const sourceLabels: Partial<Record<string, string>> = {
@@ -45,6 +49,8 @@ type Source = {source: 'PERSONAL' | 'CLASS'; enabled: boolean; provider?: string
 const sources = ref<Source[]>([])
 const sourceKey = ref('')
 const feedback = ref('')
+const preassessmentSource = ref('')
+const chatHistory = ref<SavedChat[]>([])
 const pendingChoice = ref<{id:string; result:Rating}>()
 function keyOf(source: Source) { return source.source === 'PERSONAL' ? 'PERSONAL' : 'CLASS:' + source.classId }
 const chosenSource = computed(() => sources.value.find(s => keyOf(s) === sourceKey.value))
@@ -155,7 +161,9 @@ async function load() {
     revision.value = snapshot.revision
     const prior = props.record.aiResult?.preassessment
     feedback.value = prior?.feedback || ''
-    for (const item of prior?.items ?? []) if (usableSuggestion(item)) suggestions.value[item.knowledgePointId] = item
+    preassessmentSource.value = prior ? usedSourceLabel(prior.usedSource) : ''
+    chatHistory.value = [...(props.record.aiResult?.chats ?? [])]
+    for (const item of prior?.items ?? []) if (points.value.some(point => point.id === item.knowledgePointId) && isRating(item.result)) suggestions.value[item.knowledgePointId] = item
     void loadSources(true)
   } catch (reason) {
     if (active) handleError(reason)
@@ -168,12 +176,7 @@ function usableSuggestion(item: Suggestion) {
   if (!item || !points.value.some(point => point.id === item.knowledgePointId) || !isRating(item.result)
       || typeof item.reason !== 'string' || !item.reason.trim() || typeof item.quote !== 'string') return false
   if (item.result === 'MISSED') return item.source === 'NOT_FOUND' && item.quote === ''
-  const first = props.record.body ?? props.record.text ?? ''
-  const body = props.record.mode === 'HINT' && item.source === 'HINT' ? first
-    : props.record.mode === 'CHALLENGE' && item.source === 'INDEPENDENT' ? first
-    : props.record.mode === 'CHALLENGE' && item.source === 'SUPPLEMENT' ? props.record.supplementBody ?? ''
-    : ''
-  return !!item.quote.trim() && body.includes(item.quote)
+  return hasQuotedPassage(props.record,item)
 }
 function isCurrent(requested: number, token: number) {
   return active && !busy.value && !conflict.value && requested === revision.value && token === epoch
@@ -197,6 +200,7 @@ async function preassess() {
       return
     }
     feedback.value = reply.feedback || ''
+    preassessmentSource.value = usedSourceLabel(reply.usedSource)
     emit('assessed')
     const latest: Partial<Record<string, Suggestion>> = {}
     for (const item of Array.isArray(reply.items) ? reply.items : []) {
@@ -245,6 +249,7 @@ async function sendChat() {
       chatNotice.value = manualNotice('AI 的回复无法使用')
       return
     }
+    chatHistory.value.push({question:input,message:reply.message,usedSource:reply.usedSource})
     let change: string | undefined
     if (reply.kind === 'CHANGE') {
       const point = points.value.find(item => item.id === reply.knowledgePointId)
@@ -294,7 +299,7 @@ function isComplete(record: RecordDetail) {
 async function finish() {
   try {
     const record = await api<RecordDetail>(recordPath + '/complete', 'POST', {
-      revision: revision.value,
+      revision: revision.value, items:selections(),
     })
     if (!active) return
     if (isComplete(record)) emit('completed', record)
@@ -305,6 +310,10 @@ async function finish() {
       const record = await api<RecordDetail>(recordPath)
       if (!active) return
       if (isComplete(record)) {
+        const stored = choices(record.assessmentItems ?? [])
+        if (selections().some(item => stored[item.knowledgePointId] !== item.result)) {
+          return markConflict('这次复述已按另一组评分完成，请重新加载查看。')
+        }
         emit('completed', record)
         return
       }
@@ -324,6 +333,7 @@ async function save(complete = false) {
   error.value = ''
   status.value = ''
   try {
+    if (complete) return await finish()
     const snapshot = await api<AssessmentSnapshot>(recordPath + '/assessments', 'PUT', {
       revision: requested, items: selections(),
     })
@@ -331,8 +341,7 @@ async function save(complete = false) {
     if (snapshot.revision !== requested + 1) return markConflict()
     revision.value = snapshot.revision
     persisted.value = choices(snapshot.items)
-    if (complete) await finish()
-    else status.value = '自评已保存。确认完成后才更新薄弱点。'
+    status.value = '自评已保存。确认完成后才更新薄弱点。'
   } catch (reason) {
     if (active) handleError(reason)
   } finally {
@@ -417,6 +426,7 @@ onBeforeUnmount(() => { active = false })
       </label>
       <p v-if="chosenSource" class="muted">点击评估或发送文字后，本次复述和知识点会通过 Dify 发给所选服务。</p>
       <p v-else class="muted">可直接手动评估全部知识点。</p>
+      <p v-if="preassessmentSource" class="muted">本次预评使用：{{ preassessmentSource }}</p>
       <p v-if="feedback" class="pre">{{ feedback }}</p>
       <div class="actions">
         <button type="button" class="secondary" :disabled="!chosenSource || preassessing || busy || conflict" @click="preassess">
@@ -430,6 +440,7 @@ onBeforeUnmount(() => { active = false })
           <p>AI 建议：{{ ratingLabel(suggestions[point.id]?.result) }} · {{ sourceLabels[suggestions[point.id]?.source ?? ''] }}</p>
           <p>{{ suggestions[point.id]?.reason }}</p>
           <blockquote v-if="suggestions[point.id]?.quote">{{ suggestions[point.id]?.quote }}</blockquote>
+          <button v-if="hasQuotedPassage(record,suggestions[point.id]!)" type="button" class="link" @click="emit('locate',suggestions[point.id]!)">定位原句</button>
         </div>
         <div class="actions">
           <button v-for="option in ratingOptions" :key="option.value" type="button" class="secondary"
@@ -437,6 +448,9 @@ onBeforeUnmount(() => { active = false })
             @click="setChoice(point.id, option.value)">{{ option.label }}</button>
         </div>
       </fieldset>
+      <details v-if="chatHistory.length"><summary>已保存的讨论及来源（{{ chatHistory.length }}）</summary>
+        <div v-for="(entry,index) in chatHistory" :key="index"><p>{{ entry.question }}</p><p>{{ entry.message }}</p><small>{{ usedSourceLabel(entry.usedSource) }}</small></div>
+      </details>
       <form class="chat" @submit.prevent="sendChat">
         <label>改评目标
           <select v-model="target" :disabled="busy || conflict">
@@ -457,6 +471,7 @@ onBeforeUnmount(() => { active = false })
         <p v-if="chatNotice" class="muted" role="status">{{ chatNotice }}</p>
         <div v-if="chatReply" class="ai-evidence" aria-live="polite">
           <p>{{ chatReply.message }}</p>
+          <small>本次讨论使用：{{ usedSourceLabel(chatHistory.at(-1)?.usedSource) }}</small>
           <p v-if="chatReply.change">{{ chatReply.change }}</p>
           <button v-if="pendingChoice" type="button" class="secondary" :disabled="busy || conflict" @click="acceptChat">采纳这项建议</button>
         </div>

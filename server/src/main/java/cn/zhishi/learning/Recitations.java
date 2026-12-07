@@ -400,7 +400,16 @@ public class Recitations {
     public Map<String,Object> complete(@PathVariable String id,@RequestBody(required=false) Map<String,Object> input) {
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         var row=lock(id);
-        if ("COMPLETED".equals(row.get("state"))) return detail(id);
+        if ("COMPLETED".equals(row.get("state"))) {
+            if (enhanced(row) && input != null && input.containsKey("items")) {
+                var stored = assessmentRows(id);
+                var points = stored.stream().map(item -> Map.<String,Object>of("id",item.get("knowledgePointId"))).toList();
+                if (!assessmentChoices(points, input.get("items")).equals(assessmentChoices(points, stored))) {
+                    throw conflict("该复述已按另一组评分完成，请重新加载查看");
+                }
+            }
+            return detail(id);
+        }
         if (enhanced(row)) {
             if (input == null || !input.containsKey("revision")) throw bad("请提供自评版本");
             requireRevision(row, input);
@@ -412,6 +421,11 @@ public class Recitations {
         var points=materials.pointRows(versionId);
         if (!hasBody(row)) throw new ApiProblem(422,"BUSINESS_RULE_VIOLATION","请先填写复述");
         if (points.isEmpty()) throw new ApiProblem(422,"NO_KNOWLEDGE_POINTS","当前版本没有知识点");
+        if (enhanced(row) && input.containsKey("items")) {
+            var submitted = assessmentChoices(points,input.get("items"));
+            if (submitted.size() != points.size()) throw incomplete();
+            writeAssessments(id,submitted);
+        }
         if (input!=null && input.containsKey("ratings")) {
             var legacy=strings(input,"ratings",100,12);
             if (legacy.size()!=points.size() || !legacy.stream().allMatch(RESULTS::contains)) throw incomplete();
@@ -469,18 +483,19 @@ public class Recitations {
         var rows=db.list("""
             WITH latest AS (
                 SELECT p.id AS knowledgePointId,p.point_text AS pointText,m.id AS materialId,
-                       v.title AS materialTitle,v.id AS versionId,a.rating AS latestResult,
+                       v.title AS materialTitle,v.id AS versionId,v.version_no AS version,p.position_no-1 AS pointIndex,review.id AS reviewId,a.rating AS latestResult,
                        a.assessed_at AS lastAssessedAt,r.id AS lastRecitationId,
                        ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
                 FROM self_assessment a JOIN knowledge_point p ON p.id=a.knowledge_point_id
                 JOIN recitation r ON r.id=a.recitation_id AND r.version_id=p.version_id
                 JOIN material_version v ON v.id=p.version_id JOIN material m ON m.id=v.material_id
+                LEFT JOIN reviews review ON review.owner_id=r.user_id AND review.knowledge_point_id=p.id
                 WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND m.state<>'DELETED'
                   AND (m.owner_id=r.user_id AND (? IS NULL OR (m.class_id IS NULL AND m.context_class_id IS NULL))
                        OR COALESCE(m.class_id,m.context_class_id)=?)
                   AND (m.owner_id=r.user_id OR (m.state='ACTIVE' AND (m.class_id IS NOT NULL OR m.class_shared)))
             )
-            SELECT knowledgePointId,pointText,materialId,materialTitle,versionId,latestResult,lastAssessedAt,lastRecitationId
+            SELECT knowledgePointId,pointText,materialId,materialTitle,versionId,version,pointIndex,reviewId,latestResult,lastAssessedAt,lastRecitationId
             FROM latest WHERE rank_no=1 AND latestResult IN ('MISSED','UNSURE')
             ORDER BY lastAssessedAt DESC,knowledgePointId
             """,viewer().id(),classroom,classroom);

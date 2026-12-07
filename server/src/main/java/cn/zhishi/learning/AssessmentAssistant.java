@@ -42,6 +42,7 @@ public class AssessmentAssistant {
         String owner = viewer().id();
         var access = access(owner,draft,id,input);
         if (!access.available()) return unavailableAccess(access, revision, true, "AI 预评尚未配置，可继续手选");
+        var usedSource = workflow.usedSource(access);
         var result = runWorkflow(access, Operation.PREASSESS, request(draft, points));
         assessmentDraft(id, revision);
         if (result.isEmpty() || !result.get().path("items").isArray()) {
@@ -53,6 +54,7 @@ public class AssessmentAssistant {
         var suggestions = AssessmentWorkflowContract.suggestions(result.get(), points, passages);
         var answer=new LinkedHashMap<String,Object>();
         answer.put("available",true);
+        answer.put("usedSource",usedSource);
         answer.put("revision",revision);
         answer.put("items",suggestions);
         var feedback=result.get().path("feedback");
@@ -95,15 +97,18 @@ public class AssessmentAssistant {
         request.put("allowedAction", scope.action());
         if (scope.target() != null) request.put("targetKnowledgePointId", scope.target());
         if (scope.result() != null) request.put("requestedResult", scope.result());
+        var usedSource = workflow.usedSource(access);
         var result = runWorkflow(access, Operation.CHAT, request)
             .flatMap(reply -> AssessmentWorkflowContract.chatReply(reply, scope));
         assessmentDraft(id, revision);
         if (result.isEmpty()) return unavailable(revision, false, "AI 对话暂不可用，可重试或继续手选");
         var reply = new LinkedHashMap<String, Object>(result.get());
         reply.put("available", true);
+        reply.put("usedSource",usedSource);
         reply.put("revision", revision);
         var transcript=new LinkedHashMap<String,Object>(result.get());
         transcript.put("question",message);
+        transcript.put("usedSource",usedSource);
         if (scope.target()!=null) transcript.put("requestedKnowledgePointId",scope.target());
         recitations.saveAssessmentChat(id,revision,transcript);
         return reply;

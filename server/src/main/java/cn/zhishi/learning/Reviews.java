@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/reviews")
 public class Reviews {
     private static final String SELECT = """
-        SELECT r.id,kp.version_id AS versionId,v.material_id AS materialId,
+        SELECT r.id,m.state AS materialState,kp.version_id AS versionId,v.material_id AS materialId,
                COALESCE(m.class_id,m.context_class_id) AS classId,
                CASE WHEN m.state<>'DELETED' AND (m.owner_id=r.owner_id OR (
                  m.state='ACTIVE' AND (m.class_id IS NOT NULL OR m.class_shared) AND EXISTS (
@@ -33,7 +33,13 @@ public class Reviews {
     private final Store db;
     private final ZoneId zone;
     private final ExpressionAnalysis analysis;
-    public Reviews(Store db, @Value("${app.timezone}") String zone, ExpressionAnalysis analysis) { this.db=db; this.analysis=analysis; this.zone=ZoneId.of(zone); }
+    private final Materials materials;
+    public Reviews(Store db, @Value("${app.timezone}") String zone, ExpressionAnalysis analysis, Materials materials) {
+        this.db=db;
+        this.analysis=analysis;
+        this.zone=ZoneId.of(zone);
+        this.materials=materials;
+    }
 
     @GetMapping public Object list() {
         return db.list(SELECT+"""
@@ -360,16 +366,9 @@ public class Reviews {
             var prior=existing.orElse(Map.of());
             String reviewId=(String)prior.get("id");
             boolean practice=reviewId!=null && reviewId.equals(target);
-            var days=savedIntervals(prior.get("intervals"));
-            int previous=((Number)prior.getOrDefault("stage",0)).intValue();
-            int stage="MASTERED".equals(rating)?Math.max(1,previous+(practice?1:0)):0;
-            stage=Math.min(stage,days.size()-1);
-            int delay=switch (rating) {
-                case "MASTERED" -> Math.max(3,days.get(stage));
-                case "UNSURE" -> 2;
-                default -> 1;
-            };
-            LocalDate due=today().plusDays(delay);
+            var next = nextSchedule(prior,rating,practice);
+            int stage = next.stage();
+            LocalDate due = next.due();
             if (reviewId==null) {
                 reviewId=uuid();
                 db.run("INSERT INTO reviews(id,owner_id,knowledge_point_id,rating,due,stage) VALUES(?,?,?,?,?,?)",
@@ -380,6 +379,54 @@ public class Reviews {
             addHistory(reviewId,recitation,practice?"PRACTICE":"ASSESS",rating,due);
         }
     }
+    private record Schedule(int stage, LocalDate due) {}
+
+    private Schedule nextSchedule(Map<String,Object> prior,String rating,boolean practice) {
+        var days=savedIntervals(prior.get("intervals"));
+        int previous=((Number)prior.getOrDefault("stage",0)).intValue();
+        int stage="MASTERED".equals(rating)?Math.max(1,previous+(practice?1:0)):0;
+        stage=Math.min(stage,days.size()-1);
+        int delay=switch (rating) {
+            case "MASTERED" -> Math.max(3,days.get(stage));
+            case "UNSURE" -> 2;
+            default -> 1;
+        };
+        LocalDate due=today().plusDays(delay);
+        return new Schedule(stage,due);
+    }
+
+    private Map<String,Object> recallTask(String id,boolean lock) {
+        var row=check(id,lock);
+        if (!"ACTIVE".equals(row.get("materialState")) || !materials.accessible((String)row.get("versionId")) || Objects.toString(row.get("point"),"").isBlank()) throw missing();
+        return row;
+    }
+
+    @GetMapping("/{id}/recall")
+    public Object reveal(@PathVariable String id) {
+        var row=recallTask(id,false);
+        return Map.of("point",row.get("point"),"version",row.get("version"),"title",row.get("title"));
+    }
+
+    @PostMapping("/{id}/recall") @Transactional
+    public Object recall(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String attempt=identifier(input,"attemptId");
+        String rating=choice(input,"rating","MASTERED","MISSED","UNSURE");
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
+        var task=recallTask(id,true);
+        var saved=db.find("SELECT review_id,action,rating,due FROM review_history WHERE id=? FOR UPDATE",attempt);
+        if (saved.isPresent()) {
+            var prior=saved.get();
+            if (!id.equals(prior.get("review_id")) || !"RECALL".equals(prior.get("action")) || !rating.equals(prior.get("rating"))) {
+                throw conflict("本次练习已经提交，请重新开始");
+            }
+            return Map.of("due",prior.get("due"),"rating",rating);
+        }
+        var next=nextSchedule(task,rating,true);
+        db.run("UPDATE reviews SET rating=?,state='PENDING',stage=?,due=? WHERE id=?",rating,next.stage(),next.due(),id);
+        db.run("INSERT INTO review_history(id,review_id,action,rating,due) VALUES(?,?,'RECALL',?,?)",attempt,id,rating,next.due());
+        return Map.of("due",next.due(),"rating",rating);
+    }
+
     private void addHistory(String review,String recitation,String action,String rating,LocalDate due) {
         db.run("INSERT INTO review_history(id,review_id,recitation_id,action,rating,due) VALUES(?,?,?,?,?,?)",
             uuid(),review,recitation,action,rating,due);

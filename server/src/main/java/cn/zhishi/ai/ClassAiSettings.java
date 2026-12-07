@@ -59,6 +59,20 @@ class ClassAiSettings {
         return classes.disable(viewer().id(), identifier(classId, "classId"), workflow.appConfigured());
     }
 
+    @GetMapping("/daily-usage")
+    Object dailyUsage(@PathVariable String classId, HttpServletResponse response) {
+        AiSettingsChannel.noStore(response);
+        return classes.dailyUsage(viewer().id(),identifier(classId,"classId"));
+    }
+
+    @PutMapping("/daily-usage")
+    Object setDailyLimit(@PathVariable String classId, @RequestBody Map<String,Object> input, HttpServletResponse response) {
+        AiSettingsChannel.noStore(response);
+        if (!input.keySet().equals(java.util.Set.of("dailyLimit"))) throw bad("请提供每人每日调用上限");
+        Integer limit = input.get("dailyLimit")==null ? null : integer(input,"dailyLimit",1,10000);
+        return classes.setDailyLimit(viewer().id(),identifier(classId,"classId"),limit);
+    }
+
     @GetMapping("/student-access")
     Object studentAccess(@PathVariable String classId) {
         return classes.studentAccess(viewer().id(),identifier(classId,"classId"));

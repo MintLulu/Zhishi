@@ -29,14 +29,14 @@ class ReviewFirstRoundsTest {
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
 
     @Test void exampleCountsOnlyIfItAppearsInTheIndependentRound() {
-        var reviews=new Reviews(null,"Asia/Shanghai",new ExpressionAnalysis());
+        var reviews=new Reviews(null,"Asia/Shanghai",new ExpressionAnalysis(),null);
         var first=challenge(A,BODY,"");
         assertEquals("GAINED",exampleStatus(reviews.challengeDiff(first,challenge(B,BODY+EXAMPLE,""),"version",List.of("互斥"))));
         assertEquals("MISSING",exampleStatus(reviews.challengeDiff(first,challenge(B,BODY,EXAMPLE),"version",List.of("互斥"))));
     }
 
     @Test void invalidConditionsHaveNoProgressSignals() {
-        var reviews=new Reviews(null,"Asia/Shanghai",new ExpressionAnalysis());
+        var reviews=new Reviews(null,"Asia/Shanghai",new ExpressionAnalysis(),null);
         var first=challenge(A,BODY,"");
         var candidate=challenge(B,BODY+EXAMPLE,"");
         for (var field:Map.<String,Object>of("flow","LEGACY","mode","HINT","challengeSealed",false,
@@ -51,7 +51,7 @@ class ReviewFirstRoundsTest {
     }
 
     @Test void defaultsToLatestPracticeAndAnchorsAnOlderPracticeWhenRequested() {
-        var reviews=new Reviews(new HistoryStore(),"Asia/Shanghai",new ExpressionAnalysis());
+        var reviews=new Reviews(new HistoryStore(),"Asia/Shanghai",new ExpressionAnalysis(),null);
         var latest=reviews.firstRoundComparison("review",null,"class");
         assertEquals(C,id(latest,"current"));
         assertEquals(B,id(latest,"previous"));
