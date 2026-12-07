@@ -85,3 +85,32 @@ test('F3 历史复述链接锚定原记录，条件不同只回看', async ({pag
   await expect(dialog).not.toContainText('具体举例')
   expect(queries[1].get('recitationId')).toBe('old-practice')
 })
+
+test('薄弱点打开单点练习，先回忆再揭示，网络重试复用同一次练习', async ({page}) => {
+  await mockReviews(page)
+  const replies:object[] = []
+  await page.route('**/api/v1/weak-points?**', route => route.fulfill({json:{code:'OK',data:{
+    total:1,size:20,page:1,items:[{reviewId:task.id,knowledgePointId:'p',materialTitle:'队列',
+      version:3,pointIndex:1,pointText:'队列先进先出',latestResult:'MISSED',lastRecitationId:'old'}]}}}))
+  await page.route('**/api/v1/reviews/'+task.id+'/recall', async route => {
+    if (route.request().method()==='GET') return route.fulfill({json:{code:'OK',data:{point:'队列先进先出'}}})
+    replies.push(route.request().postDataJSON())
+    if (replies.length===1) return route.fulfill({status:503,json:{message:'请重试'}})
+    return route.fulfill({json:{code:'OK',data:{rating:'MASTERED',due:'2026-12-20'}}})
+  })
+  await page.goto('/#review')
+  await page.getByText('我的薄弱点',{exact:false}).first().click()
+  const weak = page.locator('.weak-points')
+  await expect(weak).toContainText('V3')
+  await weak.getByRole('button',{name:'只练这一点'}).click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.getByText('队列先进先出')).toHaveCount(0)
+  await dialog.getByRole('button',{name:'揭示知识点'}).click()
+  await expect(dialog.getByText('队列先进先出')).toBeVisible()
+  await dialog.getByRole('button',{name:'掌握',exact:true}).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await dialog.getByRole('button',{name:'掌握',exact:true}).click()
+  await expect(dialog).toHaveCount(0)
+  expect(replies).toHaveLength(2)
+  expect(replies[0]).toEqual(replies[1])
+})

@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Columns2, Eye, EyeOff, Layers, Layers3, Plus, Save, Sparkles } from 'lucide-vue-next'
 import { api, dateLabel, message, newId, RequestError, selectClass, session } from '../api'
+import EvidencePassage from '../components/EvidencePassage.vue'
+import { hasQuotedPassage } from '../learning/evidence'
+import { usedSourceLabel, type AiPointSuggestion, type UsedAiSource } from '../types'
 import type { Material, Recitation, Review, SavedPreassessment } from '../types'
 import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
 import { highlightKeywords } from '../learning/highlights'
@@ -49,9 +52,20 @@ function publishResult() {
   location.hash = 'circle?'+new URLSearchParams({recitation:id,classId:target})
 }
 const text = ref('')
+const evidence = ref<AiPointSuggestion>()
+const frozenPane = ref<HTMLElement>()
+watch(() => record.value?.id, () => { evidence.value = undefined })
+async function locateEvidence(item:AiPointSuggestion) {
+  if (!record.value || !hasQuotedPassage(record.value,item)) return
+  evidence.value = item
+  await nextTick()
+  const mark = frozenPane.value?.querySelector<HTMLElement>('mark.evidence-match')
+  mark?.focus({preventScroll:true})
+  mark?.scrollIntoView({block:'center'})
+}
 const pointList = ref<KnowledgePoint[]>([])
 const ratings = ref<Record<string, string>>({})
-type SavedChat = {question:string; message:string; knowledgePointId?:string; result?:string}
+type SavedChat = {usedSource?:UsedAiSource;question:string; message:string; knowledgePointId?:string; result?:string}
 type RecitationDetail = Recitation & { materialAccessible?:boolean; assessmentItems?:Assessment[];
   aiResult?:{ preassessment?:SavedPreassessment;chats?:SavedChat[] } | null;
   classId?: string | null; flow?: string | null; supplementBody?: string | null }
@@ -962,7 +976,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button type="button" class="link" @click="showSourcePane=!showSourcePane">{{ showSourcePane ? '收起原文对照' : '展开原文对照' }}</button>
       </div>
       <div class="workbench-split" :class="{ single: !showSourcePane }">
-        <article class="workbench-pane">
+        <article ref="frozenPane" class="workbench-pane">
           <div class="pane-head">
             <strong>我的复述（已冻结）</strong>
             <span class="pill blue">{{ text.length }} 字</span>
@@ -970,14 +984,14 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
           <div class="pane-body">
             <template v-if="enhancedRecord && record.mode==='CHALLENGE'">
               <h3 class="pane-subhead">独立复述</h3>
-              <p class="pre">{{ text || '未填写' }}</p>
+              <EvidencePassage :text="text || '未填写'" :quote="evidence?.source==='INDEPENDENT' ? evidence.quote : undefined" />
               <h3 class="pane-subhead">看词后的补充</h3>
-              <p class="pre">{{ record.supplementBody || '未补充' }}</p>
+              <EvidencePassage :text="record.supplementBody || '未补充'" :quote="evidence?.source==='SUPPLEMENT' ? evidence.quote : undefined" />
             </template>
             <template v-else>
               <h3 v-if="enhancedRecord" class="pane-subhead">提示复述</h3>
               <h3 v-else-if="record.mode==='CHALLENGE' && record.state==='COMPLETE'" class="pane-subhead">历史复述</h3>
-              <p class="pre"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></p>
+              <EvidencePassage :text="text" :quote="evidence?.source==='HINT' ? evidence.quote : undefined"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></EvidencePassage>
             </template>
           </div>
         </article>
@@ -995,11 +1009,13 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <p v-if="record.state==='COMPLETE' && record.aiResult?.preassessment?.feedback" class="pre"><strong>AI 检验结果</strong><br>{{ record.aiResult.preassessment.feedback }}</p>
       <details v-if="record.state==='COMPLETE' && record.aiResult && record.materialAccessible !== false">
         <summary>查看 AI 建议和讨论记录</summary>
-        <p v-for="s in record.aiResult.preassessment?.items ?? []" :key="s.knowledgePointId">{{ pointList.find(p=>p.id===s.knowledgePointId)?.pointText }} · {{ options.find(o=>o.value===s.result)?.label }} · {{ s.reason }}</p>
-        <div v-for="(entry,i) in record.aiResult.chats ?? []" :key="i"><p>{{ entry.question }}</p><p>{{ entry.message }}</p></div>
+        <p v-if="record.aiResult.preassessment">本次预评使用：{{ usedSourceLabel(record.aiResult.preassessment.usedSource) }}</p>
+        <p v-for="s in record.aiResult.preassessment?.items ?? []" :key="s.knowledgePointId">{{ pointList.find(p=>p.id===s.knowledgePointId)?.pointText }} · {{ options.find(o=>o.value===s.result)?.label }} · {{ s.reason }} <button v-if="hasQuotedPassage(record,s)" type="button" class="link" @click="locateEvidence(s)">定位原句</button></p>
+        <p v-for="comment in record.aiResult.preassessment?.comments ?? []" :key="comment.knowledgePointId">{{ pointList.find(p=>p.id===comment.knowledgePointId)?.pointText }} · {{ comment.reason }}</p>
+        <div v-for="(entry,i) in record.aiResult.chats ?? []" :key="i"><p>{{ entry.question }}</p><p>{{ entry.message }}</p><small>{{ usedSourceLabel(entry.usedSource) }}</small></div>
       </details>
       <FollowUpTraining :key="record.id + ':' + followupVersion" :record-id="record.id" />
-      <F3Assessment v-if="enhancedRecord && record.state==='ASSESS'" :key="record.id" :record="record" @assessed="followupVersion++" @completed="item => act(() => openRecord(item))" />
+      <F3Assessment v-if="enhancedRecord && record.state==='ASSESS'" :key="record.id" :record="record" @locate="locateEvidence" @assessed="followupVersion++" @completed="item => act(() => openRecord(item))" />
       <template v-else>
       <div class="section-head subhead"><h2>知识点自评</h2><span v-if="record.state==='COMPLETE'" class="pill cyan"><Check :size="16" /> 已完成</span><span v-else class="pill blue">已评 {{ assessmentStats.rated }} / {{ assessmentStats.total }}</span></div>
       <div v-if="assessmentStats.total" class="assess-summary">

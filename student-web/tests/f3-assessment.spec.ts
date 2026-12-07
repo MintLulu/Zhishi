@@ -40,7 +40,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
     else if (name === '/material-versions/version-one') data = { classId: 'class-one' }
     else if (name.endsWith('/knowledge-points')) data = {items: [pointA, pointB]}
     else if (name === '/recitations') data = [record]
-    else if (name === path) data = {...record, reviewId:options.reviewId, revision, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT'}
+    else if (name === path) data = {...record, reviewId:options.reviewId, revision, assessmentItems:items, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT'}
     else if (name === path + '/assessments') {
       if (method === 'PUT') {
         if (conflict) {
@@ -57,7 +57,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
     } else if (name === path + '/preassessment') {
       await options.delayed
       data = options.revoked ? {available:false,revision,refreshAiSource:true,message:'AI 来源已变更'} : options.unavailable ? {available: false, revision, message: 'AI 暂不可用'} : {
-        available: true, revision, items: [
+        available: true, revision, usedSource: {source:'PERSONAL'}, items: [
           {knowledgePointId:'ka', result:'MASTERED', source:'INDEPENDENT', reason:'首轮有原文', quote:'缓存页面'},
           {knowledgePointId:'kb', result:'UNSURE', source:'SUPPLEMENT', reason:'补充提到了失效', quote:'失效时'},
         ],
@@ -66,6 +66,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
       await options.delayedChat
       data = { available: true, revision, kind: 'CHANGE', message: '按要求改评', knowledgePointId: 'ka', result: 'MASTERED' }
     } else if (name === path + '/complete') {
+      items = body.items
       complete = true
       revision++
       if (options.loseCompleteReply) {
@@ -112,7 +113,7 @@ test('F3 Web 自评保留手选，预评可见，聊天单点可撤销，确认�
   await expect.poll(() => writes.filter(request => request.path.endsWith('/assessments')).length).toBe(1)
   expect(writes.some(request => request.path.endsWith('/complete'))).toBe(false)
   await page.getByRole('button', {name:'确认并完成'}).click()
-  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5}})
+  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:4,items:[{knowledgePointId:'ka',result:'MISSED'},{knowledgePointId:'kb',result:'UNSURE'}]}})
   await expect(page.getByText('已完成', {exact:true})).toBeVisible()
 })
 
@@ -152,7 +153,7 @@ test('F3 Web 自评可绕过不可用 AI，冲突时保留选择并显式读回�
   await expect(rating(page, '缓存失效','存疑')).toHaveAttribute('aria-pressed', 'true')
   await expect(rating(page, '缓存复用','遗漏')).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', {name:'确认并完成'}).click()
-  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:5}})
+  await expect.poll(() => writes.at(-1)).toEqual({method:'POST', path:path+'/complete', body:{revision:4,items:[{knowledgePointId:'ka',result:'MISSED'},{knowledgePointId:'kb',result:'UNSURE'}]}})
 })
 
 test('F3 Web 自评忽略晚到的改评，完成响应丢失后读取权威结果', async ({page}) => {
@@ -189,4 +190,32 @@ test('跨班来源需明确选定；授权撤销后不向个人额度重试', as
   await rating(page,'缓存复用','已掌握').click()
   await rating(page,'缓存失效','存疑').click()
   await expect(page.getByRole('button',{name:'确认并完成'})).toBeEnabled()
+})
+
+test('评语定位到补充原句，切换当前来源仍显示已用来源', async ({page}) => {
+  await setup(page,{classSource:true})
+  await page.getByLabel('本次 AI 来源').selectOption('PERSONAL')
+  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
+  await page.getByLabel('本次 AI 来源').selectOption('CLASS:other-class')
+  await expect(page.getByText('本次预评使用：个人配置')).toBeVisible()
+  await page.getByRole('group',{name:'缓存失效'}).getByRole('button',{name:'定位原句'}).press('Enter')
+  const highlighted = page.locator('mark.evidence-match')
+  await expect(highlighted).toHaveText('失效时')
+  await expect(highlighted).toBeFocused()
+  await page.getByRole('group',{name:'缓存复用'}).getByRole('button',{name:'定位原句'}).click()
+  await expect(highlighted).toHaveCount(1)
+  await expect(highlighted).toHaveText('缓存页面')
+})
+
+test('无可定位引文的文字反馈可读，由学生手动评级', async ({page}) => {
+  await setup(page)
+  await page.route('**'+path+'/preassessment', route=>route.fulfill({json:{code:'OK',data:{
+    revision:3,available:true,usedSource:{source:'PERSONAL'},items:[],
+    comments:[{knowledgePointId:'ka',reason:'请举一个缓存命中的例子'}],
+  }}}))
+  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
+  const point=page.getByRole('group',{name:'缓存复用'})
+  await expect(point.getByText('请举一个缓存命中的例子')).toBeVisible()
+  await expect(point.getByRole('button',{name:'定位原句'})).toHaveCount(0)
+  await expect(point.locator('button[aria-pressed="true"]')).toHaveCount(0)
 })

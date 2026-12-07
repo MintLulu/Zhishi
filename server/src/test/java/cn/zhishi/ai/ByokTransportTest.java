@@ -30,6 +30,24 @@ class ByokTransportTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void validatesBeforeCountingAndPropagatesTheClassLimitFromTheTransportWorker() {
+        try (var transport = new ByokTransport(json)) {
+            var endpoint = URI.create("https://api.openai.com/v1/chat/completions");
+            var attempts = new AtomicInteger();
+            java.util.function.BooleanSupplier exhausted = () -> {
+                attempts.incrementAndGet();
+                throw new ClassAiDailyUsage.Exhausted();
+            };
+            assertTrue(transport.completeIfAuthorized(CHAT, endpoint, "model", KEY, "system", "user", 0, exhausted).isEmpty());
+            assertEquals(0, attempts.get());
+            var error = assertThrows(ClassAiDailyUsage.Exhausted.class,
+                () -> transport.completeIfAuthorized(CHAT, endpoint, "model", KEY, "system", "user", 1, exhausted));
+            assertEquals(429, error.status);
+            assertEquals(1, attempts.get());
+        }
+    }
+
+    @Test
     void emitsNativeRequestsForTheExactProviderEndpoints() throws Exception {
         try (var transport = new ByokTransport(json)) {
             var openAi = transport.request(CHAT, URI.create("https://api.openai.com/v1/chat/completions"),

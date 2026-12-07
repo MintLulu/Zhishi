@@ -26,7 +26,8 @@ class ClassAiProviderServiceTest {
     private final Store db = mock(Store.class, withSettings().mockMaker(MockMakers.SUBCLASS));
     private final ByokTransport transport = mock(ByokTransport.class, withSettings().mockMaker(MockMakers.SUBCLASS));
     private final ProviderKeyCipher cipher = new ProviderKeyCipher(Base64.getEncoder().encodeToString(new byte[32]));
-    private final ClassAiProviderService classes = new ClassAiProviderService(db, cipher, transport, null);
+    private final ClassAiProviderService classes = new ClassAiProviderService(db, cipher, transport, null,
+        new ClassAiDailyUsage(db,"Asia/Shanghai"));
 
     @Test
     void consentIsBoundToActiveConfigurationStudentAndConcreteRecitation() {

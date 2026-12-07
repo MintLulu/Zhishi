@@ -194,6 +194,12 @@ public class DifyWorkflow {
         public boolean available() { return generation != null; }
     }
 
+    public Map<String,String> usedSource(BusinessAccess access) {
+        return access.classKey()
+            ? Map.of("source","CLASS","classId",access.classId(),"className",classes.className(access.classId()))
+            : Map.of("source","PERSONAL");
+    }
+
     public Optional<JsonNode> run(BusinessAccess access, Operation operation, Map<String, ?> input) {
         if (!access.available()) return Optional.empty();
         if (!access.classKey()) return runPersonal(access.owner(), access.generation(), operation, input);
@@ -257,6 +263,8 @@ public class DifyWorkflow {
                 return Optional.empty();
             }
             return Optional.of(value);
+        } catch (ClassAiDailyUsage.Exhausted exhausted) {
+            throw exhausted;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (Exception failure) {

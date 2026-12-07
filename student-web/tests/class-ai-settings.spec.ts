@@ -16,6 +16,8 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   let currentClass = 'class-a'
   let storageReady = false
   let readFails = false
+  const limits = new Map<string, number | null>()
+  const limitWrites: (number | null)[] = []
   const settings = new Map<string, {configured:boolean; enabled:boolean; canRetainKey:boolean}>()
   const status = () => {
     const row = settings.get(currentClass)
@@ -40,6 +42,16 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
     else if (path === '/admin/stats') data = {}
     else if (path === '/admin/activity') data = {days:[],courses:[]}
     else if (path === '/admin/classroom') data = {name:'测试班',cohort:'测试',students:3}
+    else if (path.endsWith('/ai/daily-usage')) {
+      const classId = path.split('/')[3]
+      if (method === 'PUT') {
+        const body = request.postDataJSON()
+        expect(Object.keys(body)).toEqual(['dailyLimit'])
+        limits.set(classId, body.dailyLimit)
+        limitWrites.push(body.dailyLimit)
+      }
+      data = {dailyLimit:limits.get(classId) ?? null,todayCalls:classId === 'class-a' ? 8 : 0}
+    }
     else if (path.startsWith('/admin/classes/') && path.includes('/ai/settings')) {
       const classId = path.split('/')[3]
       badWire ||= classId !== currentClass
@@ -79,6 +91,19 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   await page.getByRole('button',{name:'班级与任务'}).click()
   const region = page.getByRole('region',{name:'班级 AI 共享'})
   await expect(region).toBeVisible()
+  const limit = region.getByLabel('每人每日调用上限')
+  const saveLimit = region.getByRole('button',{name:'保存调用上限'})
+  await expect(region.getByText('今日班级调用 8 次')).toBeVisible()
+  await expect(limit).toHaveValue('')
+  await limit.fill('10001')
+  await saveLimit.click()
+  expect(limitWrites).toEqual([])
+  await limit.fill('1')
+  await saveLimit.click()
+  await expect.poll(() => limitWrites.slice()).toEqual([1])
+  await limit.fill('')
+  await saveLimit.click()
+  await expect.poll(() => limitWrites.slice()).toEqual([1,null])
   const key = region.getByLabel('API 密钥',{exact:true})
   const toggle = region.getByLabel('启用班级 AI 连接')
   await expect(toggle).not.toBeChecked()
@@ -110,6 +135,7 @@ test('教师从班级与任务管理共享连接，公开 HTTP 只发送封装',
   await page.getByLabel('当前班级').selectOption('class-b')
   await page.getByRole('button',{name:'班级与任务'}).click()
   await expect(region.getByText('尚未配置共享连接')).toBeVisible()
+  await expect(region.getByText('今日班级调用 0 次')).toBeVisible()
   await expect(key).toHaveValue('')
   currentClass = 'class-a'
   settings.set(currentClass,{configured:true,enabled:true,canRetainKey:false})
@@ -154,6 +180,10 @@ test('学生先看到练习的班级提供商再确认，来源变化不自动�
       : {enabled:false}
     else if (path === '/ai/recitations/'+id) {
       requests.push(optedIn && request.postDataJSON().classConsent === (first ? 'fixture-a' : 'fixture-b'))
+      if (requests.length === 3) {
+        await route.fulfill({status:429,json:{code:'CLASS_AI_DAILY_LIMIT',message:'本班今日的个人 AI 调用次数已达上限，可继续手选自评或选择其他可用来源',data:null}})
+        return
+      }
       data = first ? {available:false,refreshAiSource:true,message:'班级 AI 已更新'} : {available:true,suggestion:'受控建议'}
       first = false
       optedIn = false
@@ -178,4 +208,7 @@ test('学生先看到练习的班级提供商再确认，来源变化不自动�
   await button.click()
   await expect(page.getByText('受控建议')).toBeVisible()
   expect(requests).toEqual([true,true])
+  page.once('dialog',async dialog => {optedIn = true; await dialog.accept()})
+  await button.click()
+  await expect(page.getByText(/今日.*已达上限.*手选自评/)).toBeVisible()
 })

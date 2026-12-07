@@ -52,6 +52,7 @@ const sealed = await send(path + '/seal-first', 'POST', {
 });
 assert.equal(sealed.stage, 'SUPPLEMENT');
 assert.equal(sealed.content, undefined);
+assert.equal((await get(path)).content, undefined);
 await send(versionPath + '/my-keywords', 'PUT', { terms: ['changed'] });
 assert.deepEqual((await get(path + '/challenge-keywords')).terms, ['second', 'first']);
 await send(path, 'PATCH', { revision: first.revision, flow, body: 'Stale overwrite' }, 409);
@@ -81,6 +82,46 @@ assert.deepEqual((await get('/weak-points?classId=&page=1')).items.map(item => i
 const reviews = (await get('/reviews')).filter(row => row.versionId === versionId);
 assert.equal(reviews.length, 2);
 assert.ok(reviews.find(row => row.rating === 'MASTERED').due > reviews.find(row => row.rating === 'UNSURE').due);
+const weak = (await get('/weak-points')).items[0];
+assert.equal(weak.version, material.version);
+const targeted = reviews.find(item => item.id === weak.reviewId);
+assert.ok(targeted);
+const recall = '/reviews/' + targeted.id + '/recall';
+await call(recall, {token: peer, status: 404});
+assert.equal((await get(recall)).point, b.pointText);
+const practice = {attemptId:crypto.randomUUID(), rating:'MASTERED'};
+await call(recall,{token:peer,method:'POST',body:practice,status:404});
+const otherTask = reviews.find(item => item.id !== targeted.id);
+const otherHistory = await get('/reviews/'+otherTask.id+'/history');
+const attempts = await Promise.all([send(recall,'POST',practice),send(recall,'POST',practice)]);
+assert.deepEqual(attempts[0],attempts[1]);
+assert.ok(attempts[0].due > targeted.due);
+assert.equal((await get('/reviews/'+targeted.id+'/history')).filter(row => row.action === 'RECALL').length, 1);
+assert.equal((await get('/reviews')).find(row => row.id === targeted.id).rating, 'MASTERED');
+assert.deepEqual(await get('/reviews/'+otherTask.id+'/history'),otherHistory);
+assert.deepEqual((await get(path)).assessmentItems,choices);
+await send(recall,'POST',{...practice,rating:'MISSED'},409);
+await send('/reviews/'+otherTask.id+'/recall','POST',practice,409);
+const another = await send(recall,'POST',{attemptId:crypto.randomUUID(),rating:'MISSED'});
+assert.ok(another.due < targeted.due);
+assert.equal((await get('/reviews/'+targeted.id+'/history')).filter(row => row.action === 'RECALL').length,2);
+
+const atomic = await send('/recitations','POST',{versionId,mode:'HINT',flow,body:'An atomic answer'},201);
+const atomicPath = '/recitations/'+atomic.id;
+const evaluation = await send(atomicPath+'/evaluate','POST',{flow,revision:atomic.revision});
+const before = await get(atomicPath+'/assessments');
+await send(atomicPath+'/complete','POST',{revision:evaluation.revision,items:choices.slice(0,1)},409);
+await send(atomicPath+'/complete','POST',{revision:evaluation.revision,items:[choices[0],choices[0]]},400);
+await send(atomicPath+'/complete','POST',{revision:evaluation.revision,items:[choices[0],{...choices[1],knowledgePointId:crypto.randomUUID()}]},400);
+await send(atomicPath+'/complete','POST',{revision:evaluation.revision-1,items:choices},409);
+assert.deepEqual(await get(atomicPath+'/assessments'),before);
+assert.equal((await get(atomicPath)).stage,'ASSESS');
+const submitted = {revision:evaluation.revision,items:choices};
+const finished = await Promise.all([send(atomicPath+'/complete','POST',submitted),send(atomicPath+'/complete','POST',submitted)]);
+assert.deepEqual(finished[0].assessmentItems,choices);
+assert.deepEqual(finished[0],finished[1]);
+await send(atomicPath+'/complete','POST',{...submitted,items:[{...choices[0],result:'MISSED'},choices[1]]},409);
+for (const task of reviews) assert.equal((await get('/reviews/'+task.id+'/history')).filter(row=>row.recitationId===atomic.id).length,1);
 const legacy = await send('/recitations', 'POST', { versionId, mode: 'HINT', body: 'Old client text.' }, 201);
 assert.equal(legacy.flow, undefined);
 assert.equal((await get('/recitations/drafts')).items.some(item => item.id === legacy.id), true);
@@ -133,4 +174,7 @@ if (process.env.TEST_CLASS_JOIN_CODE) {
     assert.equal((await call(postPath, { token: peer })).comments[0].id, comment.id);
   }
 }
+await send('/materials/'+material.id+'/archive','PUT',{archived:true});
+await get(recall,404);
+await send(recall,'POST',{attemptId:crypto.randomUUID(),rating:'MISSED'},404);
 console.log('F3 personal material, legacy draft, revisions and completion passed.');

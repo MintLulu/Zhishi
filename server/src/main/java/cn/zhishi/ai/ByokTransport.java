@@ -159,6 +159,7 @@ public class ByokTransport implements AutoCloseable {
             request.cancel();
             worker.cancel(true);
         } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof ClassAiDailyUsage.Exhausted exhausted) throw exhausted;
             return Optional.empty();
         }
         return Optional.empty();

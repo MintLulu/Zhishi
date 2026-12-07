@@ -194,14 +194,7 @@ workflow:
                   point["knowledgePointId"] for point in points
                   if isinstance(point, dict) and nonempty_text(point.get("knowledgePointId"))
               }
-              if request.get("mode") == "HINT":
-                  passages = {"HINT": request.get("hintBody")}
-              elif request.get("mode") == "CHALLENGE":
-                  passages = {
-                      "INDEPENDENT": request.get("independentBody"),
-                      "SUPPLEMENT": request.get("supplementBody"),
-                  }
-              else:
+              if request.get("mode") not in ("HINT", "CHALLENGE"):
                   raise ValueError("Unsupported recitation mode")
 
               counts = {}
@@ -218,18 +211,11 @@ workflow:
                   if not isinstance(point, str) or point not in known or counts[point] != 1:
                       continue
                   grade, reason = item.get("result"), item.get("reason")
-                  source, quote = item.get("source"), item.get("quote")
                   if grade not in GRADES or not nonempty_text(reason) or len(reason) > 2000:
                       continue
-                  if not isinstance(source, str) or not isinstance(quote, str):
+                  if item.keys() - {"knowledgePointId", "result", "reason", "source", "quote"}:
                       continue
-                  if grade == "MISSED":
-                      if source != "NOT_FOUND" or quote != "":
-                          continue
-                  else:
-                      passage = passages.get(source)
-                      if not isinstance(passage, str) or not nonempty_text(quote) or quote not in passage:
-                          continue
+                  # Keep written feedback. Spring checks the exact passage before offering a grade.
                   items.append(item)
               result = {"items": items}
               if "feedback" in reply:

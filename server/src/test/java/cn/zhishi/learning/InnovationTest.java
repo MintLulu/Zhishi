@@ -109,7 +109,7 @@ class InnovationTest {
         };
         login();
         try {
-            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis).comparison("review");
+            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis,null).comparison("review");
             assertTrue(result.containsKey("task"));
             for(String field:List.of("initial","latest")) {
                 var snapshot=(Map<?,?>)result.get(field);
@@ -141,7 +141,7 @@ class InnovationTest {
         };
         login();
         try {
-            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis).comparison("review");
+            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis,null).comparison("review");
             var latest=(Map<?,?>)result.get("latest");
             var latestWords=((ExpressionAnalysis.Result)latest.get("analysis")).keywords().stream()
                 .map(ExpressionAnalysis.Keyword::word).toList();

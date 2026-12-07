@@ -44,12 +44,15 @@ class ClassAiProviderService {
     private final ProviderKeyCipher cipher;
     private final ByokTransport transport;
     private final AiSettingsEnvelope envelopes;
+    private final ClassAiDailyUsage usage;
 
-    ClassAiProviderService(Store db, ProviderKeyCipher cipher, ByokTransport transport, AiSettingsEnvelope envelopes) {
+    ClassAiProviderService(Store db, ProviderKeyCipher cipher, ByokTransport transport,
+                           AiSettingsEnvelope envelopes, ClassAiDailyUsage usage) {
         this.db = db;
         this.cipher = cipher;
         this.transport = transport;
         this.envelopes = envelopes;
+        this.usage = usage;
     }
 
     Map<String,Object> settings(String actor, String classId, boolean workflowReady) {
@@ -145,6 +148,18 @@ class ClassAiProviderService {
         return response;
     }
 
+    Map<String,Object> dailyUsage(String actor, String classId) {
+        requireManager(actor,classId);
+        return usage.summary(classId);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String,Object> setDailyLimit(String actor, String classId, Integer limit) {
+        lockManager(actor,classId);
+        db.run("UPDATE school_class SET daily_ai_limit=? WHERE id=?", limit, classId);
+        return usage.summary(classId);
+    }
+
     Map<String,Object> studentAccess(String actor, String classId) {
         requireManager(actor,classId);
         var row=db.row("SELECT student_api_enabled FROM school_class WHERE id=?",classId);
@@ -201,6 +216,10 @@ class ClassAiProviderService {
         return preferenceWithEligibility(owner);
     }
 
+    String className(String classId) {
+        return (String) db.row("SELECT name FROM school_class WHERE id=?",classId).get("name");
+    }
+
     Optional<ClassChoice> eligible(String student, String classId) {
         return active(student, classId).map(row ->
             new ClassChoice(row.connection().officialProvider(), key(row).isPresent() ? row.generation() : null));
@@ -236,7 +255,8 @@ class ClassAiProviderService {
             key(row).flatMap(secret -> transport.completeIfAuthorized(
                 row.connection().protocol(), row.connection().endpoint(), row.connection().model(),
                 secret, system, user, maxTokens,
-                () -> active(student, classId).filter(latest -> latest.generation().equals(generation)).isPresent())));
+                () -> usage.beginAttempt(classId, student,
+                    () -> active(student, classId).filter(latest -> latest.generation().equals(generation)).isPresent()))));
     }
 
     private Optional<Stored> active(String student, String classId) {
