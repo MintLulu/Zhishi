@@ -20,6 +20,12 @@ $migrations = Get-ChildItem -LiteralPath $migrationPath -File -Filter 'V*__*.sql
 if (!$migrations -or $migrations[0].Name -ne 'V1__initial_schema.sql') {
     throw 'Expected V1__initial_schema.sql as the first migration.'
 }
+for ($i = 0; $i -lt $migrations.Count; $i++) {
+    $expectedPrefix = "V$($i + 1)__"
+    if (!$migrations[$i].Name.StartsWith($expectedPrefix)) {
+        throw "Expected migration prefix $expectedPrefix but found $($migrations[$i].Name)."
+    }
+}
 
 function Invoke-TestSql([string] $Sql, [switch] $WithoutSchema) {
     $clientArgs = @(
