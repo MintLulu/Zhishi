@@ -4,7 +4,7 @@ import { api, message, RequestError } from '../api'
 import { knowledgePoints, type KnowledgePoint } from '../materials'
 import { usedSourceLabel, type UsedAiSource } from '../types'
 import { hasQuotedPassage } from '../learning/evidence'
-import type { AiPointSuggestion, Recitation, SavedPreassessment } from '../types'
+import type { AiPointComment, AiPointSuggestion, Recitation, SavedPreassessment } from '../types'
 
 type AssessmentRecord = Pick<Recitation, 'id' | 'versionId' | 'revision'> & {
   aiResult?: {preassessment?: SavedPreassessment; chats?:SavedChat[]} | null
@@ -34,7 +34,7 @@ type Choices = Partial<Record<string, Rating>>
 type AssessmentItem = { knowledgePointId: string; result: Rating }
 type AssessmentSnapshot = { items: AssessmentItem[]; revision: number }
 type Suggestion = AiPointSuggestion
-type Preassessment = { usedSource?:UsedAiSource; feedback?: string; refreshAiSource?: boolean; available: boolean; revision: number; message?: string; items?: Suggestion[] }
+type Preassessment = { comments?:AiPointComment[]; usedSource?:UsedAiSource; feedback?: string; refreshAiSource?: boolean; available: boolean; revision: number; message?: string; items?: Suggestion[] }
 type SavedChat = {question:string; message:string; usedSource?:UsedAiSource}
 type ChatReply = { usedSource?:UsedAiSource; refreshAiSource?: boolean; available: boolean; revision: number; kind?: string; message?: string; knowledgePointId?: string; result?: Rating }
 type Undo = { pointId: string; previous?: Rating }
@@ -75,6 +75,7 @@ const selected = ref<Choices>({})
 const persisted = ref<Choices>({})
 const suggestions = ref<Partial<Record<string, Suggestion>>>({})
 const preserved = ref<Choices>({})
+const comments = ref<Record<string,string>>({})
 const revision = ref(props.record.revision)
 const loading = ref(true)
 const busy = ref(false)
@@ -163,7 +164,7 @@ async function load() {
     feedback.value = prior?.feedback || ''
     preassessmentSource.value = prior ? usedSourceLabel(prior.usedSource) : ''
     chatHistory.value = [...(props.record.aiResult?.chats ?? [])]
-    for (const item of prior?.items ?? []) if (points.value.some(point => point.id === item.knowledgePointId) && isRating(item.result)) suggestions.value[item.knowledgePointId] = item
+    if (prior) displayAssessment(prior)
     void loadSources(true)
   } catch (reason) {
     if (active) handleError(reason)
@@ -173,11 +174,27 @@ async function load() {
 }
 
 function usableSuggestion(item: Suggestion) {
-  if (!item || !points.value.some(point => point.id === item.knowledgePointId) || !isRating(item.result)
-      || typeof item.reason !== 'string' || !item.reason.trim() || typeof item.quote !== 'string') return false
+  if (typeof item.quote !== 'string') return false
   if (item.result === 'MISSED') return item.source === 'NOT_FOUND' && item.quote === ''
   return hasQuotedPassage(props.record,item)
 }
+function displayAssessment(assessment:SavedPreassessment) {
+  const latest:Record<string,Suggestion> = {}
+  const notes:Record<string,string> = {}
+  const known = new Set(points.value.map(point=>point.id))
+  for (const item of assessment.comments ?? []) {
+    if (item && known.has(item.knowledgePointId) && typeof item.reason === 'string' && item.reason.trim()) notes[item.knowledgePointId]=item.reason
+  }
+  for (const item of assessment.items ?? []) {
+    if (!item || !known.has(item.knowledgePointId) || !isRating(item.result) || typeof item.reason !== 'string' || !item.reason.trim()) continue
+    if (usableSuggestion(item)) latest[item.knowledgePointId]=item
+    else notes[item.knowledgePointId]=item.reason
+  }
+  suggestions.value=latest
+  comments.value=notes
+  return Object.values(latest)
+}
+
 function isCurrent(requested: number, token: number) {
   return active && !busy.value && !conflict.value && requested === revision.value && token === epoch
 }
@@ -202,15 +219,12 @@ async function preassess() {
     feedback.value = reply.feedback || ''
     preassessmentSource.value = usedSourceLabel(reply.usedSource)
     emit('assessed')
-    const latest: Partial<Record<string, Suggestion>> = {}
-    for (const item of Array.isArray(reply.items) ? reply.items : []) {
-      if (!usableSuggestion(item)) continue
-      const id = item.knowledgePointId
-      latest[id] = item
-      if (!selected.value[id] && (edits.get(id) ?? 0) <= atEdit) setChoice(id, item.result)
+    const accepted=displayAssessment(reply)
+    for (const item of accepted) {
+      const id=item.knowledgePointId
+      if (!selected.value[id] && (edits.get(id) ?? 0) <= atEdit) setChoice(id,item.result)
     }
-    suggestions.value = latest
-    if (!Object.keys(latest).length) preassessmentNotice.value = '暂无可用的预评建议，可继续手选。'
+    if (!accepted.length) preassessmentNotice.value = '暂无可用的逐点评级，请手动选择。'
   } catch (reason) {
     if (isCurrent(requested, token)) handleError(reason, notice => { preassessmentNotice.value = notice })
   } finally {
@@ -442,6 +456,7 @@ onBeforeUnmount(() => { active = false })
           <blockquote v-if="suggestions[point.id]?.quote">{{ suggestions[point.id]?.quote }}</blockquote>
           <button v-if="hasQuotedPassage(record,suggestions[point.id]!)" type="button" class="link" @click="emit('locate',suggestions[point.id]!)">定位原句</button>
         </div>
+        <div v-else-if="comments[point.id]" class="ai-evidence"><p>{{ comments[point.id] }}</p><small>文字反馈 · 请手动评级</small></div>
         <div class="actions">
           <button v-for="option in ratingOptions" :key="option.value" type="button" class="secondary"
             :aria-pressed="selected[point.id] === option.value" :disabled="busy"

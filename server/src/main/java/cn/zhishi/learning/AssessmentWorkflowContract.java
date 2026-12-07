@@ -45,7 +45,9 @@ final class AssessmentWorkflowContract {
     private static final Pattern ORDINAL = Pattern.compile(ORDINAL_POINT);
     private static final Map<String, String> GRADES = Map.of("掌握", "MASTERED", "存疑", "UNSURE", "遗漏", "MISSED");
 
-    static List<Map<String, String>> suggestions(JsonNode output, List<Map<String, Object>> points,
+    record Preassessment(List<Map<String,String>> ratings, List<Map<String,String>> comments) {}
+
+    static Preassessment suggestions(JsonNode output, List<Map<String, Object>> points,
                                                   Map<String, String> passages) {
         var unique = new HashMap<String, JsonNode>();
         var duplicates = new HashSet<String>();
@@ -55,6 +57,7 @@ final class AssessmentWorkflowContract {
         }
 
         var valid = new ArrayList<Map<String, String>>();
+        var comments = new ArrayList<Map<String,String>>();
         for (var point : points) {
             String id = (String) point.get("id");
             JsonNode item = unique.get(id);
@@ -63,18 +66,19 @@ final class AssessmentWorkflowContract {
             String reason = text(item, "reason");
             String source = text(item, "source");
             String quote = text(item, "quote");
-            if (!Recitations.RESULTS.contains(result) || reason.isBlank() || reason.length() > 2000
-                    || !item.path("quote").isTextual()) continue;
-            if ("MISSED".equals(result)) {
-                if (!"NOT_FOUND".equals(source) || !quote.isEmpty()) continue;
-            } else {
-                String passage = passages.get(source);
-                if (passage == null || quote.isBlank() || !passage.contains(quote)) continue;
+            if (!Recitations.RESULTS.contains(result) || reason.isBlank() || reason.length() > 2000) continue;
+            String passage = passages.get(source);
+            boolean supported = item.path("quote").isTextual() && ("MISSED".equals(result)
+                ? "NOT_FOUND".equals(source) && quote.isEmpty()
+                : passage != null && !quote.isBlank() && passage.contains(quote));
+            if (!supported) {
+                comments.add(Map.of("knowledgePointId",id,"reason",reason));
+                continue;
             }
             valid.add(Map.of("knowledgePointId", id, "result", result, "reason", reason,
                 "source", source, "quote", quote));
         }
-        return valid;
+        return new Preassessment(valid,comments);
     }
 
     record ChatScope(String action, String target, String result) {}

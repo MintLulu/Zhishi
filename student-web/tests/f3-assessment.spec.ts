@@ -206,3 +206,16 @@ test('评语定位到补充原句，切换当前来源仍显示已用来源', as
   await expect(highlighted).toHaveCount(1)
   await expect(highlighted).toHaveText('缓存页面')
 })
+
+test('无可定位引文的文字反馈可读，由学生手动评级', async ({page}) => {
+  await setup(page)
+  await page.route('**'+path+'/preassessment', route=>route.fulfill({json:{code:'OK',data:{
+    revision:3,available:true,usedSource:{source:'PERSONAL'},items:[],
+    comments:[{knowledgePointId:'ka',reason:'请举一个缓存命中的例子'}],
+  }}}))
+  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
+  const point=page.getByRole('group',{name:'缓存复用'})
+  await expect(point.getByText('请举一个缓存命中的例子')).toBeVisible()
+  await expect(point.getByRole('button',{name:'定位原句'})).toHaveCount(0)
+  await expect(point.locator('button[aria-pressed="true"]')).toHaveCount(0)
+})

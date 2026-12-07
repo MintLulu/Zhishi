@@ -151,6 +151,22 @@ class F3WorkflowIntegrationTest {
         assertEquals("为什么第一个是掌握？",result.at("/chats/0/question").asText());
         assertEquals(1,result.path("chats").size());
 
+        var personalPre=Map.of("source","PERSONAL","revision",revision);
+        var malformed=Map.of("knowledgePointId",point,"result","INVALID","reason","Invalid response",
+            "source","HINT","quote","Fixture answer.");
+        var comment=Map.of("knowledgePointId",point,"result","MASTERED","reason","Explain your example",
+            "source","HINT","quote","");
+        when(provider.complete(anyString(),any(),anyString(),eq(PERSONAL_KEY),anyString(),anyString(),anyInt()))
+            .thenReturn(Optional.of(json.writeValueAsString(Map.of("items",List.of(malformed)))),
+                Optional.of(json.writeValueAsString(Map.of("items",List.of(comment)))));
+        assertFalse(request(learner,"POST",path+"/preassessment",personalPre,200).path("available").asBoolean());
+        assertEquals(result,request(learner,"GET",path,null,200).path("aiResult"));
+        var commentary=request(learner,"POST",path+"/preassessment",personalPre,200);
+        assertTrue(commentary.path("items").isEmpty());
+        assertEquals("Explain your example",commentary.at("/comments/0/reason").asText());
+        assertEquals("PERSONAL",commentary.at("/usedSource/source").asText());
+        assertEquals(commentary,request(learner,"GET",path,null,200).at("/aiResult/preassessment"));
+
         request(teacher,"PUT",settings+"/student-access",Map.of("studentApiEnabled",false),200);
         int before=dify.calls.get();
         assertTrue(request(learner,"POST",path+"/preassessment",access,200).path("refreshAiSource").asBoolean());

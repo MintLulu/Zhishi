@@ -49,3 +49,5 @@
 Dify Cloud Sandbox 延续课程选型，复述业务走两个出站阶段。PREPARE 生成该任务的提示和模型调用描述，Spring 用已确认的当前学生或其班级连接调用一次模型，FINALIZE 做结果校验，Spring 再核对来源、权限和复述版本。Dify 不接收供应商 Key。模型和 Dify 出站均走 HTTPS，运行日志可能包含本次业务所需的练习文本。无需公网回调。
 
 课程选型时核查的机器为 2 vCPU、3.54 GiB 内存，已有 Java、MySQL 和 Nginx；自托管 Dify 官方最低要求 2 核和 4 GiB。Sandbox 的套餐额度以控制台为准，每次完整业务使用两个 Workflow run。 [Dify 自托管要求](https://github.com/langgenius/dify#quick-start) · [Dify Cloud 价格与配额](https://dify.ai/pricing) · [Dify Workflow API](https://docs.dify.ai/en/api-reference/guides/get-started)
+
+更新 F3 单点复习版本时，请同步导入并发布仓库的 `deploy/dify/byok-assessment-workflow.yml`。新版工作流保留无有效引文的逐点文字反馈，服务端核对冻结段落后分别返回可评级的建议和仅供阅读的反馈。旧工作流会过滤这些文字。

@@ -56,7 +56,8 @@ public class AssessmentAssistant {
         answer.put("available",true);
         answer.put("usedSource",usedSource);
         answer.put("revision",revision);
-        answer.put("items",suggestions);
+        answer.put("items",suggestions.ratings());
+        if (!suggestions.comments().isEmpty()) answer.put("comments",suggestions.comments());
         var feedback=result.get().path("feedback");
         if (feedback.isTextual() && !feedback.asText().isBlank() && feedback.asText().length()<=2000) {
             answer.put("feedback",feedback.asText());
@@ -70,6 +71,10 @@ public class AssessmentAssistant {
                 }
                 if (followups.size()==5) break;
             }
+        }
+        if (suggestions.ratings().isEmpty() && suggestions.comments().isEmpty()
+                && !answer.containsKey("feedback") && followups.isEmpty()) {
+            return unavailable(revision,true,"本次未取得有效评语，已保留上次结果，可继续手选");
         }
         recitations.savePreassessment(id,revision,answer,followups);
         return answer;

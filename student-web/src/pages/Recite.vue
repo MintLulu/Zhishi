@@ -1011,6 +1011,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <summary>查看 AI 建议和讨论记录</summary>
         <p v-if="record.aiResult.preassessment">本次预评使用：{{ usedSourceLabel(record.aiResult.preassessment.usedSource) }}</p>
         <p v-for="s in record.aiResult.preassessment?.items ?? []" :key="s.knowledgePointId">{{ pointList.find(p=>p.id===s.knowledgePointId)?.pointText }} · {{ options.find(o=>o.value===s.result)?.label }} · {{ s.reason }} <button v-if="hasQuotedPassage(record,s)" type="button" class="link" @click="locateEvidence(s)">定位原句</button></p>
+        <p v-for="comment in record.aiResult.preassessment?.comments ?? []" :key="comment.knowledgePointId">{{ pointList.find(p=>p.id===comment.knowledgePointId)?.pointText }} · {{ comment.reason }}</p>
         <div v-for="(entry,i) in record.aiResult.chats ?? []" :key="i"><p>{{ entry.question }}</p><p>{{ entry.message }}</p><small>{{ usedSourceLabel(entry.usedSource) }}</small></div>
       </details>
       <FollowUpTraining :key="record.id + ':' + followupVersion" :record-id="record.id" />
