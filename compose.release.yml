@@ -25,7 +25,7 @@ services:
         condition: service_healthy
     environment:
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://127.0.0.1:8088}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://127.0.0.1}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.89.10}
       DB_URL: jdbc:mysql://mysql:3306/zhishi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=DISABLED
       DB_USER: zhishi
@@ -56,7 +56,7 @@ services:
       server:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${WEB_PORT:-8088}:8080"
+      - "0.0.0.0:${WEB_PORT:-80}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
       interval: 10s

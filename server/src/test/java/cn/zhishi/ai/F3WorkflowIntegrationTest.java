@@ -59,11 +59,12 @@ class F3WorkflowIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired WorkflowStub dify;
-    @Autowired ClassAiProviderService classAi;
     @MockitoBean ByokTransport provider;
     @LocalServerPort int port;
     @Autowired AtomicReference<Instant> quotaTime;
     @Value("${app.timezone}") String productTimezone;
+    @Value("${app.demo-admin-account}") String adminAccount;
+    @Value("${app.demo-admin-password}") String adminPassword;
 
     @BeforeEach
     void resetWorkflowStub() {
@@ -209,57 +210,24 @@ class F3WorkflowIntegrationTest {
     }
 
     @Test
-    void bindsAdministratorKeysToTheirClassAssignment() throws Exception {
+    void letsTheSingleAdministratorShareAKeyWithoutClassMembership() throws Exception {
         String suffix=UUID.randomUUID().toString();
-        String adminAccount="f3-admin-"+suffix;
-        String admin=register(adminAccount);
         String learner=register("f3-admin-learner-"+suffix);
         String classroom=UUID.randomUUID().toString();
-        db.update("INSERT INTO school_class(id,name,class_code) VALUES(?,?,?)",classroom,"F3 assigned class",suffix);
-        db.update("UPDATE app_user SET role='ADMIN' WHERE account_norm=?",adminAccount);
-        String adminId=db.queryForObject("SELECT id FROM app_user WHERE account_norm=?",String.class,adminAccount);
+        db.update("INSERT INTO school_class(id,name,class_code) VALUES(?,?,?)",classroom,"F3 global admin class",suffix);
+        String admin=request(null,"POST","/auth/login",
+            Map.of("account",adminAccount,"password",adminPassword),200).path("accessToken").asText();
         request(learner,"POST","/classes/join",Map.of("joinCode",suffix),200);
         String path="/admin/classes/"+classroom+"/ai";
-        var configuration=new java.util.HashMap<>(CONNECTION);
+        var configuration=new HashMap<>(CONNECTION);
         configuration.put("apiKey",CLASS_KEY);
         configuration.put("enabled",true);
-        request(admin,"GET",path+"/settings",null,403);
-        request(admin,"PUT",path+"/settings",configuration,403);
-        request(admin,"PUT",path+"/student-access",Map.of("studentApiEnabled",true),403);
 
-        db.update("INSERT INTO admin_class(admin_id,class_id) VALUES(?,?)",adminId,classroom);
         request(admin,"PUT",path+"/student-access",Map.of("studentApiEnabled",true),200);
         assertTrue(request(admin,"PUT",path+"/settings",configuration,200).path("canRetainKey").asBoolean());
         assertEquals(classroom,request(learner,"GET","/ai/source-preference",null,200).at("/eligibleClasses/0/id").asText());
-        db.update("DELETE FROM admin_class WHERE admin_id=? AND class_id=?",adminId,classroom);
+        request(admin,"DELETE",path+"/settings",null,200);
         assertTrue(request(learner,"GET","/ai/source-preference",null,200).path("eligibleClasses").isEmpty());
-        request(admin,"DELETE",path+"/settings",null,403);
-        db.update("INSERT INTO admin_class(admin_id,class_id) VALUES(?,?)",adminId,classroom);
-        assertTrue(request(admin,"GET",path+"/settings",null,200).path("reconfigurationRequired").asBoolean());
-        assertTrue(request(learner,"GET","/ai/source-preference",null,200).path("eligibleClasses").isEmpty());
-        var retain=new java.util.HashMap<>(configuration);
-        retain.remove("apiKey");
-        request(admin,"PUT",path+"/settings",retain,400);
-        request(admin,"PUT",path+"/settings",configuration,200);
-
-        var supers=db.queryForList("SELECT id FROM app_user WHERE role='SUPER_ADMIN'",String.class);
-        String superId;
-        if (supers.isEmpty()) {
-            String superAccount="f3-super-"+suffix;
-            register(superAccount);
-            db.update("UPDATE app_user SET role='SUPER_ADMIN',display_name='超级管理员' WHERE account_norm=?",superAccount);
-            superId=db.queryForObject("SELECT id FROM app_user WHERE account_norm=?",String.class,superAccount);
-        } else {
-            superId=supers.getFirst();
-        }
-        try {
-            assertEquals(true,classAi.save(superId,classroom,configuration,true).get("usable"));
-            db.update("DELETE FROM admin_class WHERE admin_id=? AND class_id=?",adminId,classroom);
-            assertEquals(classroom,request(learner,"GET","/ai/source-preference",null,200).at("/eligibleClasses/0/id").asText());
-        } finally {
-            classAi.delete(superId,classroom,true);
-            if (supers.isEmpty()) db.update("UPDATE app_user SET role='STUDENT' WHERE id=?",superId);
-        }
     }
 
     @Test

@@ -42,6 +42,10 @@ jobs:
       WEB_PORT: '18088'
       DB_PASSWORD: ci-compose-app-only
       MYSQL_ROOT_PASSWORD: ci-compose-root-only
+      ADMIN_ACCOUNT: ci-bootstrap-admin
+      ADMIN_PASSWORD: Ci-Only-Bootstrap-Password7!
+      TEST_ADMIN_ACCOUNT: ci-bootstrap-admin
+      TEST_ADMIN_PASSWORD: Ci-Only-Bootstrap-Password7!
       TEST_URL: http://127.0.0.1:18088/api/v1
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +54,8 @@ jobs:
           node-version: '22'
       - name: Start default release Compose
         run: docker compose -f compose.release.yml up --build --wait --wait-timeout 180
+      - name: Verify initial administrator can create the first class
+        run: node scripts/test-admin-bootstrap.mjs
       - name: Check private key file metadata
         run: |
           docker compose -f compose.release.yml exec -T server sh -ec '
