@@ -182,3 +182,28 @@ button { font: inherit; cursor: pointer; }
   transition: color .14s ease, background .14s ease;
 }
 .pwd-eye:hover { color: #0b706a; background: rgba(11, 112, 106, 0.08); }
+
+/* 分配管理班级弹窗：双列卡片，避免长列表挤成一条 */
+.assign-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
+  max-height: 320px; overflow-y: auto;
+  min-width: 480px;
+  margin: 10px 0 14px;
+}
+.assign-row {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid rgba(18, 38, 56, 0.16);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+}
+.assign-row:hover { border-color: rgba(11, 112, 106, 0.5); background: rgba(11, 112, 106, 0.06); }
+.assign-row input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary); flex: none; }
+.assign-name { flex: 1; min-width: 0; }
+@media (max-width: 620px) {
+  .assign-list { min-width: 0; grid-template-columns: 1fr; }
+}

@@ -3,5 +3,6 @@ package cn.zhishi.account;
 public enum Role {
     STUDENT,
     TEACHER,
-    ADMIN
+    ADMIN,
+    SUPER_ADMIN
 }

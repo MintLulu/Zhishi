@@ -364,7 +364,7 @@ public class Materials {
         if ("STUDENT_PERSONAL".equals(row.get("source_type")) && user.id().equals(row.get("uploader_id"))) return row;
         if (!scope.permits(user,(String)row.get("class_id"))) throw missing();
         if ("TEACHER_CLASS".equals(row.get("source_type"))
-                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role()))) return row;
+                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role()) || "SUPER_ADMIN".equals(user.role()))) return row;
         throw denied();
     }
 

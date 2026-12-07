@@ -21,7 +21,7 @@ class ClassAiProviderService {
     private static final Set<String> SAVE_FIELDS = Set.of("protocol", "endpoint", "model", "apiKey", "enabled");
     private static final String PROVIDER_AUTHORIZED = """
         provider.status='ACTIVE' AND (
-            provider.role='ADMIN' OR (provider.role='TEACHER' AND EXISTS (
+            provider.role IN ('ADMIN','SUPER_ADMIN') OR (provider.role='TEACHER' AND EXISTS (
                 SELECT 1 FROM class_membership teacher WHERE teacher.class_id=c.id
                     AND teacher.user_id=provider.id AND teacher.state='ACTIVE'
             ))
@@ -31,7 +31,7 @@ class ClassAiProviderService {
         SELECT p.provider_user_id, p.protocol, p.endpoint, p.model,
                IF(p.grant_valid,p.key_ciphertext,NULL) AS key_ciphertext,
                p.enabled AND p.grant_valid AS enabled, p.generation
-        FROM (SELECT s.*, CASE WHEN s.grant_role='ADMIN' OR
+        FROM (SELECT s.*, CASE WHEN s.grant_role IN ('ADMIN','SUPER_ADMIN') OR
                   (s.grant_role='TEACHER' AND s.grant_member_id IS NOT NULL) THEN TRUE ELSE FALSE END AS grant_valid
               FROM class_ai_settings s) p JOIN school_class c ON p.class_id=c.id
         JOIN app_user provider ON provider.id=p.provider_user_id
@@ -289,7 +289,7 @@ class ClassAiProviderService {
             .orElseThrow(ClassAiProviderService::managerDenied);
         String role=(String)account.get("role");
         return switch (role) {
-            case "ADMIN" -> new ManagerGrant(role,null);
+            case "ADMIN", "SUPER_ADMIN" -> new ManagerGrant(role,null);
             case "TEACHER" -> {
                 var member=db.find("SELECT id FROM class_membership WHERE user_id=? AND class_id=? AND state='ACTIVE' FOR SHARE",actor,classId)
                     .orElseThrow(ClassAiProviderService::managerDenied);

@@ -4,6 +4,7 @@ import { GraduationCap, KeyRound, ExternalLink, LogOut, Eye, EyeOff, Hash } from
 import Admin from './pages/Admin.vue'
 import Dialog from './components/Dialog.vue'
 import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
+import { writeClipboard } from './clipboard'
 
 const account = ref('')
 const password = ref('')
@@ -96,15 +97,15 @@ function changeClass(event: Event) {
 
 // 顶栏展示管理员可复制的当前班级入班码。
 const currentClass = computed(() => session.classes.find(item => item.id === session.classId))
-const copied = ref(false)
+const copied = ref<'ok' | 'fail' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 async function copyJoinCode() {
   const code = currentClass.value?.joinCode
   if (!code) return
-  try { await navigator.clipboard.writeText(code) } catch { /* 剪贴板不可用时仅提示 */ }
-  copied.value = true
+  const done = await writeClipboard(code)
+  copied.value = done ? 'ok' : 'fail'
   if (copiedTimer !== undefined) clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = false; copiedTimer = undefined }, 1600)
+  copiedTimer = setTimeout(() => { copied.value = null; copiedTimer = undefined }, 1600)
 }
 
 function openPasswordDialog() {
@@ -186,7 +187,7 @@ onUnmounted(() => {
         <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
       </form>
     </main>
-    <Admin v-else-if="session.classId || session.user.role === 'ADMIN'" :key="session.classId" :error="error" />
+    <Admin v-else-if="session.classId || ['ADMIN','SUPER_ADMIN'].includes(session.user.role)" :key="session.classId" :error="error" />
     <main v-else class="login-page">
       <section class="panel">
         <h1>选择班级</h1>
