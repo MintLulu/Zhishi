@@ -1,5 +1,7 @@
 # Web 本机运行
 
+> 开发入口与课件导入可参考本页。以下后端初始化和演示填充流程对应旧库，重构后的联调以[开发指导手册](../开发指导手册.md)为准。
+
 ## 一键启动（推荐）
 
 先安装 JDK 25、Maven 3.9.x、MySQL 8 和 Node.js 22.13+，并启动 MySQL。首次使用先按下文后端手册创建数据库与用户，在仓库根目录复制 `.env.example` 为 `.env`，填写与本机一致的 `DB_URL`、`DB_USER`、`DB_PASSWORD`。如需初始化演示班级和管理员，同时填写 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT`、`DEMO_ADMIN_PASSWORD`。

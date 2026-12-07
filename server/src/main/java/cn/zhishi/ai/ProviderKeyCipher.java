@@ -1,5 +1,6 @@
 package cn.zhishi.ai;
 
+import cn.zhishi.common.Store;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -10,18 +11,33 @@ import java.util.Optional;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
+@DependsOnDatabaseInitialization
 class ProviderKeyCipher {
     private static final int NONCE_LENGTH=12;
     private static final int TAG_LENGTH=128;
     private final SecureRandom random=new SecureRandom();
     private final SecretKeySpec masterKey;
 
-    ProviderKeyCipher(@Value("${app.ai-byok-master-key:}") String master) {
-        masterKey=decodeMaster(master);
+    @Autowired
+    ProviderKeyCipher(@Value("${app.ai-byok-master-key:}") String master,
+                      @Value("${app.ai-byok-master-key-file:}") String file,
+                      Store db, TransactionTemplate tx) {
+        this(new AiMasterKey(db, tx).resolve(master, file));
+    }
+
+    ProviderKeyCipher(String master) {
+        this(decodeMaster(master));
+    }
+
+    ProviderKeyCipher(SecretKeySpec masterKey) {
+        this.masterKey = masterKey;
     }
 
     boolean ready() {
@@ -44,15 +60,27 @@ class ProviderKeyCipher {
     }
 
     Optional<String> decrypt(byte[] stored, String binding) {
-        if (!ready() || stored.length<=NONCE_LENGTH+TAG_LENGTH/8) return Optional.empty();
-        try {
-            var cipher=init(Cipher.DECRYPT_MODE,Arrays.copyOf(stored,NONCE_LENGTH),binding);
-            byte[] plaintext=cipher.doFinal(stored,NONCE_LENGTH,stored.length-NONCE_LENGTH);
+        return open(stored, binding).map(plaintext -> {
             try {
-                return Optional.of(new String(plaintext,StandardCharsets.US_ASCII));
+                return new String(plaintext, StandardCharsets.US_ASCII);
             } finally {
-                Arrays.fill(plaintext,(byte)0);
+                Arrays.fill(plaintext, (byte) 0);
             }
+        });
+    }
+
+    boolean authenticates(byte[] stored, String binding) {
+        return open(stored, binding).map(plaintext -> {
+            Arrays.fill(plaintext, (byte) 0);
+            return true;
+        }).orElse(false);
+    }
+
+    private Optional<byte[]> open(byte[] stored, String binding) {
+        if (!ready() || stored.length <= NONCE_LENGTH + TAG_LENGTH / 8) return Optional.empty();
+        try {
+            var cipher = init(Cipher.DECRYPT_MODE, Arrays.copyOf(stored, NONCE_LENGTH), binding);
+            return Optional.of(cipher.doFinal(stored, NONCE_LENGTH, stored.length - NONCE_LENGTH));
         } catch (GeneralSecurityException ignored) {
             return Optional.empty();
         }
@@ -65,7 +93,7 @@ class ProviderKeyCipher {
         return cipher;
     }
 
-    private static SecretKeySpec decodeMaster(String value) {
+    static SecretKeySpec decodeMaster(String value) {
         try {
             byte[] bytes=Base64.getDecoder().decode(value.strip());
             try {

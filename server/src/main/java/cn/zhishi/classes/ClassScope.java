@@ -48,8 +48,8 @@ public class ClassScope implements WebMvcConfigurer {
         }
         return db.find("""
             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
-            WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.member_role=? AND m.state='ACTIVE'
-            """, id, user.id(), user.role()).map(row -> (String) row.get("id"));
+            WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
+            """, id, user.id()).map(row -> (String) row.get("id"));
     }
 
     public static String currentClass() {
@@ -82,9 +82,9 @@ public class ClassScope implements WebMvcConfigurer {
                             """, user.id())
                         : db.find("""
                             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
-                            WHERE m.user_id=? AND m.member_role=? AND m.state='ACTIVE' AND c.status='ACTIVE'
+                            WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE'
                             ORDER BY m.joined_at,c.id LIMIT 1
-                            """, user.id(), user.role());
+                            """, user.id());
                 first.ifPresent(row -> request.setAttribute(SCOPE, row.get("id")));
                 return true;
             }

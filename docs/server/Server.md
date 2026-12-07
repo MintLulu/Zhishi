@@ -1,5 +1,7 @@
 # 后端本机运行
 
+> 以下命令适用于旧版服务端及其数据库。新版服务端需先适配重构后的 V1、管理员初始化和部署环境变量。见[开发指导手册](../开发指导手册.md#5-数据库与部署)。
+
 ## 一键启动（推荐）
 
 先安装 JDK 25、Maven 3.9.x、MySQL 8 和 Node.js 22.13+，并启动 MySQL。首次使用先按下文后端手册创建数据库与用户，在仓库根目录复制 `.env.example` 为 `.env`，填写与本机一致的 `DB_URL`、`DB_USER`、`DB_PASSWORD`。如需初始化演示班级和管理员，同时填写 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT`、`DEMO_ADMIN_PASSWORD`。
@@ -53,7 +55,7 @@ mvn -B -ntp -f server/pom.xml spring-boot:run
 Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/health'
 ```
 
-返回成功后按 [Web.md](../web/Web.md) 或 [App.md](../app/App.md) 运行客户端。停止后端使用启动终端的 `Ctrl+C`。
+返回成功后按 [Web.md](../web/Web.md) 运行 Web 客户端。Flutter 学生端 App 暂停开发，见 [App 状态](../app/App.md)。停止后端使用启动终端的 `Ctrl+C`。
 
 ## 账号、班级与学习主线
 

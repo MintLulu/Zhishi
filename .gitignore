@@ -1,12 +1,3 @@
-# Flutter / Dart
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.packages
-build/
-.metadata
-android/local.properties
-
 # Node
 node_modules/
 dist/

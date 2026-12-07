@@ -25,7 +25,7 @@ public class PostInteractions {
 
     @GetMapping("/posts/courses")
     public Object courses() {
-        return db.list("SELECT DISTINCT course FROM posts WHERE cohort=? AND state='VISIBLE' ORDER BY course",viewer().cohort())
+        return db.list("SELECT DISTINCT course FROM posts WHERE class_id=? AND (state='ACTIVE' AND visibility='PUBLIC') ORDER BY course",viewer().cohort())
             .stream().map(row->row.get("course")).toList();
     }
 
@@ -34,24 +34,24 @@ public class PostInteractions {
         boolean enabled=flag(input,"enabled");
         policy.lockVisible(id);
         if (enabled && !policy.settings().likesEnabled()) throw conflict("本班暂未开放点赞");
-        updateMark("post_likes",id,enabled);
-        return Map.of("liked",enabled,"likeCount",db.count("SELECT COUNT(*) FROM post_likes WHERE post_id=?",id));
+        updateMark("LIKE",id,enabled);
+        return Map.of("liked",enabled,"likeCount",db.count("SELECT COUNT(*) FROM post_reactions WHERE kind='LIKE' AND post_id=?",id));
     }
 
     @PutMapping("/posts/{id}/bookmark") @Transactional
     public Object bookmark(@PathVariable String id,@RequestBody Map<String,Object> input) {
         boolean enabled=flag(input,"enabled");
         policy.lockVisible(id);
-        updateMark("post_bookmarks",id,enabled);
+        updateMark("BOOKMARK",id,enabled);
         return Map.of("saved",enabled);
     }
 
     private void updateMark(String table,String post,boolean enabled) {
         if (enabled) {
-            db.run("INSERT INTO "+table+"(post_id,account_id) VALUES(?,?) ON DUPLICATE KEY UPDATE account_id=?",
-                post,viewer().id(),viewer().id());
+            db.run("INSERT INTO post_reactions(post_id,user_id,kind) VALUES(?,?,?) ON DUPLICATE KEY UPDATE user_id=user_id",
+                post,viewer().id(),table);
         } else {
-            db.run("DELETE FROM "+table+" WHERE post_id=? AND account_id=?",post,viewer().id());
+            db.run("DELETE FROM post_reactions WHERE post_id=? AND user_id=? AND kind=?",post,viewer().id(),table);
         }
     }
 
@@ -61,7 +61,7 @@ public class PostInteractions {
         String comment=optionalId(input,"commentId");
         policy.lockVisible(id);
         var previous=db.find("""
-            SELECT id,reason,state FROM post_reports WHERE post_id=? AND reporter_id=? AND comment_id <=> ?
+            SELECT id,reason,CASE state WHEN 'PENDING' THEN 'OPEN' WHEN 'REJECTED' THEN 'DISMISSED' ELSE state END AS state FROM post_reports WHERE post_id=? AND reporter_id=? AND comment_id <=> ?
             """,id,viewer().id(),comment);
         if (previous.isPresent()) {
             var report=previous.get();
@@ -70,11 +70,11 @@ public class PostInteractions {
         }
         if (!policy.settings().reportsEnabled()) throw conflict("本班暂未开放举报");
         if (comment!=null) {
-            db.row("SELECT id FROM comments WHERE id=? AND post_id=? AND state='VISIBLE'",comment,id);
+            db.row("SELECT id FROM comments WHERE id=? AND post_id=? AND (state='ACTIVE' AND visibility='PUBLIC')",comment,id);
         }
         String report=uuid();
-        db.run("INSERT INTO post_reports(id,reporter_id,post_id,comment_id,reason) VALUES(?,?,?,?,?)",
-            report,viewer().id(),id,comment,reason);
+        db.run("INSERT INTO post_reports(id,reporter_id,post_id,comment_id,reason,publisher_id,content_snapshot,target_created_at) SELECT ?,?,?,?,?,owner_id,text,created_at FROM "+(comment==null?"posts":"comments")+" WHERE id=?",
+            report,viewer().id(),id,comment,reason,comment==null?id:comment);
         return Map.of("id",report,"state","OPEN");
     }
 }

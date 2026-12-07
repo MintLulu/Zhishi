@@ -35,16 +35,16 @@ public class Admin {
     public Object classes() {
         String role=viewer().role();
         if ("SUPER_ADMIN".equals(role))
-            return db.list("SELECT id,name,join_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+            return db.list("SELECT id,name,class_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
         if ("ADMIN".equals(role))
             // 普通管理员只看到被分配的班级（多对多授权见 admin_class 表）
             return db.list("""
-                SELECT c.id,c.name,c.join_code AS joinCode FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
+                SELECT c.id,c.name,c.class_code AS joinCode FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
                 WHERE ac.admin_id=? AND c.status='ACTIVE' ORDER BY c.name,c.id
                 """,viewer().id());
         return db.list("""
             SELECT c.id,c.name FROM school_class c JOIN class_membership m ON m.class_id=c.id
-            WHERE m.user_id=? AND m.state='ACTIVE' AND m.member_role='TEACHER' AND c.status='ACTIVE' ORDER BY c.name,c.id
+            WHERE m.user_id=? AND m.state='ACTIVE' AND EXISTS (SELECT 1 FROM app_user teacher WHERE teacher.id=m.user_id AND teacher.role='TEACHER') AND c.status='ACTIVE' ORDER BY c.name,c.id
             """,viewer().id());
     }
 
@@ -53,7 +53,7 @@ public class Admin {
     public Object allClasses() {
         requireSuper();
         return db.list("""
-            SELECT id,name,join_code AS joinCode,status,created_at AS createdAt FROM school_class ORDER BY status DESC,name,id
+            SELECT id,name,class_code AS joinCode,status,created_at AS createdAt FROM school_class ORDER BY status DESC,name,id
             """).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 return row;
@@ -65,7 +65,7 @@ public class Admin {
         scope.require(classId);
         return db.list("""
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,
-                m.member_role AS role,a.status,m.joined_at AS joinedAt
+                a.role AS role,a.status,m.joined_at AS joinedAt
             """+MEMBERS+" ORDER BY m.joined_at,a.id",classId).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 return row;
@@ -87,11 +87,11 @@ public class Admin {
             """,identifier(versionId,"versionId"),classId,viewer().role());
         return Map.of("items",db.list("""
             WITH recent AS (
-                SELECT a.knowledge_point_id,a.result,
+                SELECT a.knowledge_point_id,a.rating AS result,
                        ROW_NUMBER() OVER(PARTITION BY r.user_id,a.knowledge_point_id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
                 FROM self_assessment a JOIN recitation r ON r.id=a.recitation_id
                 JOIN class_membership cm ON cm.user_id=r.user_id AND cm.class_id=?
-                 AND cm.member_role='STUDENT' AND cm.state='ACTIVE'
+                 AND EXISTS (SELECT 1 FROM app_user learner WHERE learner.id=cm.user_id AND learner.role='STUDENT') AND cm.state='ACTIVE'
                 WHERE r.version_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
             )
             SELECT p.id AS knowledgePointId,p.point_text AS pointText,
@@ -109,7 +109,7 @@ public class Admin {
         return db.list("""
             SELECT a.id,a.account_norm AS username,a.display_name AS name,a.status='ACTIVE' AS enabled,a.created_at AS created
             """+MEMBERS+"""
-             AND m.member_role='STUDENT' AND (LOCATE(?,a.account_norm)>0 OR LOCATE(?,a.display_name)>0 OR ?='')
+             AND a.role='STUDENT' AND (LOCATE(?,a.account_norm)>0 OR LOCATE(?,a.display_name)>0 OR ?='')
              ORDER BY a.created_at DESC LIMIT 150
             """,viewer().cohort(),term,term,term).stream().map(row->db.booleans(row,"enabled")).toList();
     }
@@ -126,7 +126,7 @@ public class Admin {
         if (status.equals(row.get("status"))) return ok();
         db.run("UPDATE app_user SET status=? WHERE id=?",status,id);
         if (!enabled) db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),enabled?"USER_RESTORE":"USER_DISABLE",id,reason,viewer().cohort());
         return ok();
     }
@@ -140,7 +140,7 @@ public class Admin {
         db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
             passwords.encode(RESET_PASSWORD),id);
         db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"USER_PASSWORD_RESET",id,"重置为默认密码，学生下次登录须立即修改",viewer().cohort());
         return ok();
     }
@@ -197,11 +197,11 @@ public class Admin {
         String id=UUID.randomUUID().toString();
         try {
             db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'ADMIN','ACTIVE',TRUE)",
-                id,Tokens.accountNorm(account),displayName,passwords.encode(RESET_PASSWORD));
+                id,Tokens.accountNorm(account),"超级管理员",passwords.encode(RESET_PASSWORD));
         } catch (DataIntegrityViolationException e) {
             throw conflict("账号已存在，请换一个账号名");
         }
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"ADMIN_CREATE",id,"超管新增普通管理员，初始密码为默认密码 12345678",viewer().cohort());
         return Map.of("initialPassword",RESET_PASSWORD);
     }
@@ -212,10 +212,6 @@ public class Admin {
         requireSuper();
         var target=db.row("SELECT id,role,status FROM app_user WHERE id=? AND role IN ('ADMIN','SUPER_ADMIN') FOR UPDATE",id);
         boolean changed=false;
-        if (input.get("displayName") instanceof String name && !name.isBlank()) {
-            db.run("UPDATE app_user SET display_name=? WHERE id=?",str(input,"displayName",80,true),id);
-            changed=true;
-        }
         if (input.get("enabled") instanceof Boolean enabled) {
             if ("SUPER_ADMIN".equals(target.get("role"))) throw forbidden("不能停用超级管理员");
             if (id.equals(viewer().id())) throw bad("不能停用自己的账号");
@@ -226,7 +222,7 @@ public class Admin {
                 changed=true;
             }
         }
-        if (changed) db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        if (changed) db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"ADMIN_UPDATE",id,str(input,"reason",500,false),viewer().cohort());
         return ok();
     }
@@ -239,7 +235,7 @@ public class Admin {
         db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
             passwords.encode(RESET_PASSWORD),id);
         db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"ADMIN_PASSWORD_RESET",id,"重置为默认密码，管理员下次登录须立即修改",viewer().cohort());
         return ok();
     }
@@ -256,7 +252,7 @@ public class Admin {
         for (String classId : classIds) db.row("SELECT id FROM school_class WHERE id=?",classId);
         db.run("DELETE FROM admin_class WHERE admin_id=?",id);
         for (String classId : classIds) db.run("INSERT INTO admin_class(admin_id,class_id) VALUES(?,?)",id,classId);
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"ADMIN_CLASS_ASSIGN",id,"设置可管理班级，共 "+classIds.size()+" 个",viewer().cohort());
         return ok();
     }
@@ -270,12 +266,12 @@ public class Admin {
             ? custom.strip().toUpperCase() : joinCode();
         String id=UUID.randomUUID().toString();
         try {
-            db.run("INSERT INTO school_class(id,name,class_code_hash,join_code,join_policy,status) VALUES(?,?,?,?,'OPEN','ACTIVE')",
-                id,name,Tokens.sha256(code),code);
+            db.run("INSERT INTO school_class(id,name,class_code,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
+                id,name,code);
         } catch (DataIntegrityViolationException e) {
             throw conflict("入班码已被使用，请换一个");
         }
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"CLASS_CREATE",id,"新增班级："+name,viewer().cohort());
         return Map.of("id",id,"name",name,"joinCode",code);
     }
@@ -304,12 +300,12 @@ public class Admin {
         }
         if (input.get("joinCode") instanceof String custom && !custom.isBlank()) {
             newCode=custom.strip().toUpperCase();
-            db.run("UPDATE school_class SET class_code_hash=?,join_code=? WHERE id=?",Tokens.sha256(newCode),newCode,classId);
+            db.run("UPDATE school_class SET class_code=? WHERE id=?",newCode,classId);
             changed=true;
         }
         if (Boolean.TRUE.equals(input.get("resetJoinCode"))) {
             newCode=joinCode();
-            db.run("UPDATE school_class SET class_code_hash=?,join_code=? WHERE id=?",Tokens.sha256(newCode),newCode,classId);
+            db.run("UPDATE school_class SET class_code=? WHERE id=?",newCode,classId);
             changed=true;
         }
         if (input.get("status") instanceof String status && List.of("ACTIVE","DISABLED").contains(status)
@@ -320,7 +316,7 @@ public class Admin {
         if (changed) {
             String reason=str(input,"reason",500,false);
             if (reason.isBlank()) reason=onlyReset?"重置入班码，旧码立即失效":"更新班级信息";
-            db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",
+            db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
                 viewer().id(),"CLASS_UPDATE",classId,reason,viewer().cohort());
         }
         Map<String,Object> result=new LinkedHashMap<>();
@@ -332,21 +328,21 @@ public class Admin {
     @GetMapping("/audit")
     public Object audit() {
         return db.list("""
-            SELECT s.id,s.action,s.target,s.reason,s.created,a.display_name AS actor FROM audit s
-            JOIN app_user a ON a.id=s.actor_id WHERE s.cohort=? ORDER BY s.id DESC LIMIT 200
+            SELECT s.id,s.action,s.target_id AS target,s.reason,s.created_at AS created,a.display_name AS actor FROM audit s
+            JOIN app_user a ON a.id=s.actor_id WHERE s.class_id=? ORDER BY s.id DESC LIMIT 200
             """,viewer().cohort());
     }
 
     @GetMapping("/stats")
     public Object stats() {
         String classroom=viewer().cohort();
-        return Map.of("students",db.count("SELECT COUNT(*) "+MEMBERS+" AND m.member_role='STUDENT'",classroom),
-            "enabled",db.count("SELECT COUNT(*) "+MEMBERS+" AND m.member_role='STUDENT' AND a.status='ACTIVE'",classroom),
+        return Map.of("students",db.count("SELECT COUNT(*) "+MEMBERS+" AND a.role='STUDENT'",classroom),
+            "enabled",db.count("SELECT COUNT(*) "+MEMBERS+" AND a.role='STUDENT' AND a.status='ACTIVE'",classroom),
             "materials",db.count("SELECT COUNT(*) FROM material WHERE class_id=? AND source_type='TEACHER_CLASS' AND state='ACTIVE'",classroom),
-            "posts",db.count("SELECT COUNT(*) FROM posts WHERE cohort=? AND state='VISIBLE'",classroom),
+            "posts",db.count("SELECT COUNT(*) FROM posts WHERE class_id=? AND state='ACTIVE' AND visibility='PUBLIC'",classroom),
             "comments",db.count("""
                 SELECT COUNT(*) FROM comments c JOIN posts p ON c.post_id=p.id
-                WHERE p.cohort=? AND p.state='VISIBLE' AND c.state='VISIBLE'
+                WHERE p.class_id=? AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND c.state='ACTIVE' AND c.visibility='PUBLIC'
                 """,classroom));
     }
 }

@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/studies")
 public class Studies {
     private static final String SELECT = """
-        SELECT id,mode,goal,state,confirmed_ms AS confirmedMs,last_ms AS lastMs,seq,summary,created,updated,ended_at AS endedAt,
+        SELECT id,mode,goal,state,confirmed_ms AS confirmedMs,last_ms AS lastMs,seq,summary,created_at AS created,updated_at AS updated,ended_at AS endedAt,
           timer_kind AS timerKind,course_label AS courseLabel,objective,break_minutes AS breakMinutes,
           planned_rounds AS rounds,current_round AS currentRound,break_until_ms AS breakUntilMs,task_id AS taskId
         FROM studies WHERE owner_id=?
@@ -33,14 +33,14 @@ public class Studies {
     }
 
     @GetMapping public Object list() {
-        return db.list(SELECT+" AND state<>'DELETED' ORDER BY updated DESC LIMIT 250",viewer().id())
+        return db.list(SELECT+" AND state<>'DELETED' ORDER BY updated_at DESC LIMIT 250",viewer().id())
             .stream().map(this::view).toList();
     }
     @GetMapping("/{id}") @Transactional(readOnly = true)
     public Object detail(@PathVariable String id) {
         var row=view(row(id,false));
         row.put("events",db.list("""
-            SELECT seq,action,reason,created FROM study_events WHERE study_id=? AND action<>'TICK' ORDER BY seq DESC LIMIT 100
+            SELECT seq,action,reason,created_at AS created FROM study_events WHERE study_id=? AND action<>'TICK' ORDER BY seq DESC LIMIT 100
             """,id));
         return row;
     }
@@ -193,8 +193,8 @@ public class Studies {
     }
     private void retract(String id) {
         db.run("""
-            UPDATE posts SET state='WITHDRAWN'
-            WHERE kind='STUDY' AND record_id=? AND owner_id=? AND state='VISIBLE'
+            UPDATE posts SET state='DELETED'
+            WHERE study_id=? AND owner_id=? AND state='ACTIVE' AND visibility='PUBLIC'
             """,id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
     }

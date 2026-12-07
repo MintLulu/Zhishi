@@ -30,12 +30,14 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/zhishi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=DISABLED
       DB_USER: zhishi
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-      DEMO_JOIN_CODE: ${DEMO_JOIN_CODE:-}
-      DEMO_ADMIN_ACCOUNT: ${DEMO_ADMIN_ACCOUNT:-}
-      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      ADMIN_ACCOUNT: ${ADMIN_ACCOUNT:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AI_BYOK_MASTER_KEY: ${AI_BYOK_MASTER_KEY:-}
+      AI_BYOK_MASTER_KEY_FILE: /app/ai-keystore/private/master.key
       AI_DIFY_WORKFLOW_KEY: ${AI_DIFY_WORKFLOW_KEY:-}
       AI_ALLOW_LOOPBACK_HTTP: "false"
+    volumes:
+      - zhishi-ai-keystore:/app/ai-keystore
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/health || exit 1"]
       interval: 10s
@@ -62,6 +64,7 @@ services:
       retries: 10
 volumes:
   zhishi-data:
+  zhishi-ai-keystore:
 
 networks:
   default:

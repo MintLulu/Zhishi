@@ -16,18 +16,18 @@ public class Notices {
           CASE n.kind WHEN 'REPORT_RESULT' THEN
             CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' ELSE '老师已处理该举报' END
           ELSE NULL END AS body,
-          n.created,n.post_id AS postId,n.comment_id AS commentId
-        FROM social_notices n
+          n.created_at AS created,n.post_id AS postId,n.comment_id AS commentId
+        FROM notices n
         LEFT JOIN posts p ON p.id=n.post_id
         LEFT JOIN comments c ON c.id=n.comment_id AND c.post_id=p.id
         LEFT JOIN post_reports r ON r.id=n.report_id
-        WHERE n.account_id=? AND (
-          (n.kind='REPORT_RESULT' AND r.reporter_id=n.account_id AND r.state<>'OPEN')
-          OR (p.cohort=? AND p.state='VISIBLE' AND c.state='VISIBLE')
+        WHERE n.recipient_id=? AND (
+          (n.kind='REPORT_RESULT' AND r.reporter_id=n.recipient_id AND r.state<>'PENDING')
+          OR (p.class_id=? AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND c.state='ACTIVE' AND c.visibility='PUBLIC')
         )
         UNION ALL
-        SELECT a.id,'ANNOUNCEMENT',a.title,a.body,a.created,NULL,NULL
-        FROM class_announcements a WHERE a.cohort=? AND a.visible=TRUE
+        SELECT a.id,'ANNOUNCEMENT',a.title,a.body,a.created_at,NULL,NULL
+        FROM notices a WHERE a.kind='ANNOUNCEMENT' AND a.class_id=? AND a.visible=TRUE
         """;
     private final Store db;
     public Notices(Store db) { this.db=db; }
@@ -35,7 +35,7 @@ public class Notices {
     @GetMapping
     public Object list() {
         var rows=db.list("SELECT v.*,r.notice_id IS NOT NULL AS readFlag FROM ("+VISIBLE+"""
-            ) v LEFT JOIN notice_reads r ON r.notice_id=v.id AND r.account_id=?
+            ) v LEFT JOIN notice_reads r ON r.notice_id=v.id AND r.user_id=?
             ORDER BY v.created DESC,v.id DESC LIMIT 100
             """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().id());
         for (var row : rows) {
@@ -51,7 +51,7 @@ public class Notices {
             viewer().id(),viewer().cohort(),viewer().cohort(),id);
         String account=viewer().id();
         db.run("""
-            INSERT INTO notice_reads(account_id,notice_id) VALUES(?,?)
+            INSERT INTO notice_reads(user_id,notice_id) VALUES(?,?)
             ON DUPLICATE KEY UPDATE notice_id=?
             """,account,id,id);
         return ok();
@@ -59,12 +59,12 @@ public class Notices {
 
     public void comment(String recipient,String post,String comment,boolean reply) {
         if (viewer().id().equals(recipient)) return;
-        db.run("INSERT INTO social_notices(id,account_id,kind,post_id,comment_id) VALUES(?,?,?,?,?)",
+        db.run("INSERT INTO notices(id,recipient_id,kind,post_id,comment_id,title,body) VALUES(?,?,?,?,?,'','')",
             uuid(),recipient,reply?"REPLY":"COMMENT",post,comment);
     }
 
     public void report(String recipient,String report) {
-        db.run("INSERT INTO social_notices(id,account_id,kind,report_id) VALUES(?,?,'REPORT_RESULT',?)",
+        db.run("INSERT INTO notices(id,recipient_id,kind,report_id,title,body) VALUES(?,?,'REPORT_RESULT',?,'','')",
             uuid(),recipient,report);
     }
 }

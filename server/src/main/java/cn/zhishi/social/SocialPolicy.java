@@ -15,18 +15,18 @@ public class SocialPolicy {
 
     public Settings settings() {
         return db.find("""
-            SELECT likes_enabled,comments_enabled,reports_enabled FROM class_social_settings WHERE cohort=?
+            SELECT likes_enabled,comments_enabled,reports_enabled FROM school_class WHERE id=?
             """,viewer().cohort()).map(row->new Settings(
                 enabled(row,"likes_enabled"),enabled(row,"comments_enabled"),enabled(row,"reports_enabled")
             )).orElse(new Settings(true,true,true));
     }
 
     private boolean enabled(Map<String,Object> row,String key) {
-        return Boolean.TRUE.equals(row.get(key));
+        return Store.bool(row.get(key));
     }
 
     public Map<String,Object> lockVisible(String post) {
-        return db.row("SELECT owner_id FROM posts WHERE id=? AND cohort=? AND state='VISIBLE' FOR UPDATE",post,viewer().cohort());
+        return db.row("SELECT owner_id FROM posts WHERE id=? AND class_id=? AND (state='ACTIVE' AND visibility='PUBLIC') FOR UPDATE",post,viewer().cohort());
     }
 
     public static boolean flag(Map<String,Object> input,String field) {

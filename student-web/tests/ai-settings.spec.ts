@@ -295,10 +295,68 @@ test('安全页面仍需检查实际 API 地址', () => {
   expect(isSecureAiSettingsTransport('http://127.0.0.1:15203', '/api/v1/ai/settings', true)).toBe(true)
 })
 
-test('密钥无法解密时仍能删除保存的连接', async ({page}) => {
+for (const scenario of ['只替换密钥','另填模型','更换服务目标'] as const) {
+  test('首次状态迟到保留草稿：' + scenario, async ({page}) => {
+    let releaseRead!: () => void
+    const reading = new Promise<void>(resolve => { releaseRead = resolve })
+    const saved = {protocol:'ANTHROPIC_MESSAGES', endpoint:'https://fixture.example/v1/messages', model:'previous'}
+    const customEndpoint = 'https://other.example/v1/chat/completions'
+    let submitted: unknown
+    await page.addInitScript(() => sessionStorage.setItem('zhishi.student.access','fixture-token'))
+    await page.route('**/api/v1/**', async route => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname.slice('/api/v1'.length)
+      let data: unknown = []
+      if (path === '/users/me') data = {id:'draft-reader', account:'student', displayName:'测试学生', role:'STUDENT', status:'ACTIVE'}
+      else if (path === '/classes/mine') data = [{class:{id:'test-class',name:'测试班'}}]
+      else if (path === '/overview/activity') data = null
+      else if (path === '/ai/settings') {
+        if (request.method() === 'GET') await reading
+        if (request.method() === 'PUT') submitted = request.postDataJSON()
+        data = {...saved, configured:true, storageReady:true, workflowReady:true, presets:[]}
+      }
+      await route.fulfill({json:{code:'OK',message:'',data}})
+    })
+
+    await page.goto('/#profile')
+    const region = page.getByRole('region',{name:'AI 连接'})
+    const key = region.getByLabel('API 密钥',{exact:true})
+    const model = region.getByLabel('模型')
+    const address = region.getByLabel('服务地址')
+    const expected = {...saved}
+    try {
+      await expect(region.getByText('正在检查 AI 连接保存条件…')).toBeVisible()
+      if (scenario === '更换服务目标') {
+        expected.endpoint = customEndpoint
+        expected.protocol = protocol
+        await address.fill(expected.endpoint)
+      }
+      if (scenario !== '只替换密钥') {
+        expected.model = 'edited-model'
+        await model.fill(expected.model)
+      }
+      await key.fill(dummyKey)
+    } finally {
+      releaseRead()
+    }
+    await expect(region.getByText('已保存 API 密钥')).toBeVisible()
+    await expect(region.getByLabel('协议')).toHaveValue(expected.protocol)
+    await expect(address).toHaveValue(expected.endpoint)
+    await expect(model).toHaveValue(expected.model)
+    await expect(key).toHaveValue(dummyKey)
+    await region.getByRole('button',{name:'保存连接'}).click()
+    await expect(region.getByText('连接已保存')).toBeVisible()
+    expect(submitted).toEqual({...expected,apiKey:dummyKey})
+  })
+}
+
+test('密钥无法解密时桌面可输入，复查保留草稿，503 使保存失效', async ({page}) => {
   let storageReady = false
   let hasSaved = true
   let deletions = 0
+  let putAttempts = 0
+  let failRead = false
+  const secondUser = {id:'second-settings-user',account:'second',displayName:'第二位测试学生',role:'STUDENT',status:'ACTIVE'}
   await page.addInitScript(() => {
     sessionStorage.setItem('zhishi.student.access', 'synthetic-test-session')
   })
@@ -306,10 +364,20 @@ test('密钥无法解密时仍能删除保存的连接', async ({page}) => {
     const request = route.request()
     const path = new URL(request.url()).pathname.slice('/api/v1'.length)
     let data: unknown = []
-    if (path === '/users/me') data = {id:'unreadable-settings-user', account:'student', displayName:'测试学生', role:'STUDENT', status:'ACTIVE'}
+    if (path === '/auth/login') data = {accessToken:'second-fixture-session',refreshToken:'',tokenType:'Bearer',expiresIn:900,user:secondUser}
+    else if (path === '/users/me') data = {id:'unreadable-settings-user', account:'student', displayName:'测试学生', role:'STUDENT', status:'ACTIVE'}
     else if (path === '/classes/mine') data = [{class:{id:'test-class', name:'测试班'}}]
     else if (path === '/overview/activity') data = null
     else if (path === '/ai/settings') {
+      if (request.method() === 'PUT') {
+        putAttempts++
+        await route.fulfill({status:503,json:{code:'AI_KEY_STORAGE_UNAVAILABLE',message:'',data:null}})
+        return
+      }
+      if (request.method() === 'GET' && failRead) {
+        await route.fulfill({status:500,json:{code:'INTERNAL_ERROR',message:'',data:null}})
+        return
+      }
       if (request.method() === 'DELETE') {
         hasSaved = false
         deletions++
@@ -324,17 +392,122 @@ test('密钥无法解密时仍能删除保存的连接', async ({page}) => {
   const deleteButton = settings.getByRole('button', {name:'删除连接'})
   await expect(settings.getByText('已保存的 API 密钥不可用')).toBeVisible()
   await expect(settings.getByLabel('服务预设')).toBeEnabled()
-  await expect(settings.getByLabel('API 密钥', {exact:true})).toBeDisabled()
+  const key = settings.getByLabel('API 密钥', {exact:true})
+  const model = settings.getByLabel('模型')
+  const save = settings.getByRole('button', {name:'保存连接'})
+  const recheck = settings.getByRole('button', {name:'重新检查保存条件'})
+  await expect(key).toBeEnabled()
+  await expect(save).toBeDisabled()
+  await expect(settings.getByText(/AI_BYOK_MASTER_KEY/)).toBeVisible()
   await expect(settings.getByRole('button', {name:'测试已保存的连接'})).toBeDisabled()
   await expect(deleteButton).toBeEnabled()
 
+  await model.fill('draft-model')
+  await model.press('Tab')
+  await expect(key).toBeFocused()
+  await key.click()
+  await expect(key).toBeFocused()
+  await page.keyboard.insertText(dummyKey)
+  await expect(key).toHaveValue(dummyKey)
+  expect(putAttempts).toBe(0)
+
   storageReady = true
-  await page.reload()
+  await recheck.click()
+  await expect(save).toBeEnabled()
   await expect(settings.getByText('请重新输入 API 密钥以恢复连接。')).toBeVisible()
-  await expect(settings.getByLabel('API 密钥', {exact:true})).toHaveAttribute('required', '')
+  await expect(key).toHaveValue(dummyKey)
+  await expect(model).toHaveValue('draft-model')
+  expect(putAttempts).toBe(0)
+
+  await save.click()
+  await expect(settings.getByRole('alert')).toHaveText(/存储未就绪/)
+  await expect(save).toBeDisabled()
+  await expect(key).toHaveValue(dummyKey)
+  failRead = true
+  await recheck.click()
+  await expect(settings.getByRole('alert')).toHaveText(/无法读取/)
+  await expect(save).toBeDisabled()
+  await expect(key).toHaveValue(dummyKey)
+  failRead = false
+  await recheck.click()
+  await expect(save).toBeEnabled()
+  await expect(key).toHaveValue(dummyKey)
+  expect(putAttempts).toBe(1)
   page.once('dialog', dialog => dialog.accept())
   await deleteButton.click()
   await expect(settings.getByText('尚未保存 API 密钥')).toBeVisible()
   await expect(deleteButton).toHaveCount(0)
   expect(deletions).toBe(1)
+
+  await key.fill('discard-on-account-change')
+  await page.getByRole('button', {name:'退出登录'}).click()
+  await page.getByLabel('账号', {exact:true}).fill(secondUser.account)
+  await page.getByLabel('密码', {exact:true}).fill('synthetic-login-value')
+  await page.getByRole('button', {name:'登录',exact:true}).click()
+  await expect(settings.getByText('尚未保存 API 密钥')).toBeVisible()
+  await expect(key).toHaveValue('')
+  expect(putAttempts).toBe(1)
+})
+
+test.describe('手机触摸', () => {
+  test.use({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true })
+
+  test('手机触摸密码标签可聚焦，关闭安全传输时不会保存', async ({page, baseURL}) => {
+    const origin = 'http://zhishi-ai-touch.invalid'
+    await page.addInitScript(() => {
+      sessionStorage.setItem('zhishi.student.access', 'synthetic-test-session')
+      Object.defineProperty(crypto, 'getRandomValues', {value:undefined,configurable:true})
+    })
+    let ready = false
+    let writes = 0
+    await page.route(origin + '/**', async route => {
+      const request = route.request()
+      const {pathname, search} = new URL(request.url())
+      if (!pathname.startsWith('/api/v1/')) {
+        const response = await route.fetch({url:new URL(pathname + search, baseURL).href})
+        await route.fulfill({response})
+        return
+      }
+      const path = pathname.slice('/api/v1'.length)
+      let data: unknown = []
+      if (path === '/users/me') data = {id:'touch-user',account:'student',displayName:'合成学生',role:'STUDENT',status:'ACTIVE'}
+      else if (path === '/classes/mine') data = [{class:{id:'touch-class',name:'测试班'}}]
+      else if (path === '/overview/activity') data = null
+      else if (path === '/ai/settings' && request.method() === 'GET') {
+        if (!ready) {
+          await route.fulfill({status:503,json:{code:'SERVICE_UNAVAILABLE',message:'',data:null}})
+          return
+        }
+        data = {storageReady:true,configured:false,workflowReady:true,presets}
+      } else if (path.startsWith('/ai/settings')) writes++
+      await route.fulfill({json:{code:'OK',message:'',data}})
+    })
+
+    await page.goto(origin + '/#profile')
+    const browserState = await page.evaluate(() => ({secure:isSecureContext, touch:navigator.maxTouchPoints > 0}))
+    expect(browserState).toEqual({secure:false,touch:true})
+    const settings = page.getByRole('region', {name:'AI 连接'})
+    await expect(settings.getByRole('alert')).toHaveText(/无法读取/)
+    const key = settings.getByLabel('API 密钥', {exact:true})
+    const label = settings.locator('label').filter({has:page.locator('input[type=password]')})
+    await label.tap({position:{x:12,y:7}})
+    await expect(key).toBeFocused()
+    await key.pressSequentially(dummyKey)
+    await expect(key).toHaveValue(dummyKey)
+    await expect(settings.getByRole('button', {name:'保存连接'})).toBeDisabled()
+
+    ready = true
+    await settings.getByRole('button', {name:'重新检查保存条件'}).tap()
+    await expect(settings.getByText(/无法加密提交/)).toBeVisible()
+    await expect(settings.getByRole('button', {name:'保存连接'})).toBeDisabled()
+    await expect(key).toHaveValue(dummyKey)
+    expect(writes).toBe(0)
+
+    await page.evaluate(() => Reflect.deleteProperty(crypto, 'getRandomValues'))
+    await settings.getByRole('button', {name:'重新检查保存条件'}).tap()
+    await expect(settings.getByRole('button', {name:'保存连接'})).toBeEnabled()
+    await expect(settings.getByText(/HTTP 课程模式/)).toBeVisible()
+    await expect(key).toHaveValue(dummyKey)
+    expect(writes).toBe(0)
+  })
 })
