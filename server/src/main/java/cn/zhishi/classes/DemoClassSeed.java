@@ -7,16 +7,23 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 
 @Configuration
 public class DemoClassSeed {
     @Bean
+    @Order(1)
     ApplicationRunner seedDemoClass(Store db,
                                     @Value("${app.demo-join-code:}") String joinCode) {
         return args -> {
             if (joinCode.isBlank()) return;
             String code = joinCode.strip();
-            if (db.find("SELECT id FROM school_class WHERE class_code=?", code).isPresent()) return;
+            // 按班级名定位演示班并同步入班码：重复运行或换码时也能自动修复，避免重复建班
+            var existing = db.find("SELECT id FROM school_class WHERE name='软件工程演示班' LIMIT 1");
+            if (existing.isPresent()) {
+                db.run("UPDATE school_class SET class_code=? WHERE id=?", code, existing.get().get("id"));
+                return;
+            }
             db.run("INSERT INTO school_class(id,name,class_code,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
                 UUID.randomUUID().toString(), "软件工程演示班", code);
         };
