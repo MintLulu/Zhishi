@@ -72,7 +72,7 @@ test('课件导入 · 学生 DOCX 直通 AUTO 并确认，TXT 重选与异步隔
     }
   })
   await upload.setInputFiles({name:'slow.md',mimeType:'text/markdown',buffer:Buffer.from('迟到正文')})
-  await expect(modal.getByRole('button',{name:'保存材料',exact:true})).toBeDisabled()
+  await expect(modal.getByRole('button',{name:'导入并保存',exact:true})).toBeDisabled()
   await upload.setInputFiles({name:'fast.md',mimeType:'text/markdown',buffer:Buffer.from('最新正文')})
   await expect(modal.getByLabel('材料正文')).toHaveValue('最新正文')
   await page.waitForTimeout(650)
