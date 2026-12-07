@@ -18,14 +18,14 @@ import static cn.zhishi.core.Api.*;
 @RequestMapping("/api/v1")
 public class Materials {
     private static final String SELECT = """
-        SELECT m.id,m.class_id AS classId,m.uploader_id AS ownerId,m.source_type AS sourceType,
-               m.visibility,m.current_version_id AS currentVersionId,m.state='ARCHIVED' AS archived,
+        SELECT m.id,COALESCE(m.class_id,m.context_class_id) AS classId,m.created_by AS ownerId,m.source_type AS sourceType,
+               CASE WHEN m.class_shared THEN 'CLASS' WHEN m.visibility='PRIVATE' THEN 'OWNER_AND_TEACHERS' ELSE m.visibility END AS visibility,m.state AS materialState,m.current_version_id AS currentVersionId,m.state='ARCHIVED' AS archived,
                u.display_name AS ownerDisplayName, m.created_at AS createdAt,
-               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,v.course,
+               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,c.name AS course,
                v.extracted_text AS content,v.checksum,v.parse_mode AS parseMode,
                v.parse_status AS parseStatus,v.created_at AS created
         FROM material m JOIN material_version v ON v.material_id=m.id
-        JOIN app_user u ON u.id=m.uploader_id
+        JOIN app_user u ON u.id=m.created_by JOIN course c ON c.id=COALESCE(v.course_id,m.course_id)
         """;
     private final Store db;
     private final ClassScope scope;
@@ -36,10 +36,13 @@ public class Materials {
 
     @GetMapping("/materials")
     public Object list(@RequestParam(required=false) String classId, @RequestParam(required=false) String sourceType,
+                       @RequestParam(name="scope",required=false) String materialScope,
                        @RequestParam(defaultValue="false") boolean archived, @RequestParam(defaultValue="") String course,
                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size) {
-        String classroom = classId == null ? ClassScope.currentClass() : identifier(classId,"classId");
-        scope.require(classroom);
+        boolean personal = "PERSONAL".equals(materialScope)
+            || (classId == null && ClassScope.selectedClass().isEmpty() && current().student());
+        String classroom = personal ? null : classId == null ? ClassScope.currentClass() : identifier(classId,"classId");
+        if (!personal) scope.require(classroom);
         if (page < 1 || size < 1 || size > 100) throw bad("分页参数无效");
         var rows = classMaterials(classroom, sourceType, archived, course, false);
         long offset = (long)(page-1) * size;
@@ -58,17 +61,23 @@ public class Materials {
     }
 
     private List<Map<String,Object>> classMaterials(String classId, String sourceType, boolean archived, String course, boolean management) {
-        var filter=new StringBuilder(" WHERE m.class_id=? AND v.id=m.current_version_id ");
+        var filter=new StringBuilder(" WHERE v.id=m.current_version_id ");
         var arguments=new ArrayList<Object>();
-        arguments.add(classId);
+        if (classId == null) {
+            filter.append(" AND m.owner_id=? ");
+            arguments.add(current().id());
+        } else {
+            filter.append(" AND COALESCE(m.class_id,m.context_class_id)=? ");
+            arguments.add(classId);
+        }
         if (!management) {
             filter.append(" AND m.state=? ");
             arguments.add(archived ? "ARCHIVED" : "ACTIVE");
             if ("STUDENT".equals(current().role())) {
-                filter.append(archived ? " AND m.uploader_id=? " : " AND (m.uploader_id=? OR m.visibility='CLASS') ");
+                filter.append(archived ? " AND m.created_by=? " : " AND (m.created_by=? OR m.visibility='CLASS' OR m.class_shared) ");
                 arguments.add(current().id());
-            } else if ("ADMIN".equals(current().role())) {
-                filter.append(" AND m.visibility='CLASS' ");
+            } else {
+                filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
             }
         }
         if (sourceType != null && !sourceType.isBlank()) {
@@ -76,7 +85,7 @@ public class Materials {
             arguments.add(choice(Map.of("sourceType",sourceType),"sourceType","STUDENT_PERSONAL","TEACHER_CLASS"));
         }
         if (!course.isBlank()) {
-            filter.append(" AND v.course=? ");
+            filter.append(" AND c.name=? ");
             arguments.add(text(course,"course",80,false));
         }
         return db.list(SELECT+filter+" ORDER BY v.created_at DESC,v.id",arguments.toArray());
@@ -116,14 +125,19 @@ public class Materials {
             ? choice(input,"sourceType","STUDENT_PERSONAL","TEACHER_CLASS")
             : learner ? "STUDENT_PERSONAL" : "TEACHER_CLASS";
         if (learner != source.equals("STUDENT_PERSONAL")) throw denied();
-        String classId=input.containsKey("classId") ? identifier(input,"classId") : ClassScope.currentClass();
-        scope.require(classId);
+        String classId=input.get("classId") != null ? identifier(input,"classId")
+            : learner ? ClassScope.selectedClass().orElse(null) : ClassScope.currentClass();
+        if (classId != null) scope.require(classId);
         String visibility=input.containsKey("visibility")
             ? choice(input,"visibility","OWNER_AND_TEACHERS","CLASS")
             : learner ? "OWNER_AND_TEACHERS" : "CLASS";
         if (!learner && !"CLASS".equals(visibility)) throw bad("班级材料须对班级可见");
+        if (learner && classId == null && "CLASS".equals(visibility)) throw bad("请先加入或选择班级");
         String id=uuid();
-        db.run("INSERT INTO material(id,uploader_id,class_id,source_type,visibility) VALUES(?,?,?,?,?)",id,user.id(),classId,source,visibility);
+        String courseId=course(input.containsKey("course") ? str(input,"course",80,false) : "未分类");
+        db.run("INSERT INTO material(id,created_by,owner_id,class_id,context_class_id,course_id,title,source_type,visibility,class_shared) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            id,user.id(),learner?user.id():null,learner?null:classId,classId,courseId,
+            str(input,"title",160,true),source,learner?"PRIVATE":"CLASS",learner && "CLASS".equals(visibility));
         var created=append(id,1,"未分类",input);
         if (!learner) audit(classId,id,"MATERIAL_CREATE","版本 1");
         return created;
@@ -183,14 +197,14 @@ public class Materials {
         }
         String versionId=uuid();
         db.run("""
-            INSERT INTO material_version(id,material_id,version_no,title,extracted_text,checksum,parse_mode,parse_status,created_by,course)
+            INSERT INTO material_version(id,material_id,version_no,title,extracted_text,checksum,parse_mode,parse_status,created_by,course_id)
             VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,versionId,id,number,title,body,digest(body),mode,status,current().id(),course.isBlank()?"未分类":course);
+            """,versionId,id,number,title,body,digest(body),mode,status,current().id(),course(course));
         for(int i=0;i<points.size();i++) {
             db.run("INSERT INTO knowledge_point(id,version_id,point_text,position_no,origin) VALUES(?,?,?,?,?)",
                 uuid(),versionId,points.get(i),i+1,origin);
         }
-        db.run("UPDATE material SET current_version_id=? WHERE id=?",versionId,id);
+        db.run("UPDATE material SET current_version_id=?,title=?,course_id=? WHERE id=?",versionId,title,course(course),id);
         return detail(id);
     }
 
@@ -200,7 +214,15 @@ public class Materials {
         var material=editable(id);
         String visibility=choice(input,"visibility","OWNER_AND_TEACHERS","CLASS");
         if ("TEACHER_CLASS".equals(material.get("source_type")) && !"CLASS".equals(visibility)) throw bad("班级材料须对班级可见");
-        db.run("UPDATE material SET visibility=? WHERE id=?",visibility,id);
+        if ("STUDENT_PERSONAL".equals(material.get("source_type"))) {
+            boolean shared = "CLASS".equals(visibility);
+            String classId = (String)material.get("class_id");
+            if (shared) {
+                if (classId == null) classId = ClassScope.currentClass();
+                scope.require(classId);
+            }
+            db.run("UPDATE material SET class_shared=?,context_class_id=? WHERE id=?",shared,classId,id);
+        } else db.run("UPDATE material SET visibility='CLASS' WHERE id=?",id);
         return detail(id);
     }
 
@@ -316,24 +338,46 @@ public class Materials {
     }
 
     private void checkRead(Map<String,Object> row) {
+        if (!canRead(row)) throw missing();
+    }
+
+    public boolean accessible(String versionId) {
+        return db.find("""
+            SELECT COALESCE(m.class_id,m.context_class_id) AS classId,m.created_by AS ownerId,
+                   m.source_type AS sourceType,m.state AS materialState,
+                   IF(m.class_shared,'CLASS',m.visibility) AS visibility
+            FROM material_version v JOIN material m ON m.id=v.material_id WHERE v.id=?
+            """,versionId).filter(this::canRead).isPresent();
+    }
+
+    private boolean canRead(Map<String,Object> row) {
+        if ("DELETED".equals(row.get("materialState"))) return false;
         var user=current();
-        if (!scope.permits(user,(String)row.get("classId"))) throw missing();
-        if ("CLASS".equals(row.get("visibility")) || user.id().equals(row.get("ownerId"))
-                || "TEACHER".equals(user.role())) return;
-        throw missing();
+        if ("STUDENT_PERSONAL".equals(row.get("sourceType")) && user.id().equals(row.get("ownerId"))) return true;
+        return "CLASS".equals(row.get("visibility")) && scope.permits(user,(String)row.get("classId"))
+            && ("ACTIVE".equals(row.get("materialState")) || !user.student());
     }
 
     private Map<String,Object> editable(String id) {
         var user=current();
-        var row=db.row("SELECT uploader_id,class_id,source_type FROM material WHERE id=? FOR UPDATE",id);
+        var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type FROM material WHERE id=? FOR UPDATE",id);
+        if ("STUDENT_PERSONAL".equals(row.get("source_type")) && user.id().equals(row.get("uploader_id"))) return row;
         if (!scope.permits(user,(String)row.get("class_id"))) throw missing();
-        if (user.id().equals(row.get("uploader_id")) || ("TEACHER_CLASS".equals(row.get("source_type"))
-                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role())))) return row;
+        if ("TEACHER_CLASS".equals(row.get("source_type"))
+                && ("TEACHER".equals(user.role()) || "ADMIN".equals(user.role()))) return row;
         throw denied();
     }
 
+    private String course(String name) {
+        String title=name.isBlank()?"未分类":name;
+        String key=digest(current().id()+":"+title).substring(0,40);
+        db.run("INSERT INTO course(id,course_no,name,created_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE name=name",
+            uuid(),key,title,current().id());
+        return (String)db.row("SELECT id FROM course WHERE course_no=?",key).get("id");
+    }
+
     private void audit(String classId,String id,String action,String reason) {
-        db.run("INSERT INTO audit(actor_id,action,target,reason,cohort) VALUES(?,?,?,?,?)",current().id(),action,id,reason,classId);
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",current().id(),action,id,reason,classId);
     }
 
     private ApiProblem denied() { return new ApiProblem(403,"FORBIDDEN","没有操作权限"); }
@@ -342,6 +386,7 @@ public class Materials {
         var result=new LinkedHashMap<>(row);
         result.replaceAll((key,value) -> value instanceof Timestamp time ? time.toInstant().toString() : value);
         db.booleans(result, "archived");
+        result.remove("materialState");
         result.put("points",pointRows((String)row.get("versionId")).stream().map(point->point.get("pointText")).toList());
         return result;
     }

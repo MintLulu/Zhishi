@@ -109,7 +109,7 @@ class InnovationTest {
         };
         login();
         try {
-            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis).comparison("review");
+            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis,null).comparison("review");
             assertTrue(result.containsKey("task"));
             for(String field:List.of("initial","latest")) {
                 var snapshot=(Map<?,?>)result.get(field);
@@ -141,7 +141,7 @@ class InnovationTest {
         };
         login();
         try {
-            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis).comparison("review");
+            var result=(Map<?,?>)new Reviews(db,"Asia/Shanghai",analysis,null).comparison("review");
             var latest=(Map<?,?>)result.get("latest");
             var latestWords=((ExpressionAnalysis.Result)latest.get("analysis")).keywords().stream()
                 .map(ExpressionAnalysis.Keyword::word).toList();
@@ -167,13 +167,16 @@ class InnovationTest {
                 return List.of(point("当前概念","MISSED"));
             }
             @Override public int run(String sql,Object...args) {
-                assertEquals(List.of("record","P0","补充答案","补充答案"),List.of(args));
+                assertEquals(List.of("record","P0","怎样向别人解释「当前概念」？请说明一个作用或理由。","补充答案","补充答案"),List.of(args));
                 return 1;
             }
         };
         login();
         try {
-            var followUp=new FollowUp(db,analysis);
+            var source=new Materials(null,null,null) {
+                @Override public boolean accessible(String versionId) { return true; }
+            };
+            var followUp=new FollowUp(db,analysis,source);
             assertTrue(followUp.questions("record").stream().anyMatch(prompt->prompt.key().equals("K0")));
             assertEquals("历史答案",followUp.questions("record").stream().filter(prompt->prompt.key().equals("P99")).findFirst().orElseThrow().answer());
             var saved=followUp.save("record","P0",Map.of("answer","补充答案"));
@@ -185,7 +188,7 @@ class InnovationTest {
     private static void login() {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
             new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                new cn.zhishi.account.CurrentUser("owner","STUDENT","ACTIVE"),null,List.of()));
+                new cn.zhishi.account.CurrentUser("owner","STUDENT","ACTIVE",false),null,List.of()));
     }
 
     private static Map<String,Object> point(String text,String rating) {

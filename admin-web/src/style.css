@@ -116,3 +116,69 @@ button { font: inherit; cursor: pointer; }
   .shell main { padding: 22px 14px; }
   .role { display: none; }
 }
+
+/* 顶栏图标按钮（修改密码 / 前往学生端） */
+.icon-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  border: 1px solid rgba(18, 38, 56, 0.1);
+  border-radius: 9px;
+  color: #465b6d;
+  background: rgba(255, 255, 255, 0.7);
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.icon-button:hover { color: #095c57; border-color: rgba(11, 112, 106, 0.35); background: rgba(11, 112, 106, 0.08); }
+
+/* 修改密码弹窗按钮排布与成功提示 */
+.pwd-actions { display:flex; justify-content:flex-end; align-items:center; gap:14px; margin-top:8px; }
+.pwd-ok { color:#0b706a; font-weight:650; }
+/* 密码被重置后的强制改密引导 */
+.pwd-forced-notice {
+  margin: 0 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.08);
+  border: 1px solid rgba(244, 63, 94, 0.22);
+  color: #b42334;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* 顶栏当前班级入班码（点击复制） */
+.join-code {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 10px;
+  border: 1px dashed rgba(18, 38, 56, 0.22);
+  border-radius: 9px;
+  background: rgba(11, 112, 106, 0.06);
+  color: #095c57; font-size: 12.5px; font-weight: 550;
+  cursor: copy;
+  transition: background .14s ease, border-color .14s ease;
+}
+.join-code:hover { background: rgba(11, 112, 106, 0.12); border-color: rgba(11, 112, 106, 0.4); }
+.join-code strong { font-weight: 700; letter-spacing: 0.4px; }
+@media (max-width: 760px) { .join-code { display: none; } }
+
+/* 管理端筛选行：搜索框 + 状态下拉 */
+.filters { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.filters .el-input { flex: 1; max-width: 300px; }
+.filters select {
+  height: 32px; padding: 0 10px; width: auto; flex: none;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: inherit; font-size: 13px;
+}
+
+/* 登录页返回学生端链接 */
+.auth-student-link { display:block; width:fit-content; margin:6px auto 0; font-size:13px; }
+
+/* 密码框小眼睛（明文/密文切换） */
+.pwd-field { position: relative; display: block; }
+.pwd-field input { width: 100%; padding-right: 2.7rem; }
+.pwd-eye {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+  color: #64748b; background: transparent;
+  transition: color .14s ease, background .14s ease;
+}
+.pwd-eye:hover { color: #0b706a; background: rgba(11, 112, 106, 0.08); }

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { CalendarDays, ClipboardList, Plus, School } from 'lucide-vue-next'
-import { api, message, newId } from '../api/client'
+import { api, message, newId, session } from '../api/client'
 import type { Material } from '../types'
 import Dialog from './Dialog.vue'
+import ClassAiConnectionSettings from './ClassAiConnectionSettings.vue'
 
 type Classroom = { name:string; cohort:string; students:number }
 type Assignment = {
@@ -98,6 +99,7 @@ onMounted(load)
       </article>
     </section>
   </div>
+  <ClassAiConnectionSettings v-if="room && !loading" :key="session.user?.id + ':' + session.classId" :class-id="session.classId" />
   <Dialog v-if="editing" title="发布班级任务" @close="editing=undefined">
     <form @submit.prevent="publish">
       <label>任务名称<input v-model.trim="editing.title" maxlength="140" required /></label>

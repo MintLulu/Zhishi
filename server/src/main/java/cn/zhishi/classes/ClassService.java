@@ -20,9 +20,9 @@ public class ClassService {
     public List<Map<String, Object>> mine() {
         CurrentUser user = current();
         return db.list("""
-            SELECT m.id AS membershipId, m.member_role AS memberRole, m.state, m.joined_at AS joinedAt,
+            SELECT m.id AS membershipId, u.role AS memberRole, m.state, m.joined_at AS joinedAt,
                    c.id AS classId, c.name AS className
-            FROM class_membership m JOIN school_class c ON c.id=m.class_id
+            FROM class_membership m JOIN school_class c ON c.id=m.class_id JOIN app_user u ON u.id=m.user_id
             WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE'
             ORDER BY m.joined_at
             """, user.id()).stream().map(this::membership).toList();
@@ -34,17 +34,17 @@ public class ClassService {
         if (!user.student() || !user.active()) throw forbidden("仅有效学生可加入班级");
         Object raw = input.get("joinCode");
         if (!(raw instanceof String code) || code.strip().isEmpty()) throw validation("joinCode", "不能为空");
-        String hash = Tokens.sha256(code.strip());
+        String normalized = code.strip();
         var classroom = db.find("""
-            SELECT id,name,join_policy,status FROM school_class WHERE class_code_hash=? FOR UPDATE
-            """, hash);
+            SELECT id,name,join_policy,status FROM school_class WHERE class_code=? FOR UPDATE
+            """, normalized);
         if (classroom.isEmpty() || !"ACTIVE".equals(classroom.get().get("status"))
             || !"OPEN".equals(classroom.get().get("join_policy"))) {
             throw forbidden("班级码无效或当前不可加入");
         }
         String classId = "" + classroom.get().get("id");
         var existing = db.find("""
-            SELECT id,member_role,state,joined_at FROM class_membership
+            SELECT id,'STUDENT' AS member_role,state,joined_at FROM class_membership
             WHERE class_id=? AND user_id=? FOR UPDATE
             """, classId, user.id());
         if (existing.isPresent()) {
@@ -53,10 +53,10 @@ public class ClassService {
         }
         String membershipId = UUID.randomUUID().toString();
         db.run("""
-            INSERT INTO class_membership(id,class_id,user_id,member_role,state,join_source)
-            VALUES(?,?,?,'STUDENT','ACTIVE','JOIN_CODE')
+            INSERT INTO class_membership(id,class_id,user_id,state,join_source)
+            VALUES(?,?,?,'ACTIVE','CODE')
             """, membershipId, classId, user.id());
-        var created = db.require("SELECT id,member_role,state,joined_at FROM class_membership WHERE id=?", membershipId);
+        var created = db.require("SELECT id,'STUDENT' AS member_role,state,joined_at FROM class_membership WHERE id=?", membershipId);
         return membershipView(created, classroom.get());
     }
 

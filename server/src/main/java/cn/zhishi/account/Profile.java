@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -33,7 +34,10 @@ public class Profile {
     @Transactional
     public Map<String,Object> update(@RequestBody Map<String,Object> input) {
         String field=input.containsKey("displayName")?"displayName":"name";
-        db.run("UPDATE app_user SET display_name=? WHERE id=?",str(input,field,80,true),current().id());
+        String name=str(input,field,80,true);
+        if ("ADMIN".equals(current().role()) && !"超级管理员".equals(name))
+            throw cn.zhishi.common.ApiSupport.forbidden("超级管理员昵称不可修改");
+        db.run("UPDATE app_user SET display_name=? WHERE id=?",name,current().id());
         return get();
     }
 
@@ -44,6 +48,7 @@ public class Profile {
 }
 
 @Component
+@Order(2)
 class DemoAdministrator implements ApplicationRunner {
     private final Store db;
     private final PasswordEncoder encoder;
@@ -60,8 +65,10 @@ class DemoAdministrator implements ApplicationRunner {
         if (account.isBlank() && password.isBlank()) return;
         if (account.isBlank() || password.length()<8 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72)
             throw new IllegalStateException("Invalid explicit demo administrator configuration");
-        if (db.find("SELECT id FROM app_user WHERE account_norm=?",Tokens.accountNorm(account)).isPresent()) return;
+        if (db.find("SELECT id FROM app_user WHERE role='ADMIN' LIMIT 1").isPresent()) return;
+        if (db.find("SELECT id FROM app_user WHERE account_norm=?",Tokens.accountNorm(account)).isPresent())
+            throw new IllegalStateException("Administrator account is already used by another role");
         db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role) VALUES(?,?,?,?,'ADMIN')",
-            uuid(),Tokens.accountNorm(account),"演示管理员",encoder.encode(password));
+            uuid(),Tokens.accountNorm(account),"超级管理员",encoder.encode(password));
     }
 }

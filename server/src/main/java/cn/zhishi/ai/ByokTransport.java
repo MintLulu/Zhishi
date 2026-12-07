@@ -24,6 +24,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
@@ -76,12 +77,24 @@ public class ByokTransport implements AutoCloseable {
 
     public Optional<String> complete(String protocol, URI endpoint, String model, String key,
                                      String system, String user, int maxTokens, Duration timeout) {
+        return completeIfAuthorized(protocol, endpoint, model, key, system, user, maxTokens, timeout, () -> true);
+    }
+
+    Optional<String> completeIfAuthorized(String protocol, URI endpoint, String model, String key,
+                                          String system, String user, int maxTokens, BooleanSupplier authorized) {
+        return completeIfAuthorized(protocol, endpoint, model, key, system, user, maxTokens, DEADLINE, authorized);
+    }
+
+    private Optional<String> completeIfAuthorized(String protocol, URI endpoint, String model, String key,
+                                                  String system, String user, int maxTokens, Duration timeout,
+                                                  BooleanSupplier authorized) {
         long started = System.nanoTime();
         try {
             HttpPost request = request(protocol, endpoint, model, key, system, user, maxTokens);
             Duration cap = timeout.compareTo(DEADLINE) < 0 ? timeout : DEADLINE;
             Duration remaining = cap.minusNanos(System.nanoTime() - started);
             return withDeadline(request, () -> {
+                if (!authorized.getAsBoolean()) return Optional.<String>empty();
                 byte[] body = client.execute(request, ByokTransport::readResponse);
                 return parse(protocol, body, key);
             }, remaining).flatMap(result -> result);
@@ -146,6 +159,7 @@ public class ByokTransport implements AutoCloseable {
             request.cancel();
             worker.cancel(true);
         } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof ClassAiDailyUsage.Exhausted exhausted) throw exhausted;
             return Optional.empty();
         }
         return Optional.empty();

@@ -1,5 +1,7 @@
 # 后端本机运行
 
+> 下文保留旧版服务端的运行记录。**新版开发禁止沿用以下旧数据库、数据卷和迁移步骤。** 请按[开发指导手册的数据库与部署章节](../开发指导手册.md#5-数据库与部署)创建空库并执行重构后的迁移。
+
 ## 一键启动（推荐）
 
 先安装 JDK 25、Maven 3.9.x、MySQL 8 和 Node.js 22.13+，并启动 MySQL。首次使用先按下文后端手册创建数据库与用户，在仓库根目录复制 `.env.example` 为 `.env`，填写与本机一致的 `DB_URL`、`DB_USER`、`DB_PASSWORD`。如需初始化演示班级和管理员，同时填写 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT`、`DEMO_ADMIN_PASSWORD`。
@@ -53,7 +55,7 @@ mvn -B -ntp -f server/pom.xml spring-boot:run
 Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/health'
 ```
 
-返回成功后按 [Web.md](../web/Web.md) 或 [App.md](../app/App.md) 运行客户端。停止后端使用启动终端的 `Ctrl+C`。
+返回成功后按 [Web.md](../web/Web.md) 运行 Web 客户端。Flutter 学生端 App 暂停开发，见 [App 状态](../app/App.md)。停止后端使用启动终端的 `Ctrl+C`。
 
 ## 账号、班级与学习主线
 
@@ -61,7 +63,7 @@ Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/health'
 
 公开注册仅创建 STUDENT，提交 `account`、`displayName`、`password` 到 `/api/v1/auth/register`；不能通过注册指定角色。登录使用 `/api/v1/auth/login`，后续请求携带 `Authorization: Bearer <accessToken>`。学生通过 `/api/v1/classes/join` 提交 `joinCode` 入班，班级业务请求显式携带 `X-Class-Id: <班级ID>`；未指定时服务尝试使用第一个可访问班级。管理端允许 TEACHER/ADMIN；教师还需要有效的班级成员关系。个人资料与改密分别见 `/profile` 与 `/auth/password`。
 
-材料与版本、知识点、复述、自评、薄弱点、复习是主要学习链路。AUTO 使用本地规则提取知识点，成功后进入待人工确认状态；确认非空知识点到 READY 后才能开始复述。提取失败可人工修订，AUTO 无需开启 AI。认知 Diff 对比表达结构和关键词变化，追问围绕复述及自评生成并保存回答；外部 AI 只是可选建议，见[学生个人 AI 与 Dify 部署](学生个人AI与Dify.md)。
+材料与版本、知识点、复述、自评、薄弱点、复习是主要学习链路。AUTO 使用本地规则提取知识点，成功后进入待人工确认状态；确认非空知识点到 READY 后才能开始复述。提取失败可人工修订，AUTO 无需开启 AI。认知 Diff 对比表达结构和关键词变化，追问围绕复述及自评生成并保存回答；外部 AI 只是可选建议，见[学生个人 AI、班级共享与 Dify 部署](学生个人AI与Dify.md)。
 
 ## 常见阻塞
 

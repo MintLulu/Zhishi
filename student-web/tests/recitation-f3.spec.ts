@@ -45,7 +45,7 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
     } else if (path === '/materials') {
       data = {items:[], total:0, page:1, size:100}
     } else if (path === '/recitations') {
-      data = !options.omitFromHistory && item.classId === url.searchParams.get('classId') ? [item] : []
+      data = !options.omitFromHistory && (!url.searchParams.has('classId') || item.classId === url.searchParams.get('classId')) ? [item] : []
     } else if (path === '/recitations/'+item.id) {
       if (method === 'GET') {
         options.onDetail?.()
@@ -58,7 +58,13 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
     } else if (path === '/material-versions/'+item.versionId+'/knowledge-points') {
       data = {items:[point]}
     } else if (path === '/recitations/'+item.id+'/assessments') {
-      data = {items:[{knowledgePointId:point.id,result:'MASTERED'}]}
+      data = {revision:item.revision,items:[{knowledgePointId:point.id,result:'MASTERED'}]}
+    } else if (path.endsWith('/share-targets') || path.endsWith('/follow-up')) {
+      data = []
+    } else if (path.endsWith('/preassessment')) {
+      data = {available:false,revision:item.revision,items:[]}
+    } else if (path.endsWith('/challenge-keywords')) {
+      data = {terms:[]}
     }
     await route.fulfill({json:{code:'OK',message:'',data}})
   })
@@ -66,7 +72,7 @@ async function openRecitation(page: Page, item: FixtureRecord, options: {
   return mutations
 }
 
-test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续', async ({page}) => {
+test('F3 草稿复核期间不自动保存，旧本地文本保留且可显式重载补充', async ({page}) => {
   let releaseDetail!: () => void
   let detailStarted!: () => void
   const holdDetail = new Promise<void>(resolve => releaseDetail = resolve)
@@ -84,23 +90,27 @@ test('F3 草稿恢复确认前不自动保存，补充阶段在 Flutter 继续',
   } finally {
     releaseDetail()
   }
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByText('旧网页本地草稿',{exact:true})).toBeVisible({timeout:2500})
   expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toBeNull()
-  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
+  expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toContain('旧网页本地草稿')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'重新加载服务器草稿'}).click()
+  await expect(page.getByLabel('补充复述')).toHaveValue('第二段原文')
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await page.getByRole('button',{name:'返回材料'}).click()
   await expect(page.getByRole('heading',{name:'复述记录'})).toBeVisible()
   expect(mutations).toEqual([])
 })
 
-test('F3 待自评草稿只提示在 Flutter 继续', async ({page}) => {
+test('已有新版提示复述在 Vue 可继续自评', async ({page}) => {
   const mutations = await openRecitation(page, {...record, id:'f3-assess', flow:'F3_V02', stage:'ASSESS',
     mode:'HINT', body:'提示稿'})
-  await expect(page.getByText(/在 Flutter 学生端继续/)).toBeVisible({timeout:2500})
+  await expect(page.getByRole('heading',{name:'知识点自评'})).toBeVisible({timeout:2500})
+  await expect(page.getByRole('group',{name:point.pointText})).toBeVisible()
   await expect(page.getByRole('button',{name:'提交自评'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'获取 AI 建议'})).toHaveCount(0)
-  expect(mutations).toEqual([])
+  expect(mutations.filter(method=>!method.endsWith('/preassessment'))).toEqual([])
 })
 
 test('F3 已完成挑战在 Web 分开显示独立复述和补充', async ({page}) => {
@@ -111,7 +121,7 @@ test('F3 已完成挑战在 Web 分开显示独立复述和补充', async ({page
   await expect(page.getByText('独立段实际内容',{exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'看词后的补充',exact:true})).toBeVisible()
   await expect(page.getByText('补充段实际内容',{exact:true})).toBeVisible()
-  await expect(page.getByRole('button',{name:'导出复述'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'导出复述'})).toBeEnabled()
   await expect(page.getByRole('link',{name:'发布学习成果'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'删除记录'})).toHaveCount(0)
 })
@@ -166,4 +176,45 @@ test('别班旧草稿保留原数据，当前班级不恢复或同步', async ({
   expect(await page.evaluate(key => localStorage.getItem(key), legacyStorage+'.draft.'+item.id)).toContain('旧网页本地草稿')
   expect(await page.evaluate(key => localStorage.getItem(key), storage+'.draft.'+item.id)).toBeNull()
   expect(mutations).toEqual([])
+})
+
+test('失去原材料权限后按最新授权导出自己的两段及等级', async ({page}) => {
+  const item:FixtureRecord={...record,id:'export-owned',stage:'COMPLETE',flow:'F3_V02',mode:'CHALLENGE',body:'首轮内容',supplementBody:'补充内容'}
+  await openRecitation(page,item)
+  const authorizedSnapshot = {...item,stage:'COMPLETE',materialAccessible:false,content:undefined,points:undefined,
+    assessmentItems:[{knowledgePointId:'retired-point',result:'UNSURE'}],aiResult:null}
+  await page.route('**/recitations/export-owned/export',route=>route.fulfill({json:{code:'OK',data:authorizedSnapshot}}))
+  const download=page.waitForEvent('download')
+  await page.getByRole('button',{name:'导出复述'}).click()
+  const file=await download
+  const stream=await file.createReadStream()
+  const chunks:Buffer[]=[]
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  const text=Buffer.concat(chunks).toString('utf8')
+  expect(text).toContain('首轮内容')
+  expect(text).toContain('补充内容')
+  expect(text).toContain('知识点 1：存疑')
+  expect(text).not.toContain(point.pointText)
+  expect(text).not.toContain(record.content)
+})
+
+test('历史评语只定位指定段首次匹配，旧引用失效仍保留评语', async ({page}) => {
+  const suggestion={knowledgePointId:point.id,result:'UNSURE',source:'SUPPLEMENT',reason:'看词后才补出',quote:'缓存'}
+  const item={...record,id:'history-evidence',mode:'CHALLENGE' as const,stage:'COMPLETE' as const,flow:'F3_V02' as const,
+    body:'缓存',supplementBody:'先说缓存，再说缓存。',aiResult:{
+      preassessment:{usedSource:{source:'CLASS',classId,className:'算法一班'},items:[suggestion,
+        {...suggestion,knowledgePointId:'old',source:'INDEPENDENT',quote:'不存在',reason:'旧评语仍可回看'}]},
+      chats:[{question:'为什么？',message:'这是旧讨论。'}]}}
+  await openRecitation(page,item,{openByRecord:true})
+  await page.getByText('查看 AI 建议和讨论记录').click()
+  await expect(page.getByText('本次预评使用：班级 · 算法一班')).toBeVisible()
+  await expect(page.getByText('来源未记录',{exact:true})).toBeVisible()
+  await expect(page.getByText('旧评语仍可回看',{exact:false})).toBeVisible()
+  const links=page.getByRole('button',{name:'定位原句'})
+  await expect(links).toHaveCount(1)
+  await links.press('Enter')
+  const mark=page.locator('mark.evidence-match')
+  await expect(mark).toBeFocused()
+  await expect(mark.locator('..')).toHaveText('先说缓存，再说缓存。')
+  expect(await mark.evaluate(el=>el.previousSibling?.textContent)).toBe('先说')
 })

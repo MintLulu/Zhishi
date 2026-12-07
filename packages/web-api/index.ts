@@ -1,4 +1,5 @@
-import { isSecureAiSettingsTransport } from './ai-settings'
+import { isSameOriginAiSettingsHttp, isSecureAiSettingsTransport } from './ai-settings'
+import type { AiSettingsChallenge, AiSettingsSealer, AiSettingsTransport } from './ai-settings'
 export type { AiProtocol, AiSettings } from './ai-settings'
 
 export type User = {
@@ -9,6 +10,7 @@ export type User = {
   username: string
   role: 'STUDENT' | 'TEACHER' | 'ADMIN'
   status: string
+  mustChangePassword?: boolean
 }
 export type UserProfile = Omit<User, 'name' | 'username'> & Partial<Pick<User, 'name' | 'username'>>
 export type Session = {
@@ -18,7 +20,7 @@ export type Session = {
   expiresIn: number
   user: UserProfile
 }
-export type Classroom = { id: string; name: string }
+export type Classroom = { id: string; name: string; joinCode?: string }
 export type Membership = { membershipId: string; class: Classroom; memberRole: string; state: string; joinedAt: string }
 export type Page<T> = { items: T[]; page: number; size: number; total: number }
 
@@ -29,15 +31,22 @@ type Envelope = { code: string; message: string; data: unknown; details?: ErrorD
 const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
 const classIndependentPaths = new Set([
   '/auth/logout', '/auth/password', '/users/me', '/profile', '/classes/mine', '/classes/join',
-  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test',
+  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test', '/ai/settings/transport',
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
+  PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
   VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',
   ASSESSMENT_INCOMPLETE: '请完成此版本所有知识点的自评。',
   NO_KNOWLEDGE_POINTS: '请先确认该版本的知识点。',
+}
+// 后端校验错误 details 里的字段名 → 中文展示名
+const fieldLabels: Record<string, string> = {
+  account: '账号', password: '密码', oldPassword: '原密码', newPassword: '新密码', confirmPassword: '确认新密码',
+  displayName: '昵称', name: '名称', joinCode: '入班码', reason: '原因', title: '标题', content: '正文',
 }
 
 export class RequestError extends Error {
@@ -60,6 +69,13 @@ export function initialState(key: string): State {
     classId: sessionStorage.getItem(key + '.class') || '',
     classes: [],
   }
+}
+
+function isAiEnvelope(data: unknown): data is { envelope: string } {
+  if (!data || typeof data !== 'object' || 'toJSON' in data || Object.keys(data).length !== 1) return false
+  const field = Object.getOwnPropertyDescriptor(data, 'envelope')
+  return !!field?.enumerable && typeof field.value === 'string' && field.value.length <= 12000 &&
+    /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){4}$/.test(field.value)
 }
 
 export function createClient(state: State, storageKey: string, baseUrl = '') {
@@ -133,17 +149,38 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     else sessionStorage.removeItem(storageKey + '.class')
   }
 
-  function canWriteAiSettings() {
-    return isSecureAiSettingsTransport(location.href, baseUrl.replace(/\/$/, '') + '/api/v1/ai/settings', window.isSecureContext)
+  function apiUrl(path: string) {
+    return baseUrl.replace(/\/$/, '') + '/api/v1' + path
+  }
+
+  function aiSettingsTransport(path = '/ai/settings'): AiSettingsTransport {
+    const target = apiUrl(path)
+    if (isSecureAiSettingsTransport(location.href, target, window.isSecureContext)) return 'direct'
+    if (isSameOriginAiSettingsHttp(location.href, target) &&
+      typeof globalThis.crypto?.getRandomValues === 'function') return 'encrypted-http'
+    return 'unavailable'
+  }
+
+  function settingsRedirect(path: string, method: string, data: unknown) {
+    const pathname = new URL(apiUrl(path), 'https://api.invalid').pathname
+    let decodedPath = pathname
+    try { decodedPath = decodeURIComponent(pathname) } catch { /* leave invalid escapes for the normal request */ }
+    const settings = /\/api\/v1\/(?:ai\/settings|admin\/classes\/[^/]+\/ai\/settings)(\/transport)?\/?$/
+      .exec(decodedPath)
+    const verb = method.toUpperCase()
+    if (!settings || (verb !== 'PUT' && !(settings[1] && verb === 'POST'))) return undefined
+    const mode = aiSettingsTransport(path)
+    const valid = settings[1]
+      ? mode === 'encrypted-http' && (verb === 'POST' ? data === undefined : isAiEnvelope(data))
+      : mode === 'direct'
+    if (!valid) throw new RequestError(0, '当前连接无法安全提交 API 密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    return 'error' as const
   }
 
   async function send(path: string, method: string, data: unknown, token: string, classId: string, accept: string) {
-    const settingsWrite = path === '/ai/settings' && method === 'PUT'
+    const redirect = settingsRedirect(path, method, data)
     const assessment = path.startsWith('/ai/recitations/') || /^\/recitations\/[^/]+\/(?:agent|preassessment|assessment-chat)$/.test(path)
-    const timeout = assessment ? 55000 : path === '/ai/settings/test' ? 45000 : 8000
-    if (settingsWrite && !canWriteAiSettings()) {
-      throw new RequestError(0, '请通过 HTTPS 或本机回环地址连接智识有方后保存密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
-    }
+    const timeout = assessment ? 55000 : /\/ai\/settings\/test$/.test(path) ? 45000 : 8000
     const headers = new Headers({ Accept: accept })
     if (token) headers.set('Authorization', 'Bearer ' + token)
     if (classId) headers.set('X-Class-Id', classId)
@@ -151,11 +188,11 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     if (data !== undefined && !form) headers.set('Content-Type', 'application/json')
     let response: Response
     try {
-      response = await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
+      response = await fetch(apiUrl(path), {
         method,
         headers,
         body: form ? data : data === undefined ? undefined : JSON.stringify(data),
-        ...(settingsWrite ? { redirect: 'error' } : {}),
+        redirect,
         signal: AbortSignal.timeout(timeout),
       })
     } catch (error) {
@@ -166,11 +203,16 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
   }
 
   async function responseError(response: Response, body?: Partial<Envelope>) {
-    const error = body ?? await response.json().catch(() => ({})) as Partial<Envelope>
+    const payload = body ?? await response.json().catch(() => null)
+    const error: Partial<Envelope> = payload && typeof payload === 'object' ? payload : {}
+    // 后端 details 携带"哪个字段、什么原因"，优先展示具体原因，避免笼统的"请求参数不合法"
+    const details = Array.isArray(error.details) ? error.details : []
+    const detail = details.find(item => typeof item?.reason === 'string' && item.reason)
+    const specific = detail ? `${fieldLabels[detail.field] ?? detail.field}：${detail.reason}` : undefined
     return new RequestError(
       response.status,
-      (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
-      error.code, error.details, error.requestId,
+      specific || (error.code && errorLabels[error.code]) || error.message || '请求失败，请稍后重试',
+      error.code, details, error.requestId ?? response.headers.get('X-Request-Id') ?? undefined,
     )
   }
 
@@ -216,6 +258,9 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     const generation = sessionGeneration
     let response = await send(path, method, data, token, classId, accept)
     if (response.status === 401 && token && generation === sessionGeneration) {
+      // 改密的"原密码错误"是业务性 401：令牌其实有效，不能当会话失效去刷新/登出，直接抛给表单提示
+      const body = await response.clone().json().catch(() => ({})) as Partial<Envelope>
+      if (body.code === 'WRONG_OLD_PASSWORD') throw await responseError(response, body)
       await refresh(token)
       if (generation !== sessionGeneration) throw await responseError(response)
       response = await send(path, method, data, state.token, classId, accept)
@@ -230,12 +275,37 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return decode<T>(await request(path, method, data))
   }
 
+  async function saveAiSettings<T>(path: string, data: object, seal: AiSettingsSealer): Promise<T> {
+    if (!/^\/(?:ai\/settings|admin\/classes\/[^/?#]+\/ai\/settings)$/.test(path)) {
+      throw new RequestError(0, 'AI 设置地址无效', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    }
+    const generation = sessionGeneration
+    const mode = aiSettingsTransport(path)
+    if (mode === 'direct') return api<T>(path, 'PUT', data)
+    if (mode !== 'encrypted-http') {
+      throw new RequestError(0, '当前连接无法安全提交 API 密钥', 'AI_SETTINGS_INSECURE_TRANSPORT')
+    }
+    const assertSession = () => {
+      if (!state.token || generation !== sessionGeneration) {
+        throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
+      }
+    }
+    assertSession()
+    const transport = path + '/transport'
+    const challenge = await api<AiSettingsChallenge>(transport, 'POST')
+    assertSession()
+    const envelope = await seal(challenge, data)
+    assertSession()
+    return api<T>(transport, 'PUT', {envelope})
+  }
+
   async function keepalive(path: string, method: string, data: unknown): Promise<void> {
+    const redirect = settingsRedirect(path, method, data)
     const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' })
     if (state.token) headers.set('Authorization', 'Bearer ' + state.token)
     if (state.classId) headers.set('X-Class-Id', state.classId)
-    await fetch(baseUrl.replace(/\/$/, '') + '/api/v1' + path, {
-      method, headers, body: JSON.stringify(data), keepalive: true,
+    await fetch(apiUrl(path), {
+      method, headers, body: JSON.stringify(data), redirect, keepalive: true,
     })
   }
   async function blob(path: string): Promise<Blob> {
@@ -271,7 +341,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, canWriteAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
+  return { api, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }

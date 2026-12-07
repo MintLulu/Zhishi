@@ -1,40 +1,53 @@
-# 学生个人 AI 与 Dify 部署
+# 学生个人 AI、班级共享与 Dify
 
-## 需求与使用
+> 历史集成说明。以下环境变量及增量迁移对应旧版服务端。**新版开发禁止沿用旧数据库或下文的旧版增量迁移。** 新版业务 API Key 由教师、管理员或学生在系统内配置，见[部署要求](../智识有方-需求更新.md#六部署要求)。
 
-学生自己选择模型厂商，使用自己的 API Key 和额度。现有外部 AI 范围是旧版复述建议、F3 预评、F3 文字改评。材料提取和追问规则在本地运行，管理端和后台清理任务没有模型调用。原有手评、记录归属、版本冲突和薄弱点规则继续生效。
+## 学生和教师入口
 
-Web 打开「个人中心 → 账号设置 → AI 连接」，Flutter 打开首页「AI 连接设置」。可用官方预设，也可填兼容服务的完整 HTTPS 地址和模型。先保存，再用「测试已保存的连接」检查模型响应。换模型可留空 Key 并保留原连接。更换服务时重新输入 Key。两个 DeepSeek 官方预设允许在原 Key 下互换。可随时替换或删除。表单只显示是否已保存或可用。
+当前交付使用学生 Web 和管理 Web。学生在「个人中心 → 账号设置 → AI 连接」保存自己的连接，可更换、留空保留、测试或删除。个人连接可选择官方预设，也可填写兼容提供商的公网 HTTPS 地址。调整到其他目的地时需要填入新密钥。两条官方 DeepSeek 预设共享同一服务，可由本人保留密钥切换协议。
 
-| 协议 | 官方服务地址 | DeepSeek 官方地址 |
+有效任教成员用教师账号进入管理 Web「班级与任务 → 班级 AI 共享」，选择自己任教的活动班级。具备原有管理权限的管理员可按班管理。共享默认关闭，提供人可用自己的密钥保存并显式启用。同班其他教师或管理员可以停用、删除，或另填自己的密钥替换。原提供人本人在允许的目的地范围内才可留空保留其密钥。提供人账户停用或失去该班管理资格时，学生不能再使用这份共享。
+
+班级共享仅支持以下官方预设。教师端只管理共享设置。学生的复述正文、草稿、个人关键词、AI 提示和输出不出现在管理端。
+
+| 预设 | 协议 | 提供商地址 |
 | --- | --- | --- |
-| OpenAI Chat Completions | `https://api.openai.com/v1/chat/completions` | `https://api.deepseek.com/chat/completions` |
-| Anthropic Messages | `https://api.anthropic.com/v1/messages` | `https://api.deepseek.com/anthropic/v1/messages` |
+| OpenAI | Chat Completions | `https://api.openai.com/v1/chat/completions` |
+| Anthropic | Messages | `https://api.anthropic.com/v1/messages` |
+| DeepSeek | Chat Completions | `https://api.deepseek.com/chat/completions` |
+| DeepSeek | Messages | `https://api.deepseek.com/anthropic/v1/messages` |
 
-两组 DeepSeek 预设默认模型 `deepseek-flash`。[OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) · [DeepSeek API](https://api-docs.deepseek.com/)
+两个 DeepSeek 预设默认 `deepseek-flash`。依所选账号填写其他厂商的模型名称。 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) · [DeepSeek 兼容协议](https://api-docs.deepseek.com/)
 
-## 部署选择
+## 练习里的密钥选择
 
-使用 Dify Cloud Sandbox，采用只出站的两阶段工作流。在小组机于北京时间 2026-12-03 22:53:40 的 SSH 核查中，观察到 2 vCPU、总内存 3.54 GiB、可用 2.20 GiB、零交换区、39 GiB 磁盘余 30.3 GiB，负载 0.47 / 0.14 / 0.03。已有 MySQL、Java 和 Nginx，当时本机没有 443 监听。Dify 官方自托管 Compose 指南的最低配置为 2 核和 4 GiB。团队据此选 Cloud，且无需暴露回调服务。[Dify 自托管最低配置](https://github.com/langgenius/dify#quick-start)
+复述建议页面显示个人、班级或未配置。若显示班级来源，页面同时写明供应商，学生点击后才允许将练习内容送去模型。服务端依据练习实际的材料版本与班级、学生的有效成员身份检查。所选提供商、配置或资格在点击前变化时，先刷新并重新确认。旧客户端缺少班级确认时仍可使用其已有的个人连接。
 
-选型时，Sandbox 为 1 个工作区成员、5 个应用、每月 5,000 次 API 请求和 30 天日志。正常业务使用两个独立 Workflow run，约占两次 API 请求，理论上约 2,500 次完整业务，实际还要留出测试及失败配额。额度以控制台与官方页最新口径为准。[Dify Cloud 价格与配额](https://dify.ai/pricing)
+个人配置优先。已有个人配置但密钥无效、请求失败或余额不足时，本次返回暂不可用，学生可继续手评。班级停用、提供人撤权、学生退出班级或配置换代后，后续请求使用前会重新核对。已经发给供应商的在途请求无法收回，过时结果会被丢弃。旧版复述建议在当前学生 Web 可用。F3 逐点预评和文字改评沿用同一来源规则，前端须在真实练习上下文提供班级确认。
 
-## 服务端与 Workflow
+## 课程 HTTP 与 HTTPS
 
-1. 将 [BYOK Workflow](../../deploy/dify/byok-assessment-workflow.yml) 导入为一个新应用并发布。它的业务提示与检查在 Dify Code 节点中执行。原有 Workflow 可以保留维护，新的 Spring 业务只配置新应用权限。
-2. 通过部署环境或密钥管理器为 Spring 注入 `AI_DIFY_WORKFLOW_KEY` 和 `AI_BYOK_MASTER_KEY`。前者是新应用的 App API Key，只用于稳定的 `https://api.dify.ai/v1/workflows/run`。后者是持久的、Base64 编码的 32 随机字节，用于用户 Provider Key 的 AES-256-GCM 加密。数据库只存密文与连接元数据，主密钥应独立备份且部署间保持稳定。主密钥错误时既有 Key 无法解密，需要恢复原主密钥或让学生重新保存。升级不会把旧共享 Key 迁给任一账号。
-3. 生产先在受信入口配置 HTTPS。学生端与 API 均用 HTTPS；如果 TLS 在代理终止，只信任预置的直接代理，并由它设置唯一且准确的 `X-Forwarded-Proto`，覆盖客户提供的同名头。默认 Docker 发布入口本身是 HTTP，接在 HTTPS 网关后必须由受信链把已经验证的协议正确传达给 Spring。学生端也会在非回环的 HTTP 页面或 API 禁用密钥录入和发送。`AI_ALLOW_LOOPBACK_HTTP=true` 仅用于一次本机回环测试，发布 Compose 固定关闭。
+默认的同源 HTTP Compose 入口可以保存。浏览器用 `crypto.getRandomValues()` 生成单次随机数，用 JWE Compact 将完整设置封装为 `RSA-OAEP-256` 与 `A256GCM`。流程经受限的一次性公钥，保护密钥和配置字段。浏览器没有 SubtleCrypto 时仍可正常封装；随机源不可用时阻止提交。普通 HTTPS 和受信代理的原安全渠道保持可用。
 
-用一层 Nginx 直接终止 TLS 时，将 Spring 限制在回环或私网，配置 `TRUSTED_PROXIES` 为这层 Nginx 直连 Spring 的地址。在 TLS 站点代理 API 时设置 `proxy_set_header X-Forwarded-Proto $scheme` 和 `proxy_set_header Host $host`，并将公开站点的完整 HTTPS Origin 加入 `CORS_ALLOWED_ORIGINS`。若保留默认 Compose 的内层 Nginx，需由部署者把经过验证的 HTTPS 状态传给 Spring。内层代理收到普通客户端头时仍应覆写，禁止直接透传。
+该封装能避免完整 Key 在正常 HTTP 请求中直接露出。HTTP 登录、会话、页面脚本和公钥本身无站点认证，能主动篡改网络的一方仍可拿到密钥。课程 HTTP 演示请用可撤销、低额度的测试 Key。已有 HTTPS 的部署继续用 HTTPS。 [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516.html) · [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518.html) · [Web Crypto API](https://www.w3.org/TR/webcrypto/)
 
-### 请求边界
+保存两步都必须在同一用户且使用目标专用挑战。挑战约两分钟内有效，由数据库时间判定，提交成功后一次使用，成员、账号或配置状态变化会拒绝原请求。跨服务进程共享 MySQL 和稳定主密钥。网络错误时页面保留本次编辑，学生或教师显式重试会取新公钥。包络异常不会回退明文提交。
 
-同一业务调用按以下顺序执行：
+## 部署、升级和回滚
 
-- Spring 校验登录归属、阶段和限流后，用同一匿名用户及随机关联 ID 运行 Workflow 的 PREPARE。Dify 根据业务操作生成提示词和模型调用描述。
-- Spring 核对操作、关联标识、输入与边界后，按发起学生保存的连接只调用一次提供商。地址锁定为学生确认的公网 HTTPS 端点，防止 DNS 校验结果与连接不一致，同时验证证书和主机名。
-- Spring 把模型最终文本交给同一 Workflow 的 FINALIZE。Dify 校验预评证据或对话范围，Spring 再校验模型来源、配置世代、业务合约、归属和复述 revision。旧建议同样经过两阶段。
+1. 单机首次运行默认发布 Compose 时，可留空 `AI_BYOK_MASTER_KEY`。库中没有历史密文或已登记的主密钥时，服务会在专用命名卷 `zhishi-ai-keystore` 的 `/app/ai-keystore/private/master.key` 创建随机主密钥。正常重建容器会复用该卷。V13 在 MySQL 只记录密钥指纹，个人与班级配置仍只保存 AES-GCM 密文。发布 Compose 以外的环境可继续显式注入密钥。
+2. 已用 `AI_BYOK_MASTER_KEY` 的部署继续注入原值。该值为 Base64 编码的 32 随机字节，优先于卷文件。首次登记会核验已有密文，包括已停用的班级 Key。若原密钥或卷丢失、文件损坏，或显式值无效、与原有配置不匹配，服务保留原记录并暂停 AI 密钥保存和使用。应恢复原值或卷备份，避免通过移除环境变量、删除卷或清库来换钥。
+3. `AI_DIFY_WORKFLOW_KEY` 独立授权 [BYOK Workflow](../../deploy/dify/byok-assessment-workflow.yml)。缺少它仍可保存和测试提供商连接，复述 AI 会提示不可用。学生密码框支持本页临时填写。存储或网络恢复后，可先「重新检查保存条件」，核对草稿后再手动保存。
+4. 首次升级或回滚前停止原 `server`，等待进行中的设置写入结束。备份数据库、密钥卷和仍在用的显式密钥，在隔离副本验证 Flyway 后用常规 Compose 流程重建应用。将数据库与密钥作为配套备份，保持同一数据库上的实例使用同一密钥来源和登记协议。
+5. 烟测除健康和登录外，还应通过学生同源 HTTP 保存合成 Key，重建后重新打开并确认密钥仍为已保存，再用团队批准的测试凭据检查连接。检查教师班级共享与停用、另一班不可见，以及学生手评。日志、截图和操作记录都只保存脱敏状态。
+6. 回滚前在隔离副本验证旧镜像可使用当前数据库。旧镜像若只认识 `AI_BYOK_MASTER_KEY`，由管理员通过部署的密钥注入机制提供同一个原始值。如果现版本用的是命名卷，则从受保护备份或卷恢复同一值后注入。保留已应用的迁移、数据库和原密钥。若必须恢复备份，按维护窗口处理已写入的业务数据。
 
-Workflow 输入是 `stage`、`operation`、`correlation_id`、`request_json` 和 `model_text`。`operation` 为 `PREASSESS`、`CHAT` 或 `SUGGEST`。`request_json` 是不含顶层 operation 的任务 JSON 文本，`model_text` 在 PREPARE 中为空。End 变量 `result` 是 JSON 字符串，包含阶段、操作、关联 ID，以及调用描述或校验后的业务结果。任何阶段不可用时保留原手动流程。两次 run 独立计费和记录，靠相关 ID 查询成对的结果。
+默认 Compose 同源代理保留原请求 Host 和端口。若团队另行配置 HTTPS，将 Spring 限制在私网或回环，配置 `TRUSTED_PROXIES` 为直接代理 IP，由受信代理覆盖并传递准确的 `X-Forwarded-Proto`。若前置 HTTPS 网关后仍保留 HTTP 的内层 Nginx，确保受信链传递已验证的协议。实际跨源浏览器地址须符合 `CORS_ALLOWED_ORIGINS`，公开 HTTP 密钥封装只支持同源。
 
-Provider Key 仅由 Spring 发给该用户的目标厂商。应用只向 Cloud Workflow 传所需文字和模型结果，运行日志可能保存这些文字。测试使用合成练习，不把真实学生内容用于部署验收。[Dify Workflow API](https://docs.dify.ai/en/api-reference/guides/get-started) · [Dify 运行日志](https://docs.dify.ai/en/cloud/use-dify/monitor/logs)
+## Dify 数据边界
+
+Dify Cloud Sandbox 延续课程选型，复述业务走两个出站阶段。PREPARE 生成该任务的提示和模型调用描述，Spring 用已确认的当前学生或其班级连接调用一次模型，FINALIZE 做结果校验，Spring 再核对来源、权限和复述版本。Dify 不接收供应商 Key。模型和 Dify 出站均走 HTTPS，运行日志可能包含本次业务所需的练习文本。无需公网回调。
+
+课程选型时核查的机器为 2 vCPU、3.54 GiB 内存，已有 Java、MySQL 和 Nginx；自托管 Dify 官方最低要求 2 核和 4 GiB。Sandbox 的套餐额度以控制台为准，每次完整业务使用两个 Workflow run。 [Dify 自托管要求](https://github.com/langgenius/dify#quick-start) · [Dify Cloud 价格与配额](https://dify.ai/pricing) · [Dify Workflow API](https://docs.dify.ai/en/api-reference/guides/get-started)
+
+更新 F3 单点复习版本时，请同步导入并发布仓库的 `deploy/dify/byok-assessment-workflow.yml`。新版工作流保留无有效引文的逐点文字反馈，服务端核对冻结段落后分别返回可评级的建议和仅供阅读的反馈。旧工作流会过滤这些文字。

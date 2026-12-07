@@ -3,7 +3,6 @@
 **/dist
 **/target
 **/.runtime
-**/.dart_tool
 **/.gradle
 **/local.properties
 **/test-results
@@ -14,7 +13,6 @@
 **/*.sql.gz
 **/*.zip
 !**/.env.example
-student-app/
 docs/
 scripts/
 .agents/

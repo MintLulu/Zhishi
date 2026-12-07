@@ -18,7 +18,7 @@ class LibraryIdempotencyTest {
     @BeforeEach void login() { login("owner"); }
     private void login(String id) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-            new CurrentUser(id,"STUDENT","ACTIVE"),null,List.of()));
+            new CurrentUser(id,"STUDENT","ACTIVE",false),null,List.of()));
         db.owner=id;
     }
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
@@ -99,7 +99,7 @@ class LibraryIdempotencyTest {
                 rows=courses; row=new LinkedHashMap<>(Map.of("id",args[0],"owner_id",args[1],"title",args[2],"description",args[3],"archived",false));
             } else if(sql.startsWith("INSERT INTO library_chapters")) {
                 rows=chapters; row=new LinkedHashMap<>(Map.of("id",args[0],"course_id",args[1],"title",args[2],"archived",false));
-            } else if(sql.startsWith("INSERT INTO library_cards")) {
+            } else if(sql.startsWith("INSERT INTO library_entries")) {
                 rows=cards; row=new LinkedHashMap<>(Map.of("id",args[0],"chapter_id",args[1],"question",args[2],"answer",args[3]));
             } else throw new AssertionError(sql);
             if(rows.putIfAbsent((String)args[0],row)!=null) throw new AssertionError("duplicate insert");

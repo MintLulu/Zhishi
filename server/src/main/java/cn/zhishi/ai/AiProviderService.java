@@ -1,8 +1,6 @@
 package cn.zhishi.ai;
 
 import static cn.zhishi.core.Api.bad;
-import static cn.zhishi.core.Api.choice;
-import static cn.zhishi.core.Api.str;
 import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.common.Store;
 import java.net.URI;
@@ -10,7 +8,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -48,36 +45,22 @@ public class AiProviderService {
     public Map<String,Object> save(String owner,Map<String,Object> input) {
         if (!cipher.ready()) throw new ApiProblem(503,"AI_KEY_STORAGE_UNAVAILABLE","暂时无法保存 AI 配置");
         if (!SAVE_FIELDS.containsAll(input.keySet())) throw bad("AI 配置包含不支持的字段");
-        String protocol=choice(input,"protocol","OPENAI_CHAT_COMPLETIONS","ANTHROPIC_MESSAGES");
-        URI endpoint;
-        String model;
-        try {
-            endpoint=ByokEndpoint.parse(protocol,str(input,"endpoint",2048,true));
-            model=ByokEndpoint.modelFor(endpoint,str(input,"model",200,false));
-        } catch (IllegalArgumentException ignored) {
-            throw bad("AI 服务地址或模型无效");
-        }
-        if (model==null || !model.matches("[A-Za-z0-9][A-Za-z0-9._:/+\\-]{0,199}")) throw bad("请输入有效模型名称");
-        String submitted=str(input,"apiKey",2048,false);
-        if (!submitted.isEmpty() && !submitted.matches("[!-~]+")) throw bad("API Key 格式无效");
+        var connection = AiProviderConnection.read(input);
+        String submitted = AiProviderConnection.submittedKey(input);
         lockOwner(owner);
         String key=submitted;
         if (key.isEmpty()) {
             key=find(owner)
-                .filter(old->ByokEndpoint.canReuseKey(old.protocol(),old.endpoint(),protocol,endpoint))
+                .filter(old -> connection.canRetain(old.connection()))
                 .flatMap(this::key).orElseThrow(()->bad("请为当前服务填写 API Key"));
         }
-        if (endpoint.toString().contains(key) || endpoint.getHost().contains(key.toLowerCase(Locale.ROOT))
-                || model.contains(key)) {
-            throw bad("请只在密钥字段填写服务密钥");
-        }
-        var binding=new Stored(owner,protocol,endpoint,model,new byte[0]);
+        connection.requireSafeMetadata(key);
         db.run("""
             INSERT INTO student_ai_settings(user_id,protocol,endpoint,model,key_ciphertext)
             VALUES(?,?,?,?,?) AS incoming
             ON DUPLICATE KEY UPDATE protocol=incoming.protocol,endpoint=incoming.endpoint,
                 model=incoming.model,key_ciphertext=incoming.key_ciphertext
-            """,owner,protocol,endpoint.toString(),model,cipher.encrypt(key,binding.aad()));
+            """,owner,connection.protocol(),connection.endpoint().toString(),connection.model(),cipher.encrypt(key,connection.binding(owner)));
         return settings(owner);
     }
 
@@ -86,6 +69,15 @@ public class AiProviderService {
         lockOwner(owner);
         db.run("DELETE FROM student_ai_settings WHERE user_id=?",owner);
         return settings(owner);
+    }
+
+    String providerName(String owner) {
+        return find(owner).map(row -> row.connection().officialProvider())
+            .filter(name -> !name.isBlank()).orElse("自定义服务");
+    }
+
+    boolean hasSettings(String owner) {
+        return db.find("SELECT user_id FROM student_ai_settings WHERE user_id=?", owner).isPresent();
     }
 
     public boolean configured(String owner) {
@@ -128,13 +120,17 @@ public class AiProviderService {
         return cipher.decrypt(row.ciphertext(),row.aad());
     }
 
-    private void lockOwner(String owner) {
+    void lockOwner(String owner) {
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",owner);
     }
 
     private record Stored(String owner,String protocol,URI endpoint,String model,byte[] ciphertext) {
+        AiProviderConnection connection() {
+            return new AiProviderConnection(protocol, endpoint, model);
+        }
+
         String aad() {
-            return String.join("\n",owner,protocol,endpoint.toString(),model);
+            return connection().binding(owner);
         }
 
         String generation() {

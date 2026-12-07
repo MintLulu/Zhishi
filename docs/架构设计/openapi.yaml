@@ -5980,6 +5980,7 @@ paths:
               properties:
                 revision:
                   $ref: '#/components/schemas/RecitationRevision'
+                classConsent: { $ref: '#/components/schemas/AiClassConsent' }
       responses:
         '200':
           description: 返回可用的建议。模型不可用时 available 为 false，items 为空，并可继续手评。
@@ -6015,6 +6016,7 @@ paths:
               properties:
                 revision:
                   $ref: '#/components/schemas/RecitationRevision'
+                classConsent: { $ref: '#/components/schemas/AiClassConsent' }
                 message:
                   type: string
                   minLength: 1
@@ -6274,6 +6276,13 @@ paths:
     post:
       tags:
       - Suggestions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                classConsent: { $ref: '#/components/schemas/AiClassConsent' }
       responses:
         '200':
           description: 请求成功。data 结构如下。
@@ -6297,6 +6306,7 @@ paths:
                     type: object
                     properties:
                       available: *id004
+                      refreshAiSource: { type: boolean }
                       suggestion:
                         type: string
                       message:
@@ -6928,7 +6938,9 @@ paths:
                   message:
                     type: string
                   data:
-                    $ref: '#/components/schemas/ReviewComparison'
+                    oneOf:
+                    - $ref: '#/components/schemas/ReviewComparison'
+                    - $ref: '#/components/schemas/ReviewFirstRounds'
                   requestId:
                     type: string
                 required:
@@ -6954,12 +6966,28 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: GET /reviews/{id}/comparison
       operationId: getreviews_id_comparison
-      description: 仅本人复习任务；initial 为最早 ASSESS，latest 为最近 PRACTICE，可为 null。快照不返回 keywordSnapshot；CHALLENGE 不参与提示词分析。diff 对两次正文使用同一词表，只有两次均 HINT 才合并提示词，始终加入知识点锚词。
+      description: >-
+        默认兼容既有 initial/latest/diff。firstRounds 模式限定本人且属当前班级，返回前次、本次和独立首轮表达线索。
+        默认将最近完成的关联 PRACTICE 作为本次，指定 recitationId 时必须确为该任务的关联 PRACTICE，否则返回 404。
+        前次按任务历史时间及 ID 稳定顺序取紧邻记录。没有 PRACTICE 时仅回看最近可见 ASSESS。
+        只有同一任务材料版本下两次已封存的新版挑战且首轮非空才对照，分析只使用独立首轮，不使用补充或提示词快照。
       parameters:
       - name: id
         in: path
         required: true
         schema: *id001
+      - name: firstRounds
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: 是否使用 Vue 的首轮对照模式。
+      - name: recitationId
+        in: query
+        required: false
+        schema: *id001
+        description: 仅在首轮模式下使用，固定本次已完成的关联复述。
       - name: X-Request-Id
         in: header
         required: false
@@ -10074,6 +10102,7 @@ paths:
                 likesEnabled: *id004
                 commentsEnabled: *id004
                 reportsEnabled: *id004
+                publishEnabled: { type: boolean, description: 关闭时屏蔽班级公开成果及评论。省略保留原值。 }
                 reason:
                   type: string
                   maxLength: 500
@@ -10082,6 +10111,74 @@ paths:
               - commentsEnabled
               - reportsEnabled
               - reason
+  /recitations/{recitationId}/export:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 下载本人已完成复述的 JSON 快照
+      description: 使用当前资料访问权限生成快照，包括复述两段、逐点最终等级和可读取的 AI 结果、追问及作答。
+      responses:
+        '200': {description: 标准应答信封，带 Content-Disposition 下载头。}
+        '404': {description: 复述不存在或属于其他学生。}
+        '409': {description: 复述尚未完成。}
+  /recitations/{recitationId}/share-targets:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查找可发布该复述的班级
+      responses:
+        '200': {description: data 为班级数组，每项有 id 和 name。}
+        '404': {description: 复述不存在或属于其他学生。}
+  /recitations/{recitationId}/ai-source:
+    parameters:
+      - {name: recitationId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查看已授权的 AI 来源
+      description: options 列出可选来源。CLASS 调用须提交选中班级的 classId 与 classConsent。
+      responses:
+        '200': {description: 来源列表、首选项及本次班级授权票据。}
+  /ai/source-preference:
+    get:
+      summary: 读取当前学生默认 AI 来源
+      responses:
+        '200': {description: data 含 source、classId 和 eligibleClasses，个人来源的 classId 为 null。eligibleClasses 只含仍有资格的班级 id 和 name。}
+    put:
+      summary: 保存当前学生默认 AI 来源
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source: {type: string, enum: [PERSONAL, CLASS]}
+                classId: {type: string, description: 选择 CLASS 时必填。}
+      responses:
+        '200': {description: 已保存的默认来源及 eligibleClasses。}
+        '403': {description: 该班级来源当前不可用。}
+  /admin/classes/{classId}/ai/student-access:
+    parameters:
+      - {name: classId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查看班级是否授权学生使用共享 AI
+      responses:
+        '200': {description: data 含布尔值 studentApiEnabled。}
+        '403': {description: 无该班级管理权限。}
+    put:
+      summary: 更新学生使用共享 AI 的授权
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentApiEnabled]
+              properties:
+                studentApiEnabled: {type: boolean}
+      responses:
+        '200': {description: data 含更新后的 studentApiEnabled。}
+        '403': {description: 无该班级管理权限。}
   /ai:
     get:
       tags:
@@ -10109,6 +10206,9 @@ paths:
                     type: object
                     properties:
                       enabled: *id004
+                      source: { type: string, enum: [PERSONAL, CLASS, NONE] }
+                      provider: { type: string, enum: [OPENAI, ANTHROPIC, DEEPSEEK] }
+                      classConsent: { $ref: '#/components/schemas/AiClassConsent' }
                   requestId:
                     type: string
                 required:
@@ -10143,6 +10243,10 @@ paths:
           type: string
           maxLength: 128
         description: 可选请求标识；响应回传，服务端校验格式。
+      - name: recitationId
+        in: query
+        schema: { type: string, format: uuid }
+        description: 省略时返回向后兼容的个人可用状态。指定本人记录时按实际材料及班级返回来源。
       - name: X-Class-Id
         in: header
         required: false
@@ -10164,7 +10268,7 @@ paths:
       tags: [AI]
       operationId: putStudentAiSettings
       summary: 保存本人 AI 连接
-      description: 仅接受安全入站。仅相同协议与目的地或两条官方 DeepSeek 预设之间可保留已保存的 Key。
+      description: 使用 HTTPS 或受信本机开发入口。课程同源 HTTP 使用 /ai/settings/transport。仅相同协议与目的地或两条官方 DeepSeek 预设之间可保留已保存的 Key。
       requestBody:
         required: true
         content:
@@ -10210,6 +10314,118 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /ai/settings/transport:
+    post:
+      tags: [AI]
+      operationId: issueStudentAiSettingsTransport
+      summary: 签发个人设置的一次性公钥
+      responses:
+        '200': { $ref: '#/components/responses/AiSettingsChallengeResponse' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '429': { $ref: '#/components/responses/Error429' }
+        '503': { description: 服务端加密主密钥未就绪。 }
+    put:
+      tags: [AI]
+      operationId: putProtectedStudentAiSettings
+      summary: 保存已封装的个人设置
+      description: 仅接受本账号签发的有效挑战。解封后的字段与个人普通 PUT 相同。
+      requestBody: &aiProtectedWrite
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiSettingsEnvelope' }
+      responses:
+        '200': { $ref: '#/components/responses/StudentAiSettingsResponse' }
+        '400': { description: AI_SETTINGS_ENVELOPE_INVALID 或业务校验失败。 }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '409': { description: AI_SETTINGS_TRANSPORT_EXPIRED，需明确重试并重新签发。 }
+        '429': { $ref: '#/components/responses/Error429' }
+        '503': { description: 服务端加密主密钥未就绪。 }
+  /admin/classes/{classId}/ai/settings:
+    parameters: &aiClassPath
+    - name: classId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    get:
+      tags: [AI]
+      operationId: getClassAiSettings
+      summary: 查看授权班级的共享设置
+      responses:
+        '200': { $ref: '#/components/responses/ClassAiSettingsResponse' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+    put:
+      tags: [AI]
+      operationId: putClassAiSettings
+      summary: 用安全渠道保存并选择是否启用班级设置
+      description: 超级管理员、有该班级分配记录的普通管理员或本班有效教师可操作。协议和地址限官方预设。撤销辖班或成员资格后需重新提供密钥。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassAiSettingsWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/ClassAiSettingsResponse' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '503': { description: 服务端加密主密钥未就绪。 }
+    patch:
+      tags: [AI]
+      operationId: disableClassAiSettings
+      summary: 停止共享并保留密文
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean, enum: [false] }
+      responses:
+        '200': { $ref: '#/components/responses/ClassAiSettingsResponse' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+    delete:
+      tags: [AI]
+      operationId: deleteClassAiSettings
+      summary: 删除班级共享连接
+      responses:
+        '200': { $ref: '#/components/responses/ClassAiSettingsResponse' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+  /admin/classes/{classId}/ai/settings/transport:
+    parameters: *aiClassPath
+    post:
+      tags: [AI]
+      operationId: issueClassAiSettingsTransport
+      summary: 签发仅当前管理员或教师与指定班级有效的一次性公钥
+      responses:
+        '200': { $ref: '#/components/responses/AiSettingsChallengeResponse' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '429': { $ref: '#/components/responses/Error429' }
+        '503': { description: 服务端加密主密钥未就绪。 }
+    put:
+      tags: [AI]
+      operationId: putProtectedClassAiSettings
+      summary: 保存已封装的班级设置
+      description: 解封字段为 ClassAiSettingsWrite，校验资格、目标、时效和输入，通过后消耗一次挑战。
+      requestBody: *aiProtectedWrite
+      responses:
+        '200': { $ref: '#/components/responses/ClassAiSettingsResponse' }
+        '400': { description: AI_SETTINGS_ENVELOPE_INVALID 或业务校验失败。 }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '409': { description: AI_SETTINGS_TRANSPORT_EXPIRED，需重新签发。 }
+        '429': { $ref: '#/components/responses/Error429' }
+        '503': { description: 服务端加密主密钥未就绪。 }
   /ai/settings/test:
     post:
       tags: [AI]
@@ -10248,6 +10464,13 @@ paths:
     post:
       tags:
       - Suggestions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                classConsent: { $ref: '#/components/schemas/AiClassConsent' }
       responses:
         '200':
           description: 请求成功。data 结构如下。
@@ -10271,6 +10494,7 @@ paths:
                     type: object
                     properties:
                       available: *id004
+                      refreshAiSource: { type: boolean }
                       suggestion:
                         type: string
                       message:
@@ -10526,6 +10750,30 @@ components:
       scheme: bearer
       bearerFormat: Opaque access token
   responses:
+    ClassAiSettingsResponse:
+      description: 只返回班级设置、可用性和是否能保留自己的密钥。
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/F3Success'
+            - properties:
+                data: { $ref: '#/components/schemas/ClassAiSettings' }
+    AiSettingsChallengeResponse:
+      description: 新公钥签发，不能跨账号、配置目标或重复使用。
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/F3Success'
+            - properties:
+                data:
+                  type: object
+                  required: [kid, n, e]
+                  properties:
+                    kid: { type: string, format: uuid }
+                    n: { type: string, description: 无填充 Base64URL 的 RSA 模数。 }
+                    e: { type: string, description: 无填充 Base64URL 的 RSA 指数。 }
     StudentAiSettingsResponse:
       description: 仅返回安全状态和展示内容，不回显 API Key。
       content:
@@ -10601,12 +10849,47 @@ components:
     AiProtocol:
       type: string
       enum: [OPENAI_CHAT_COMPLETIONS, ANTHROPIC_MESSAGES]
+    AiClassConsent:
+      type: string
+      maxLength: 160
+      description: 查看此复述记录的班级提供商并确认使用后提交。来源变化或回执过期时刷新来源。旧客户端省略仍可使用个人连接。
+    AiSettingsEnvelope:
+      type: object
+      required: [envelope]
+      additionalProperties: false
+      properties:
+        envelope:
+          type: string
+          maxLength: 12000
+          writeOnly: true
+          description: JWE Compact，保护头为 RSA-OAEP-256、A256GCM 和签发的 kid。载荷为 UTF-8 JSON，最多 8192 字节。
+    ClassAiSettings:
+      allOf:
+      - $ref: '#/components/schemas/StudentAiSettings'
+      - type: object
+        required: [enabled, usable, canRetainKey]
+        properties:
+          enabled: { type: boolean, description: 班级已显式开启。 }
+          usable: { type: boolean, description: 已开启且提供人有资格，密钥可解密，Dify 已配置。 }
+          reconfigurationRequired: { type: boolean, description: 原提供人离班或停用，须重新填写密钥并保存。 }
+          canRetainKey: { type: boolean, description: 登录的管理者是此密钥提供人，可在允许的目的地留空保留。 }
+    ClassAiSettingsWrite:
+      type: object
+      required: [protocol, endpoint, enabled]
+      additionalProperties: false
+      properties:
+        protocol: { $ref: '#/components/schemas/AiProtocol' }
+        endpoint: { type: string, format: uri, maxLength: 2048 }
+        model: { type: string, maxLength: 200 }
+        apiKey: { type: string, maxLength: 2048, writeOnly: true }
+        enabled: { type: boolean, description: 明确选择是否启用班级共享。 }
     StudentAiSettings:
       type: object
-      required: [storageReady, configured, presets]
+      required: [storageReady, workflowReady, configured, presets]
       properties:
         storageReady:
           type: boolean
+        workflowReady: { type: boolean, description: Dify 业务凭据已配置。 }
         configured:
           type: boolean
         protocol:
@@ -10744,6 +11027,7 @@ components:
       type: object
       required: [available, revision, items]
       properties:
+        refreshAiSource: { type: boolean }
         available:
           type: boolean
         revision:
@@ -10772,6 +11056,7 @@ components:
       type: object
       required: [available, revision, message]
       properties:
+        refreshAiSource: { type: boolean }
         available:
           type: boolean
         revision:
@@ -10795,6 +11080,7 @@ components:
       properties:
         id: *id001
         materialId: *id001
+        classId: *id001
         versionId: *id001
         reviewId:
           type: string
@@ -11020,6 +11306,7 @@ components:
       properties:
         id: *id001
         materialId: *id001
+        classId: *id001
         versionId: *id001
         title:
           type: string
@@ -11330,41 +11617,61 @@ components:
           - $ref: '#/components/schemas/ReviewSnapshot'
           nullable: true
         diff:
+          $ref: '#/components/schemas/ReviewComparisonDiff'
+    ReviewFirstRounds:
+      type: object
+      required: [task, previous, current, challengeDiff]
+      properties:
+        task:
+          $ref: '#/components/schemas/Review'
+        previous:
           type: object
-          properties:
-            comparable:
-              type: boolean
-            structure:
-              type: array
-              items:
-                type: object
-                properties:
-                  kind:
-                    type: string
-                    enum: [DEFINITION, REASON, EXAMPLE]
-                  initial:
-                    type: boolean
-                  latest:
-                    type: boolean
-                  status:
-                    type: string
-                    enum: [KEPT, REGRESSED, GAINED, MISSING]
-            keywords:
-              type: array
-              items:
-                type: object
-                properties:
-                  word:
-                    type: string
-                  initial:
-                    type: string
-                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
-                  latest:
-                    type: string
-                    enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
-                  status:
-                    type: string
-                    enum: [IMPROVED, REGRESSED, MISSING, KEPT]
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        current:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/ReviewSnapshot'
+          nullable: true
+        challengeDiff:
+          $ref: '#/components/schemas/ReviewComparisonDiff'
+    ReviewComparisonDiff:
+      type: object
+      properties:
+        comparable:
+          type: boolean
+        structure:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum: [DEFINITION, REASON, EXAMPLE]
+              initial:
+                type: boolean
+              latest:
+                type: boolean
+              status:
+                type: string
+                enum: [KEPT, REGRESSED, GAINED, MISSING]
+        keywords:
+          type: array
+          items:
+            type: object
+            properties:
+              word:
+                type: string
+              initial:
+                type: string
+                enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+              latest:
+                type: string
+                enum: [NOT_FOUND, MENTIONED, EXPANSION_CUE]
+              status:
+                type: string
+                enum: [IMPROVED, REGRESSED, MISSING, KEPT]
     ReviewSnapshot:
       type: object
       description: keywordSnapshot 始终移除；analysis 为结构信号与关键词用法分析。
@@ -11384,5 +11691,14 @@ components:
         version:
           type: integer
         versionId: *id001
+        flow:
+          type: string
+          enum: [F3_V02, null]
+          nullable: true
+          description: 首轮对照模式的记录流程。旧版或提示复述不可作为独立首轮对照。
+        supplementBody:
+          type: string
+          nullable: true
+          description: 首轮对照模式单列的看词后补充，不参与对照。
         analysis:
           $ref: '#/components/schemas/ExpressionAnalysis'

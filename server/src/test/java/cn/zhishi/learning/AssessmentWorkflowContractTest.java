@@ -25,13 +25,16 @@ class AssessmentWorkflowContractTest {
         )));
         var passages = Map.of("INDEPENDENT", "同一时刻只能一人持有互斥锁。", "SUPPLEMENT", "两线程出现等待环。");
         var validated = AssessmentWorkflowContract.suggestions(response, points, passages);
-        assertEquals(List.of("a", "c"), validated.stream().map(item -> item.get("knowledgePointId")).toList());
+        assertEquals(List.of("a", "c"), validated.ratings().stream().map(item -> item.get("knowledgePointId")).toList());
         var invalid = json.valueToTree(Map.of("items", List.of(
             advice("a", "MASTERED", "INDEPENDENT", "", "空引文"),
             advice("b", "UNSURE", "INDEPENDENT", "出现等待环", "错段"),
             advice("c", "MISSED", "NOT_FOUND", "", " ")
         )));
-        assertTrue(AssessmentWorkflowContract.suggestions(invalid, points, passages).isEmpty());
+        var checked=AssessmentWorkflowContract.suggestions(invalid, points, passages);
+        assertTrue(checked.ratings().isEmpty());
+        assertEquals(List.of(Map.of("knowledgePointId","a","reason","空引文"),
+            Map.of("knowledgePointId","b","reason","错段")),checked.comments());
     }
 
     @Test

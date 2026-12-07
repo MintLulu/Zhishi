@@ -3,18 +3,26 @@ import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, CalendarCheck, Clock3, NotebookPen } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api'
 import type { Review } from '../types'
+import PointRecall from '../components/PointRecall.vue'
 import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
 import type { Trajectory } from '../learning/types'
-import { highlightKeywords } from '../learning/highlights'
 import { classifyReviewUrgency } from '../../../packages/web-api/analytics'
 const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
 type Priority='LOW'|'NORMAL'|'HIGH'
-type ArchiveReview = Review & {note?:string;priority?:Priority;intervals?:number[]}
-type WeakPoint = { knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
+type ArchiveReview = Review & {classId?:string;note?:string;priority?:Priority;intervals?:number[]}
+type WeakPoint = { version:number; pointIndex:number; reviewId?:string; knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
 const items = ref<ArchiveReview[]>([])
+type RecallTarget=Pick<Review,'id'|'version'|'title'|'pointIndex'>
+const recalling=ref<RecallTarget>()
+const recallNotice=ref('')
+async function recalled(due:string) {
+  recalling.value=undefined
+  recallNotice.value='已保存本次练习，下次复习日期为 '+due
+  await load()
+}
 const weak = ref<Page<WeakPoint>>()
 const weakError = ref('')
 const weakBusy = ref(false)
@@ -22,7 +30,7 @@ async function loadWeakPoints(page = 1) {
   weakBusy.value = true
   weakError.value = ''
   try {
-    weak.value = await api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ classId: session.classId, page: String(page), size: '20' }))
+    weak.value = await api<Page<WeakPoint>>('/weak-points?' + new URLSearchParams({ ...(session.classId ? {classId:session.classId} : {}), page: String(page), size: '20' }))
   } catch (cause) { weakError.value = message(cause) }
   finally { weakBusy.value = false }
 }
@@ -36,16 +44,17 @@ const due = ref('')
 const state = ref('')
 const detail = ref<Review>()
 const history = ref<{created:string;action:string;rating:string;due:string;recitationId?:string}[]>([])
-type Analysis = {structure:{kind:string;detected:boolean}[];keywords:{word:string;use:string}[]}
-type Evolution = {comparable:boolean;structure:{kind:string;initial:boolean;latest:boolean;status:string}[];
-  keywords:{word:string;initial:string;latest:string;status:string}[]}
-type Snapshot = {id:string;text:string;rating:string;version:number;created:string;analysis?:Analysis}
-const comparison=ref<{task:Review;initial:Snapshot|null;latest:Snapshot|null;diff?:Evolution}>()
+type Evolution = {comparable:boolean;structure:{kind:string;status:string}[];
+  keywords:{word:string;initial:string;status:string}[]}
+type Snapshot = {id:string;text:string;rating:string;version:number;created:string;
+  mode:'CHALLENGE'|'HINT';flow?:'F3_V02'|null;supplementBody?:string|null}
+type Comparison = {task:Review;previous:Snapshot|null;current:Snapshot|null;challengeDiff:Evolution}
+const comparison=ref<Comparison>()
 const structureLabels:Record<string,string>={DEFINITION:'概念定义',REASON:'运作或原因',EXAMPLE:'具体举例'}
-const evolutionLabels:Record<string,string>={GAINED:'新补全',KEPT:'已保留',REGRESSED:'本次缺失',MISSING:'待补充'}
-const improvedKeywords=computed(()=>comparison.value?.diff?.keywords.filter(item=>item.status==='IMPROVED')||[])
-const highlightedLatest=computed(()=>highlightKeywords(comparison.value?.latest?.text||'',
-  improvedKeywords.value.map(item=>item.word)))
+const evolutionLabels:Record<string,string>={GAINED:'本次新增',KEPT:'两次都有',REGRESSED:'本次未出现',MISSING:'两次均未识别'}
+const improvedKeywords=computed(()=>comparison.value?.challengeDiff.keywords.filter(item=>item.status==='IMPROVED')||[])
+function isTwoStage(record:Snapshot) { return record.flow==='F3_V02' && record.mode==='CHALLENGE' }
+let comparisonRequest=0
 const archive=ref<ArchiveReview>()
 const archiveData=ref<Trajectory>()
 const loadingArchive=ref(false)
@@ -82,13 +91,7 @@ const pendingCount = computed(()=>items.value.filter(item=>item.state==='PENDING
 const masteredCount = computed(()=>items.value.filter(item=>item.state==='MASTERED').length)
 const todayIso = new Date().toISOString().slice(0, 10)
 const urgency = computed(()=>classifyReviewUrgency(items.value, todayIso))
-const diffDeltaChars = computed(()=>{
-  const initLen = comparison.value?.initial?.text.length ?? 0
-  const latestLen = comparison.value?.latest?.text.length ?? 0
-  return latestLen - initLen
-})
-const gainedSignalsCount = computed(()=>comparison.value?.diff?.structure.filter(s=>s.status==='GAINED').length || 0)
-const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述' }
+const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述',RECALL:'单点复习' }
 const ratingName:Record<string,string> = { UNSURE:'存疑',MISSED:'遗漏',MASTERED:'掌握' }
 function viewTab(value:string) { tab.value=value;calendarDate.value='';checked.value=[] }
 function viewCalendar(value:string) { calendarDate.value=value;checked.value=[] }
@@ -98,7 +101,10 @@ function selectExam() {
 }
 async function load() {
   error.value='';loading.value=true
-  try { items.value=await api('/reviews') }
+  try {
+    const reviews=await api<ArchiveReview[]>('/reviews')
+    items.value=reviews.filter(item=>!item.classId || item.classId===session.classId)
+  }
   catch(e){error.value=message(e)}
   finally {loading.value=false}
 }
@@ -186,21 +192,28 @@ async function saveNote() {
   } catch(e) { if(archive.value?.id===current) archiveError.value=message(e) }
   finally { busy.value=false }
 }
-async function compare(id:string) {
-  try { comparison.value=await api('/reviews/'+id+'/comparison') }
-  catch(e) {error.value=message(e)}
+async function compare(id:string, recordId?:string) {
+  const request=++comparisonRequest
+  const parameters=new URLSearchParams({firstRounds:'true'})
+  if (recordId) parameters.set('recitationId',recordId)
+  try {
+    const result=await api<Comparison>('/reviews/'+id+'/comparison?'+parameters)
+    if (request===comparisonRequest) comparison.value=result
+  } catch(e) { if (request===comparisonRequest) error.value=message(e) }
 }
 onMounted(async()=>{
   try { examDate.value=localStorage.getItem(userExamKey)||'' } catch { /* optional browser preference */ }
   await load()
   const id=query.get('compare')
-  if(id) await compare(id)
+  if(id) await compare(id,query.get('record') || undefined)
 })
 </script>
 
 <template>
   <div class="page-title"><div><h1>复习中心</h1><p>从卡住的地方继续，用新的复述看看自己讲清了什么。</p></div></div>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
+  <p v-if="recallNotice" role="status">{{ recallNotice }}</p>
+  <PointRecall v-if="recalling" :key="recalling.id" v-bind="recalling" @close="recalling=undefined" @completed="recalled" />
   <details class="panel weak-points">
     <summary>我的薄弱点<span v-if="weak"> · {{ weak.total }} 项</span></summary>
     <p v-if="weakBusy" role="status" class="muted">正在载入…</p>
@@ -210,7 +223,8 @@ onMounted(async()=>{
       <ul v-else>
         <li v-for="item in weak.items" :key="item.knowledgePointId">
           <a :href="'#recite?record=' + item.lastRecitationId">{{ item.pointText }}</a>
-          <span class="muted"> · {{ item.materialTitle }} · {{ ratingName[item.latestResult] }}</span>
+          <span class="muted"> · {{ item.materialTitle }} · V{{ item.version }} · {{ ratingName[item.latestResult] }}</span>
+          <button v-if="item.reviewId" type="button" class="link" @click="recalling={id:item.reviewId,title:item.materialTitle,version:item.version,pointIndex:item.pointIndex}">只练这一点</button>
         </li>
       </ul>
       <div v-if="weak.total > weak.size" class="actions">
@@ -242,6 +256,7 @@ onMounted(async()=>{
         <label class="checkbox"><input type="checkbox" v-model="checked" :value="item.id" :aria-label="'选择 '+item.point" :disabled="checked.length>=50&&!checked.includes(item.id)" />选择</label>
         <button class="link" @click="openHistory(item)">查看历史</button><button class="secondary" @click="openArchive(item)">卡壳档案</button><button class="secondary" @click="compare(item.id)">复述对照</button>
         <button class="secondary" @click="openPreferences(item)">复习设置</button><button class="secondary" @click="editing=item;due=item.due;state=item.state">{{ item.state==='MASTERED'?'重新安排':'调整计划' }}</button>
+        <button v-if="item.point" type="button" class="secondary" @click="recalling=item">只练这一点</button>
         <a v-if="item.state==='PENDING'" class="primary" :href="'#recite?review='+item.id">再次复述 <ArrowRight :size="16" /></a>
       </div>
     </article>
@@ -285,31 +300,31 @@ onMounted(async()=>{
   </Dialog>
   <Dialog v-if="comparison" title="薄弱点复述对照" @close="comparison=undefined">
     <p class="muted">{{ comparison.task.title }} · {{ comparison.task.point }}</p>
-    <section v-if="comparison.diff" class="panel" aria-label="认知进化对比条">
-      <h3>认知进化 Diff 仪</h3>
-      <p class="muted">表达线索供复述训练参考，知识点掌握情况请结合自评判断。</p>
-      <template v-if="comparison.diff.comparable">
-        <div class="diff-kpis">
-          <span class="pill blue">篇幅变化 {{ diffDeltaChars >= 0 ? '+' + diffDeltaChars : diffDeltaChars }} 字</span>
-          <span class="pill cyan">新补全表达维度 {{ gainedSignalsCount }} 项</span>
-          <span class="pill">新展开关键词 {{ improvedKeywords.length }} 个</span>
-        </div>
-        <div class="tags"><span v-for="signal in comparison.diff.structure" :key="signal.kind" class="pill" :class="signal.status==='GAINED'?'cyan':signal.status==='REGRESSED'?'amber':''">{{ structureLabels[signal.kind] }} · {{ evolutionLabels[signal.status] }}</span></div>
-        <div v-if="improvedKeywords.length" class="tags"><span v-for="keyword in improvedKeywords" :key="keyword.word" class="pill cyan">{{ keyword.initial==='NOT_FOUND'?'新补全':'新展开' }} · {{ keyword.word }}</span></div>
-        <p v-else class="muted">本次暂未识别到新的关键词展开线索。</p>
-      </template>
-      <p v-else class="muted">首次记录和最近复习均有记录后，即可查看进化对比。</p>
+    <section v-if="comparison.challengeDiff.comparable" class="panel">
+      <h3>独立首轮对照</h3>
+      <p class="muted">只根据两次看词前的原文识别表达线索。知识点掌握情况请结合自评判断。</p>
+      <div class="tags"><span v-for="signal in comparison.challengeDiff.structure" :key="signal.kind" class="pill" :class="signal.status==='GAINED'?'cyan':signal.status==='REGRESSED'?'amber':''">{{ structureLabels[signal.kind] }} · {{ evolutionLabels[signal.status] }}</span></div>
+      <div v-if="improvedKeywords.length" class="tags"><span v-for="keyword in improvedKeywords" :key="keyword.word" class="pill cyan">{{ keyword.initial==='NOT_FOUND'?'本次提到':'本次展开' }} · {{ keyword.word }}</span></div>
     </section>
+    <p v-else class="muted">{{ comparison.previous && comparison.current
+      ? '两次记录的挑战条件不同，或有一次没有独立首轮。以下仅供回看。'
+      : '尚未有两次可对照的关联复述。已有记录仅供回看。' }}</p>
     <div class="comparison-grid">
-      <article v-for="entry in [{label:'首次记录',record:comparison.initial},{label:'最近一次复习',record:comparison.latest}]" :key="entry.label" class="comparison-card">
+      <article v-for="entry in [{label:'前次记录',record:comparison.previous},{label:'本次记录',record:comparison.current}]" :key="entry.label" class="comparison-card">
         <h3>{{ entry.label }}</h3>
         <template v-if="entry.record">
-          <div class="tags"><span class="pill" :class="entry.record.rating==='MASTERED'?'cyan':'amber'">{{ ratingName[entry.record.rating] }}</span><small class="muted">V{{ entry.record.version }} · {{ dateLabel(entry.record.created) }}</small></div>
-          <p v-if="entry.label==='最近一次复习'" class="pre"><template v-for="(part,index) in highlightedLatest" :key="index"><mark v-if="part.highlight">{{ part.text }}</mark><span v-else>{{ part.text }}</span></template></p>
-          <p v-else class="pre">{{ entry.record.text }}</p>
+          <div class="tags"><span class="pill" :class="entry.record.rating==='MASTERED'?'cyan':'amber'">当次自评 · {{ ratingName[entry.record.rating] }}</span><small class="muted">V{{ entry.record.version }} · {{ dateLabel(entry.record.created) }}</small></div>
+          <template v-if="isTwoStage(entry.record)">
+            <h4>独立首轮</h4><p class="pre">{{ entry.record.text || '未填写独立首轮' }}</p>
+            <h4>看词后补充</h4><p class="pre">{{ entry.record.supplementBody || '未补充' }}</p>
+          </template>
+          <template v-else>
+            <h4>{{ entry.record.mode==='HINT' ? '提示复述' : '历史复述' }}</h4>
+            <p class="pre">{{ entry.record.text }}</p>
+          </template>
           <a :href="'#recite?record='+entry.record.id" class="link">打开这次复述 <ArrowRight :size="15" /></a>
         </template>
-        <p v-else class="muted">{{ entry.label==='首次记录'?'原记录已删除。':'完成一次关联复习后，这里会显示你的复述。' }}</p>
+        <p v-else class="muted">暂无可回看的记录。</p>
       </article>
     </div>
     <a v-if="comparison.task.state==='PENDING'" class="primary" :href="'#recite?review='+comparison.task.id">再次复述 <ArrowRight :size="16" /></a>
@@ -323,7 +338,6 @@ onMounted(async()=>{
 .review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.48rem .62rem;border-radius:10px;background:#ffffff14}
 .review-overview .overview-bar{grid-column:1/-1;display:block;padding:0;height:6px;border-radius:999px;background:#ffffff24;overflow:hidden}
 .review-overview .overview-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#6ce8cf,#4bc3f2);transition:width .25s ease}
-.diff-kpis{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .review-overview strong{font-size:1.32rem}
 .review-overview span{grid-column:1/-1;font-size:.82rem}
 .archive-title small{display:block;margin:.15rem 0}

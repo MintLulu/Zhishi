@@ -41,14 +41,18 @@ public class ClassScope implements WebMvcConfigurer {
         }
         return db.find("""
             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
-            WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.member_role=? AND m.state='ACTIVE'
-            """, id, user.id(), user.role()).map(row -> (String) row.get("id"));
+            WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
+            """, id, user.id()).map(row -> (String) row.get("id"));
     }
 
     public static String currentClass() {
+        return selectedClass().orElseThrow(() -> new ApiProblem(403, "CLASS_ACCESS_DENIED", "请先加入或选择班级"));
+    }
+
+    public static Optional<String> selectedClass() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
-                && attrs.getRequest().getAttribute(SCOPE) instanceof String id) return id;
-        throw new ApiProblem(403, "CLASS_ACCESS_DENIED", "请先加入或选择班级");
+                && attrs.getRequest().getAttribute(SCOPE) instanceof String id) return Optional.of(id);
+        return Optional.empty();
     }
 
     @Override
@@ -69,9 +73,9 @@ public class ClassScope implements WebMvcConfigurer {
                     ? db.find("SELECT id FROM school_class WHERE status='ACTIVE' ORDER BY created_at,id LIMIT 1")
                     : db.find("""
                         SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
-                        WHERE m.user_id=? AND m.member_role=? AND m.state='ACTIVE' AND c.status='ACTIVE'
+                        WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE'
                         ORDER BY m.joined_at,c.id LIMIT 1
-                        """, user.id(), user.role());
+                        """, user.id());
                 first.ifPresent(row -> request.setAttribute(SCOPE, row.get("id")));
                 return true;
             }

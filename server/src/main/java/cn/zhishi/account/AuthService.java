@@ -1,6 +1,7 @@
 package cn.zhishi.account;
 
 import static cn.zhishi.common.ApiSupport.*;
+import static cn.zhishi.core.Api.bad;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -92,23 +93,25 @@ public class AuthService {
     }
 
     public Map<String, Object> me(String userId) {
-        var row = db.require("SELECT id,account_norm,display_name,role,status FROM app_user WHERE id=?", userId);
+        var row = db.require("SELECT id,account_norm,display_name,role,status,must_change_password FROM app_user WHERE id=?", userId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("id", row.get("id"));
         data.put("account", row.get("account_norm"));
         data.put("displayName", row.get("display_name"));
         data.put("role", row.get("role"));
         data.put("status", row.get("status"));
+        data.put("mustChangePassword", Boolean.TRUE.equals(row.get("must_change_password")));
         return data;
     }
 
     public Optional<CurrentUser> authenticate(String accessToken) {
         return db.find("""
-            SELECT u.id,u.role,u.status FROM app_user u
+            SELECT u.id,u.role,u.status,u.must_change_password FROM app_user u
             JOIN auth_session s ON s.user_id=u.id
             WHERE s.access_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.access_expires>CURRENT_TIMESTAMP(3)
             """, Tokens.sha256(accessToken)).map(row ->
-            new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status")));
+            new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status"),
+                Boolean.TRUE.equals(row.get("must_change_password"))));
     }
 
     public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
@@ -116,19 +119,26 @@ public class AuthService {
         if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("oldPassword","UTF-8 编码最多 72 字节");
         }
-        String newPassword=password(Map.of("password",raw(input,"newPassword")));
         var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
         String currentHash=(String)user.get("password_hash");
+        // 先校验原密码，再校验新密码格式与两次一致：错误提示优先级与用户感知一致（原密码错误最优先）
         if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
-            throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+            throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
+        }
+        String newPassword=raw(input,"newPassword");
+        if (newPassword.length()<8 || newPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
+            throw bad("新密码至少 8 个字符，UTF-8 编码最多 72 字节");
+        }
+        if (input.get("confirmPassword") instanceof String confirm && !newPassword.equals(confirm)) {
+            throw bad("两次输入的新密码不一致");
         }
         String encoded=passwords.encode(newPassword);
         return tx.execute(status -> {
             var locked=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
             if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
-                throw unauthenticated("INVALID_CREDENTIALS","原密码错误");
+                throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
             }
-            db.run("UPDATE app_user SET password_hash=? WHERE id=?",encoded,userId);
+            db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
             db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
             return issue(userId);
         });
@@ -163,7 +173,7 @@ public class AuthService {
 
     private static String password(Map<String, Object> input) {
         String value = raw(input, "password");
-        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，UTF-8 编码最多 72 字节");
+        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，最长 72 字节");
         return value;
     }
 

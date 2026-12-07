@@ -24,8 +24,9 @@ public class MaintenanceTasks {
             int sessions = purgeExpiredSessions();
             int orphans = purgeOrphanImages();
             int withdrawn = purgeDisposableWithdrawnImages();
-            if (sessions + orphans + withdrawn > 0) {
-                log.info("Maintenance purged sessions={}, orphanImages={}, withdrawnImages={}", sessions, orphans, withdrawn);
+            int aiTransports = db.run("DELETE FROM ai_settings_transport WHERE expires_at<=CURRENT_TIMESTAMP(3) LIMIT 500");
+            if (sessions + orphans + withdrawn + aiTransports > 0) {
+                log.info("Maintenance purged sessions={}, orphanImages={}, withdrawnImages={}, aiTransports={}", sessions, orphans, withdrawn, aiTransports);
             }
         } catch (RuntimeException ex) {
             log.warn("Scheduled cleanup iteration failed ({})", ex.getClass().getSimpleName());
@@ -46,7 +47,7 @@ public class MaintenanceTasks {
     public int purgeOrphanImages() {
         return db.run("""
             DELETE FROM images
-            WHERE post_id IS NULL AND created < CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
+            WHERE post_id IS NULL AND created_at < CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
             LIMIT 200
             """);
     }
@@ -59,8 +60,8 @@ public class MaintenanceTasks {
                 SELECT id FROM (
                     SELECT i.id
                     FROM images i JOIN posts p ON p.id = i.post_id
-                    WHERE p.state = 'WITHDRAWN'
-                      AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.target = p.id AND a.action = 'POST_HIDE')
+                    WHERE p.state = 'DELETED'
+                      AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.target_id = p.id AND a.action = 'POST_HIDE')
                       AND NOT EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id = p.id)
                     LIMIT 200
                 ) disposable

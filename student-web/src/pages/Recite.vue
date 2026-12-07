@@ -1,34 +1,74 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Columns2, Eye, EyeOff, Layers, Layers3, Plus, Save, Sparkles } from 'lucide-vue-next'
-import { api, dateLabel, message, newId, session } from '../api'
-import type { Material, Recitation, Review } from '../types'
+import { api, dateLabel, message, newId, RequestError, selectClass, session } from '../api'
+import EvidencePassage from '../components/EvidencePassage.vue'
+import { hasQuotedPassage } from '../learning/evidence'
+import { usedSourceLabel, type AiPointSuggestion, type UsedAiSource } from '../types'
+import type { Material, Recitation, Review, SavedPreassessment } from '../types'
 import { knowledgePoints, listMaterials, type KnowledgePoint } from '../materials'
 import { highlightKeywords } from '../learning/highlights'
 import Dialog from '../components/Dialog.vue'
 import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
 import MarkdownView from '../components/MarkdownView.vue'
-import { parseCourseware } from '../courseware'
 import RecitationCoach from '../components/RecitationCoach.vue'
+import F3Assessment from '../components/F3Assessment.vue'
 import RecitationInsight from '../components/RecitationInsight.vue'
 import RecitationTools from '../components/RecitationTools.vue'
 import FollowUpTraining from '../components/FollowUpTraining.vue'
 
 const props = defineProps<{route:string}>()
 const materialList = ref<Material[]>([])
-const history = ref<Recitation[]>([])
+const history = ref<(Recitation & {classId?:string|null})[]>([])
 const selected = ref<Material>()
 const mode = ref('HINT')
+const materialScope = ref<'PERSONAL'|'CLASS'>(session.classId ? 'CLASS' : 'PERSONAL')
+let materialRequest = 0
 const words = ref<string[]>([])
-const course = ref('')
 const category = ref('')
 const archiveView = ref(false)
 const materialFilter = ref('')
 const record = ref<RecitationDetail>()
+const followupVersion = ref(0)
+const shareTargets = ref<{id:string; name:string}[]>([])
+const destination = ref('')
+const shareError = ref('')
+watch(() => record.value?.id + '/' + record.value?.state, async () => {
+  const initial = record.value
+  destination.value = ''
+  shareTargets.value = []
+  shareError.value = ''
+  if (!initial || initial.state !== 'COMPLETE') return
+  try {
+    const targets = await api<{id:string; name:string}[]>('/recitations/'+initial.id+'/share-targets')
+    if (record.value === initial && Array.isArray(targets)) shareTargets.value = targets
+  } catch (cause) { if (record.value === initial) shareError.value = message(cause) }
+})
+function publishResult() {
+  if (!record.value || !shareTargets.value.some(c => c.id === destination.value)) return
+  const target = destination.value
+  const id = record.value.id
+  selectClass(target)
+  location.hash = 'circle?'+new URLSearchParams({recitation:id,classId:target})
+}
 const text = ref('')
+const evidence = ref<AiPointSuggestion>()
+const frozenPane = ref<HTMLElement>()
+watch(() => record.value?.id, () => { evidence.value = undefined })
+async function locateEvidence(item:AiPointSuggestion) {
+  if (!record.value || !hasQuotedPassage(record.value,item)) return
+  evidence.value = item
+  await nextTick()
+  const mark = frozenPane.value?.querySelector<HTMLElement>('mark.evidence-match')
+  mark?.focus({preventScroll:true})
+  mark?.scrollIntoView({block:'center'})
+}
 const pointList = ref<KnowledgePoint[]>([])
 const ratings = ref<Record<string, string>>({})
-type RecitationDetail = Recitation & { flow?: string | null; supplementBody?: string | null }
+type SavedChat = {usedSource?:UsedAiSource;question:string; message:string; knowledgePointId?:string; result?:string}
+type RecitationDetail = Recitation & { materialAccessible?:boolean; assessmentItems?:Assessment[];
+  aiResult?:{ preassessment?:SavedPreassessment;chats?:SavedChat[] } | null;
+  classId?: string | null; flow?: string | null; supplementBody?: string | null }
 type ApiRecitation = RecitationDetail & { body?: string; stage?: 'DRAFT' | 'SUPPLEMENT' | 'ASSESS' | 'COMPLETE' }
 type Assessment = { knowledgePointId: string; result: string }
 const keepReview = ref(false)
@@ -38,22 +78,19 @@ const busy = ref(false)
 const syncing = ref(false)
 const loading = ref(true)
 const checkingDraft = ref(false)
-const enhancedRecord = computed(() => record.value?.flow === 'F3_V02')
-const editableDraft = computed(() => record.value?.state === 'DRAFT' && !enhancedRecord.value && !checkingDraft.value)
-const editMaterial = ref<Material | null>()
-const coursewareBusy=ref(false)
-const coursewareSummary=ref('')
-const coursewareWarning=ref('')
-let coursewareRequest=0
-function resetCourseware() {
-  ++coursewareRequest
-  coursewareBusy.value=false
-  coursewareSummary.value=''
-  coursewareWarning.value=''
-  if(editMaterial.value===undefined)error.value=''
-}
-watch(editMaterial,resetCourseware,{flush:'sync'})
-onBeforeUnmount(resetCourseware)
+const f3Flow = 'F3_V02'
+const enhancedRecord = computed(() => record.value?.flow === f3Flow)
+const comparisonLink = computed(() => {
+  const item = record.value
+  if (item?.reviewId) return '#review?' + new URLSearchParams({compare:item.reviewId,record:item.id}).toString()
+})
+const firstRound = computed(() => enhancedRecord.value && record.value?.mode === 'CHALLENGE' && record.value.state === 'DRAFT')
+const supplementing = computed(() => enhancedRecord.value && record.value?.state === 'SUPPLEMENT')
+const editableDraft = computed(() => !checkingDraft.value && (record.value?.state === 'DRAFT' || supplementing.value))
+const draftConflict = ref<string>()
+const challengeWords = ref<string[]>([])
+const challengeWordsError = ref('')
+const loadingChallengeWords = ref(false)
 const editingPoints = ref(false)
 const editablePoints = ref<EditablePoint[]>([])
 const loadingPoints = ref(false)
@@ -63,12 +100,21 @@ const showVersions = ref<Material[]>()
 const reading = ref(false)
 const editingWords = ref(false)
 const currentWords = ref<string[]>([])
-const titleField = ref('')
-const contentField = ref('')
-const pointsField = ref('')
-const parseMode = ref('MANUAL')
 const removeRecord = ref(false)
-const aiEnabled = ref<boolean>()
+type AiSource = { enabled:boolean; source?:'PERSONAL'|'CLASS'|'NONE'; provider?:'OPENAI'|'ANTHROPIC'|'DEEPSEEK'; classConsent?:string }
+const aiSource = ref<AiSource>()
+const providers = { OPENAI:'OpenAI', ANTHROPIC:'Anthropic', DEEPSEEK:'DeepSeek' }
+const aiProvider = computed(() => aiSource.value?.provider && providers[aiSource.value.provider])
+const aiSourceLabel = computed(() => {
+  switch (aiSource.value?.source) {
+    case 'PERSONAL': return '个人配置'
+    case 'CLASS': return '班级提供' + (aiProvider.value ? ' · ' + aiProvider.value : '')
+    default: return '未配置'
+  }
+})
+const canRequestAi = computed(() => aiSource.value?.enabled && (aiSource.value.source !== 'CLASS' ||
+  !!(aiProvider.value && aiSource.value.classConsent)))
+let aiSourceRequest = 0
 const aiText = ref('')
 const aiBusy = ref(false)
 
@@ -115,15 +161,15 @@ const planLink=computed(()=>{
 })
 const exporting=ref(false)
 const classId = session.classId
-const recitationsPath = '/recitations?classId=' + encodeURIComponent(classId)
+const recitationsPath = '/recitations'
 const legacyStorage = 'zhishi.recite.' + session.user?.id
 const storage = legacyStorage + '.' + classId
-type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number }
+type LocalDraft = { id:string; materialId:string; versionId:string; mode:string; text:string; revision?:number; reviewId?:string; taskId?:string; title:string; version:number; stage?:string; flow?:string|null }
+const pendingIds = new Map<string, string>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<RecitationDetail> | undefined
 const materialArchive = computed(() => selected.value?.ownerId === session.user?.id)
 const needsPoints = (item?: Material) => !!item && (!item.points.length || item.parseStatus !== 'READY')
-const historicalVersion = computed(() => selected.value?.versionId !== materialList.value.find(item => item.id === selected.value?.id)?.versionId)
 const categories = computed(() => [...new Set(materialList.value.map(item=>item.course || '未分类'))]
   .sort((a,b)=>a.localeCompare(b,'zh-CN')))
 const visibleMaterials = computed(() => {
@@ -153,26 +199,29 @@ const weakPoints = computed(() =>
   pointList.value.filter(point => ratings.value[point.id] === 'MISSED' || ratings.value[point.id] === 'UNSURE'),
 )
 
-function localDraft(key: string): LocalDraft | undefined {
+function localDraft(key: string, boundId?: string): LocalDraft | undefined {
   try {
     const reviewId = query.get('review')
-    const id = query.get('record') || localStorage.getItem(reviewId ? key+'.review.'+reviewId : key)
-    if (!id) return undefined
+    const recordId = query.get('record')
+    const id = boundId || recordId || localStorage.getItem(reviewId ? key+'.review.'+reviewId : key)
+    if (!id) return
     const draft: LocalDraft | null = JSON.parse(localStorage.getItem(key+'.draft.'+id) || 'null')
-    if (draft?.id === id && (!reviewId || reviewId === draft.reviewId)
-        && (!query.get('task') || query.get('task') === draft.taskId)
-        && (!query.get('material') || query.get('material') === draft.materialId)) return draft
-  }
-  catch { return undefined }
+    if (draft?.id !== id || (reviewId && reviewId !== draft.reviewId)
+        || (!reviewId && !recordId && draft.reviewId)
+        || (query.get('task') && query.get('task') !== draft.taskId)
+        || (query.get('material') && query.get('material') !== draft.materialId)) return
+    return draft
+  } catch { return undefined }
 }
 async function verifyLegacyDraft(draft: LocalDraft): Promise<{ remote?: ApiRecitation } | undefined> {
-  if (history.value.some(item => item.id === draft.id && item.versionId === draft.versionId)) return {}
+  const summary = history.value.find(item => item.id === draft.id && item.versionId === draft.versionId)
+  if (summary && summary.classId !== undefined) return !summary.classId || summary.classId === classId ? {} : undefined
   // The class history is capped, so an older draft can still be verified by its material version.
   try {
     const remote = await api<ApiRecitation>('/recitations/' + draft.id)
     if (remote.versionId !== draft.versionId || remote.materialId !== draft.materialId) return undefined
-    const material = await api<{classId: string}>('/material-versions/' + remote.versionId)
-    if (material.classId === classId) return { remote }
+    const material = await api<{classId: string | null}>('/material-versions/' + remote.versionId)
+    if (!material.classId || material.classId === classId) return { remote }
   } catch { /* Keep the old draft until its class can be verified. */ }
 }
 function clearStoredDraft(key: string, id: string, reviewId?: string) {
@@ -188,7 +237,7 @@ function migrateLegacyDraft(draft: LocalDraft) {
     const key = storage+'.draft.'+draft.id
     if (localStorage.getItem(key) !== null) return
     localStorage.setItem(key, JSON.stringify(draft))
-    if (!localStorage.getItem(storage) && localStorage.getItem(legacyStorage) === draft.id) {
+    if (!draft.reviewId && !localStorage.getItem(storage) && localStorage.getItem(legacyStorage) === draft.id) {
       localStorage.setItem(storage, draft.id)
     }
     if (draft.reviewId) {
@@ -202,20 +251,19 @@ function migrateLegacyDraft(draft: LocalDraft) {
 }
 function restoreDraft(draft:LocalDraft) {
   checkingDraft.value = true
-  record.value = { ...draft, state:'DRAFT', revision:draft.revision || 0, updated:'' }
+  record.value = { ...draft, state:draft.stage || 'DRAFT', revision:draft.revision || 0, updated:'' }
   text.value = draft.text
   saved.value = '已恢复本地草稿'
 }
 function keepLocal() {
   const item = record.value
-  if (!item || !editableDraft.value) return
+  if (!item || !editableDraft.value || draftConflict.value !== undefined) return
   try {
     localStorage.setItem(storage+'.draft.'+item.id, JSON.stringify({ id:item.id, materialId:item.materialId, versionId:item.versionId,
-      mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined, title:item.title, version:item.version }))
-    localStorage.setItem(storage,item.id)
-    if(item.reviewId) localStorage.setItem(storage+'.review.'+item.reviewId,item.id)
-  }
-  catch { saved.value = '浏览器存储空间不足，请手动同步' }
+      mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined,
+      title:item.title, version:item.version, stage:item.state, flow:item.flow }))
+    localStorage.setItem(item.reviewId ? storage+'.review.'+item.reviewId : storage,item.id)
+  } catch { saved.value = '浏览器存储空间不足，请手动同步' }
 }
 function clearLocal() {
   const item=record.value
@@ -223,88 +271,165 @@ function clearLocal() {
   clearStoredDraft(storage, item.id, item.reviewId)
   localStorage.removeItem('zhishi.timer.'+session.user?.id+'.'+classId+'.'+item.id)
 }
+async function assertCurrentClass(versionId:string, knownClass?:string|null) {
+  const actual = knownClass === undefined ? (await api<{classId:string|null}>('/material-versions/'+versionId)).classId : knownClass
+  if ((actual && actual !== classId) || classId !== session.classId) throw new Error('这条记录不属于当前班级。')
+}
+async function createRecord(versionId:string, mode:string, reviewId?:string) {
+  const taskId = query.get('task') || undefined
+  const key = [versionId, mode, reviewId, taskId].join('/')
+  const id = pendingIds.get(key) ?? newId()
+  pendingIds.set(key,id)
+  const item = await api<ApiRecitation>('/recitations', 'POST', {
+    id, versionId, mode, body:'', taskId, ...(reviewId ? {reviewId} : {}),
+    flow:f3Flow,
+  })
+  await openRecord(item, reviewId)
+  keepLocal()
+  pendingIds.delete(key)
+}
+
+async function restoreFromServer(item:ApiRecitation, local?:LocalDraft, legacy=false, reviewId?:string) {
+  const matchesLocal = local && item.id === local.id && (item.reviewId || undefined) === (local.reviewId || undefined)
+  await openRecord(item, reviewId, !matchesLocal)
+  if (!matchesLocal) return
+  if (legacy) migrateLegacyDraft(local)
+  if (editableDraft.value && record.value?.state === (local.stage || 'DRAFT')
+      && (item.revision === local.revision || text.value === local.text.trim())) {
+    text.value = local.text
+    saved.value = '已恢复本地草稿'
+    keepLocal()
+  } else if (text.value.trim() !== local.text.trim() && local.text) {
+    draftConflict.value = local.text
+    try {
+      localStorage.setItem(storage+'.draft.'+item.id,JSON.stringify(local))
+      localStorage.setItem(item.reviewId ? storage+'.review.'+item.reviewId : storage,item.id)
+    } catch { /* The unsynced text is still available on the page. */ }
+  }
+  if (!editableDraft.value && draftConflict.value === undefined) {
+    clearLocal()
+    if (legacy) clearStoredDraft(legacyStorage,local.id,local.reviewId)
+  }
+}
 
 async function load() {
   loading.value = true
   error.value = ''
-  let local = localDraft(storage)
-  const legacy = local ? undefined : localDraft(legacyStorage)
-  if (local) restoreDraft(local)
+  const reviewId = query.get('review') || undefined
+  const recordId = query.get('record') || undefined
+  let attemptedLocal:LocalDraft|undefined
   try {
-    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value),api(recitationsPath)])
+    let local = localDraft(storage)
+    const legacy = local ? undefined : localDraft(legacyStorage)
+    if (local && !reviewId) { attemptedLocal=local; restoreDraft(local) }
+    [materialList.value, history.value] = await Promise.all([listMaterials(archiveView.value,materialScope.value),api(recitationsPath)])
+    if (reviewId && !recordId) {
+      const existing=await api<{id?:string}>('/reviews/'+reviewId+'/practice-draft')
+      if (existing.id) {
+        const item=await api<ApiRecitation>('/recitations/'+existing.id)
+        local=localDraft(storage,existing.id)
+        const old=local ? undefined : localDraft(legacyStorage,existing.id)
+        await restoreFromServer(item,local ?? old,!!old,reviewId)
+        return
+      }
+      const task=(await api<Array<Review & {classId?:string}>>('/reviews'))
+        .find(row => row.id === reviewId && row.state === 'PENDING')
+      if (!task) throw new Error('此任务已更新，请从复习中心重新打开')
+      await assertCurrentClass(task.versionId,task.classId)
+      await createRecord(task.versionId,'CHALLENGE',task.id)
+      return
+    }
     const verified = legacy && await verifyLegacyDraft(legacy)
     if (legacy && verified) {
       local = legacy
+      attemptedLocal=legacy
       restoreDraft(legacy)
     }
-    if (local && record.value?.id === local.id) {
-      try {
-        const remote = normalize(verified?.remote ?? await api<ApiRecitation>('/recitations/' + local.id))
-        if (remote.flow === 'F3_V02' || remote.state !== 'DRAFT') {
-          await openRecord(remote)
-          if (verified) clearStoredDraft(legacyStorage, local.id, local.reviewId)
-        } else {
-          if (verified) migrateLegacyDraft(local)
-          checkingDraft.value = false
-          if (remote.revision === local.revision || remote.text === local.text.trim()) {
-            record.value = remote
-            text.value = local.text
-          }
-          else error.value = '服务端草稿已在其他页面更新。可复制此处文字，或打开服务端记录。'
-        }
-      } catch (e) {
-        if (!(e instanceof Error && 'status' in e && e.status === 404)) throw e
-        error.value = '未找到服务端草稿。已保留本地文字。'
-      }
-    } else if (query.get('record')) await openRecord(await api('/recitations/' + query.get('record')))
-    else if (query.get('review')) {
-      const linkedId=query.get('review')
-      const existing=await api<{id?:string}>('/reviews/'+linkedId+'/practice-draft')
-      if(existing.id) {
-        await openRecord(await api('/recitations/'+existing.id))
+    if (local) {
+      const remote=verified?.remote ?? await api<ApiRecitation>('/recitations/'+local.id)
+      if ((!reviewId && !recordId && remote.reviewId)
+          || (reviewId && remote.reviewId !== reviewId)) {
+        record.value=undefined
+        checkingDraft.value=false
+      } else {
+        await restoreFromServer(remote,local,!!verified,reviewId)
         return
       }
-      const reviews = await api<Review[]>('/reviews')
-      const task = reviews.find(row => row.id === linkedId && row.state === 'PENDING')
-      if (task) {
-        await openRecord(await api<ApiRecitation>('/recitations', 'POST', {
-          id: newId(), versionId: task.versionId, mode: 'CHALLENGE', body: '', reviewId: task.id,
-          taskId: query.get('task') || undefined,
-        }))
-        keepLocal()
-      }
-      else throw new Error('此任务已更新，请从复习中心重新打开')
-    } else {
+    }
+    if (recordId) await openRecord(await api('/recitations/'+recordId),reviewId)
+    else if (query.get('material')) {
       const match = materialList.value.find(item => item.id === query.get('material'))
       if (match) await choose(match)
+      else {
+        const item = await api<Material>('/materials/' + encodeURIComponent(query.get('material')!))
+        if (item.ownerId === session.user?.id) {
+          materialScope.value = 'PERSONAL'
+          await changeMaterialScope()
+        }
+        await choose(item)
+      }
     }
-  } catch(e) { error.value = message(e) }
-  finally {
+  } catch(e) {
+    if (attemptedLocal && e instanceof RequestError && e.status === 404) error.value='未找到服务端草稿。已保留本地文字。'
+    else error.value = message(e)
+  } finally {
     loading.value = false
-    api<{enabled:boolean}>('/ai').then(result => aiEnabled.value=result.enabled).catch(() => aiEnabled.value=false)
   }
 }
 function normalize(item: ApiRecitation): RecitationDetail {
   return { ...item, text: item.body ?? item.text, state: item.stage ?? (item.state === 'COMPLETED' ? 'COMPLETE' : item.state) }
 }
-async function openRecord(data: ApiRecitation) {
+function editValue(item:RecitationDetail) {
+  return item.state === 'SUPPLEMENT' ? item.supplementBody ?? '' : item.text
+}
+async function loadChallengeWords(item:RecitationDetail) {
+  if (item.flow !== f3Flow || item.state !== 'SUPPLEMENT') return
+  loadingChallengeWords.value=true
+  challengeWordsError.value=''
+  try {
+    const result=await api<{terms:string[]}>('/recitations/'+item.id+'/challenge-keywords')
+    if(record.value?.id===item.id && record.value.state==='SUPPLEMENT') challengeWords.value=result.terms
+  } catch(e) {
+    if(record.value?.id===item.id && record.value.state==='SUPPLEMENT') challengeWordsError.value=message(e)
+  } finally {
+    if(record.value?.id===item.id) loadingChallengeWords.value=false
+  }
+}
+function rememberRecord(id:string) {
+  if(query.get('record')===id) return
+  query.set('record',id)
+  window.history.replaceState(window.history.state,'','#recite?'+query.toString())
+}
+async function openRecord(data: ApiRecitation, reviewId?:string, discardLocal=true) {
   const item = normalize(data)
-  const showAssessments = item.state === 'COMPLETE' || (item.state === 'ASSESS' && item.flow !== 'F3_V02')
-  const [points, items] = showAssessments ? await Promise.all([
+  if(reviewId && item.reviewId !== reviewId) throw new Error('这份复述未关联当前复习任务。')
+  if (item.state !== 'COMPLETE' && (item.materialAccessible === false || (item.materialAccessible === undefined && item.classId && !session.classes.some(c => c.id === item.classId)))) {
+    throw new Error('当前无法继续使用这份班级材料。')
+  }
+  const showAssessments = item.state === 'COMPLETE' || (item.state === 'ASSESS' && item.flow !== f3Flow)
+  const historyItems = item.assessmentItems ?? []
+  const privatePoints = historyItems.map((entry,i) => ({id:entry.knowledgePointId,pointText:'知识点 '+(i+1),positionNo:i+1,origin:'MANUAL' as const}))
+  const [points, items] = showAssessments && item.materialAccessible === false ? [privatePoints,historyItems] : showAssessments ? await Promise.all([
     knowledgePoints(item.versionId),
     api<{items: Assessment[]}>('/recitations/' + item.id + '/assessments').then(result => result.items),
   ]) : [[], []]
-  if (showAssessments && !points.length) throw new Error('该版本缺少可评知识点。')
+  if (showAssessments && item.materialAccessible !== false && !points.length) throw new Error('该版本缺少可评知识点。')
   clearTimeout(timer)
   checkingDraft.value = false
+  draftConflict.value=undefined
+  challengeWords.value=[]
+  challengeWordsError.value=''
+  loadingChallengeWords.value=false
   pointList.value = points
   ratings.value = Object.fromEntries(items.map(entry => [entry.knowledgePointId, entry.result]))
   record.value = item
-  text.value = item.text
+  text.value = editValue(item)
   keepReview.value = false
   saved.value = ''
   aiText.value = ''
-  if (item.state !== 'DRAFT' || item.flow === 'F3_V02') clearLocal()
+  if (!editableDraft.value && discardLocal) clearLocal()
+  if (item.flow === f3Flow) rememberRecord(item.id)
+  void loadChallengeWords(item)
 }
 async function loadKeywords(item: Material) {
   words.value = []
@@ -333,6 +458,17 @@ async function saveKeywords() {
     editingWords.value = false
   })
 }
+async function changeMaterialScope() {
+  const request = ++materialRequest
+  selected.value = undefined
+  materialList.value = []
+  category.value = ''
+  error.value = ''
+  try {
+    const rows = await listMaterials(archiveView.value,materialScope.value)
+    if (request === materialRequest) materialList.value = rows
+  } catch (cause) { if (request === materialRequest) error.value = message(cause) }
+}
 async function toggleArchive() {
   archiveView.value=!archiveView.value
   category.value=''
@@ -340,7 +476,7 @@ async function toggleArchive() {
   selected.value=undefined
   loading.value=true
   error.value=''
-  try { materialList.value=await listMaterials(archiveView.value) }
+  try { await changeMaterialScope() }
   catch(e) { error.value=message(e); archiveView.value=!archiveView.value }
   finally { loading.value=false }
 }
@@ -353,38 +489,53 @@ async function act(work:()=>Promise<void>) {
 }
 async function start() {
   const material = selected.value
-  if (!material) return
-  await act(async () => {
-    await openRecord(await api<ApiRecitation>('/recitations', 'POST', {
-      id: newId(), versionId: material.versionId, mode: mode.value, body: '', taskId: query.get('task') || undefined,
-    }))
+  if (material) await act(() => createRecord(material.versionId,mode.value))
+}
+function preserveConflict(error:unknown) {
+  if (!(error instanceof RequestError) || error.status !== 409 || !enhancedRecord.value) return
+  keepLocal()
+  draftConflict.value=text.value
+}
+async function reloadDraft() {
+  const item=record.value
+  if (!item || !window.confirm('用服务器版本替换本机未同步文字？可以先复制文字。')) return
+  await act(async()=>{
+    await openRecord(await api('/recitations/'+item.id),query.get('review') || undefined)
     keepLocal()
   })
 }
 async function sync() {
   while (pending) await pending
   const item = record.value
-  if (!item || !editableDraft.value) return
+  if (!item || !editableDraft.value || draftConflict.value !== undefined) return
   const submitted = text.value
+  if (enhancedRecord.value && submitted === editValue(item)) return
+  const fields = item.state === 'SUPPLEMENT' ? {supplementBody:submitted} : {body:submitted}
   syncing.value = true
-  const operation = api<ApiRecitation>('/recitations/' + item.id, 'PATCH', { revision: item.revision, body: submitted }).then(normalize)
+  const operation = api<ApiRecitation>('/recitations/' + item.id, 'PATCH', {
+    revision:item.revision,...fields,...(item.flow === f3Flow ? {flow:f3Flow} : {}),
+  }).then(normalize)
   pending = operation
   try {
     const next = await operation
     if (record.value?.id !== item.id) return
-    if (next.state !== 'DRAFT' || next.flow === 'F3_V02') { await openRecord(next); return }
+    if (next.state !== item.state || next.flow !== item.flow) { await openRecord(next); return }
     record.value = next
     keepLocal()
     saved.value = submitted===text.value ? '已同步' : '待同步'
   } finally { syncing.value = false; if (pending === operation) pending = undefined }
 }
 async function autosave() {
-  if (!editableDraft.value) return
+  if (!editableDraft.value || busy.value || draftConflict.value !== undefined) return
   try { await sync(); error.value='' }
-  catch(e) { saved.value = '草稿已保存在本机'; error.value = message(e) }
+  catch(e) {
+    preserveConflict(e)
+    saved.value = '草稿已保存在本机'
+    error.value = message(e)
+  }
 }
 function editText() {
-  if (!editableDraft.value) return
+  if (!editableDraft.value || draftConflict.value !== undefined) return
   keepLocal()
   saved.value = '待同步'
   clearTimeout(timer)
@@ -395,16 +546,30 @@ function appendVoice(transcript:string) {
   editText()
 }
 async function exportRecitation() {
-  const item=record.value
-  if (!item || item.state !== 'COMPLETE' || enhancedRecord.value) return
+  const selected = record.value
+  if (!selected || selected.state !== 'COMPLETE') return
   exporting.value=true
   error.value=''
   try {
-    const followups=await api<{question:string;answer:string}[]>('/recitations/'+item.id+'/follow-up')
-    const assessed=pointList.value.map(point=>'- '+point.pointText+'：'+(options.find(option=>option.value===ratings.value[point.id])?.label||''))
-    const answered=followups.filter(prompt=>prompt.answer).map(prompt=>'### '+prompt.question+'\n\n'+prompt.answer)
-    const markdown=['# '+item.title,'材料版本：'+item.version,'## 我的复述',item.text,'## 知识点自评',assessed.join('\n'),
-      ...(answered.length?['## 追问训练',answered.join('\n\n')]:[])].join('\n\n')
+    const snapshot = await api<ApiRecitation & {followups?:{question:string;answer?:string|null}[]}>('/recitations/'+selected.id+'/export')
+    if (record.value?.id !== selected.id) return
+    const item = normalize(snapshot)
+    const entries = item.assessmentItems ?? []
+    const pointName = (i:number) => item.points?.[i] || '知识点 '+(i+1)
+    const ratingName = (value:string) => options.find(option=>option.value === value)?.label || value
+    const assessed = entries.map((entry,i) => '- '+pointName(i)+'：'+ratingName(entry.result))
+    const suggestions = (item.aiResult?.preassessment?.items ?? []).flatMap(s => {
+      const index = entries.findIndex(entry => entry.knowledgePointId === s.knowledgePointId)
+      return index < 0 ? [] : ['- '+pointName(index)+'：'+ratingName(s.result)+' · '+s.reason]
+    })
+    const prompts = (snapshot.followups ?? []).map(q => '### '+q.question+'\n\n'+(q.answer || '未作答'))
+    const chats = (item.aiResult?.chats ?? []).map(c => '提问：'+c.question+'\n\n回复：'+c.message)
+    const markdown = ['# '+item.title,'材料版本：'+item.version,'## 我的复述',item.text,
+      ...(item.supplementBody ? ['## 看词后的补充',item.supplementBody] : []),
+      ...(item.aiResult?.preassessment?.feedback ? ['## AI 检验结果',item.aiResult.preassessment.feedback] : []),
+      ...(suggestions.length ? ['## AI 逐点建议',suggestions.join('\n')] : []),
+      ...(chats.length ? ['## 单点讨论',chats.join('\n\n')] : []),
+      '## 最终自评',assessed.join('\n'),...(prompts.length ? ['## 追问训练',prompts.join('\n\n')] : [])].join('\n\n')
     const url=URL.createObjectURL(new Blob([markdown],{type:'text/markdown;charset=utf-8'}))
     const link=document.createElement('a')
     link.href=url;link.download=item.title.replace(/[\\/:*?"<>|]/g,'_')+'-复述.md'
@@ -414,13 +579,35 @@ async function exportRecitation() {
   finally { exporting.value=false }
 }
 watch(() => record.value?.state, state => { if (state && state !== 'DRAFT') clearTimeout(timer) })
-async function evaluate() {
-  if (!editableDraft.value) return
+async function sealFirst(skipFirst:boolean) {
+  if (!firstRound.value || draftConflict.value !== undefined || skipFirst !== !text.value.trim()) return
   await act(async () => {
     clearTimeout(timer)
-    await sync()
-    if (!editableDraft.value) return
-    await openRecord(await api('/recitations/' + record.value?.id + '/evaluate','POST',{revision:record.value?.revision}))
+    try {
+      while (pending) await pending
+      const item=record.value
+      if (!item || !firstRound.value) return
+      await openRecord(await api('/recitations/'+item.id+'/seal-first','POST',{
+        body:skipFirst?'':text.value, revision:item.revision, skipFirst,
+      }))
+      keepLocal()
+    } catch(e) { preserveConflict(e); throw e }
+  })
+}
+const canEvaluate = computed(() => !!(editableDraft.value && !firstRound.value &&
+  (text.value.trim() || (supplementing.value && record.value?.text.trim()))))
+async function evaluate() {
+  if (!canEvaluate.value || draftConflict.value !== undefined) return
+  await act(async () => {
+    clearTimeout(timer)
+    try {
+      await sync()
+      const item=record.value
+      if (!item || !canEvaluate.value) return
+      await openRecord(await api('/recitations/' + item.id + '/evaluate','POST',{
+        revision:item.revision,...(item.flow===f3Flow?{flow:f3Flow}:{}),
+      }))
+    } catch(e) { preserveConflict(e); throw e }
   })
 }
 async function complete() {
@@ -435,67 +622,53 @@ async function complete() {
     await openRecord(await api(path + '/complete', 'POST', keepReview.value ? { keepReview: true } : undefined))
   })
 }
-async function feedback() {
-  if (!window.confirm('将本次复述和评价知识点发送给配置的 AI 服务，继续吗？')) return
-  aiBusy.value = true
+async function loadAiSource() {
+  const request = ++aiSourceRequest
+  aiSource.value = undefined
+  const item = record.value
+  if (!item || item.flow === 'F3_V02' || (item.state !== 'ASSESS' && item.state !== 'COMPLETE')) return
   try {
-    const result = await api<{available:boolean;suggestion?:string;message?:string}>('/ai/recitations/' + record.value?.id,'POST',{})
-    aiText.value = result.suggestion || result.message || ''
-  } catch(e) { aiText.value = message(e) }
-  finally { aiBusy.value = false }
-}
-function materialForm(item: Material | null) {
-  resetCourseware()
-  error.value=''
-  editMaterial.value = item
-  titleField.value = item?.title || ''
-  course.value = item?.course && item.course!=='未分类' ? item.course : ''
-  contentField.value = item?.content || ''
-  pointsField.value = item?.points.join('\n') || ''
-  parseMode.value = 'MANUAL'
-}
-async function readCourseware(event:Event) {
-  const input=event.target as HTMLInputElement
-  const file=input.files?.[0]
-  input.value=''
-  if(!file)return
-  const request=++coursewareRequest
-  coursewareBusy.value=true
-  coursewareSummary.value='';coursewareWarning.value='';error.value=''
-  try {
-    const result=await parseCourseware(file)
-    if(request!==coursewareRequest||editMaterial.value===undefined)return
-    contentField.value=result.content
-    if(!titleField.value)titleField.value=result.title.slice(0,160)
-    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!pointsField.value.trim())parseMode.value='AUTO'
-    coursewareSummary.value=result.summary
-    coursewareWarning.value=result.warning
-  } catch(cause) {
-    if(request===coursewareRequest)error.value=message(cause)
-  } finally {
-    if(request===coursewareRequest)coursewareBusy.value=false
+    const result = await api<AiSource>('/ai?recitationId=' + encodeURIComponent(item.id))
+    if (request === aiSourceRequest) aiSource.value = {
+      ...result, source:result.source ?? (result.enabled ? 'PERSONAL' : 'NONE'),
+    }
+  } catch {
+    if (request === aiSourceRequest) aiSource.value = {enabled:false, source:'NONE'}
   }
 }
-async function saveMaterial() {
-  if(coursewareBusy.value)return
-  await act(async () => {
-    const editing = editMaterial.value
-    const points = parseMode.value === 'AUTO' ? [] : pointsField.value.split('\n').map(x => x.trim()).filter(Boolean)
-    if (parseMode.value === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
-    const data = await api<Material>(editing ? '/materials/' + editing.id + '/versions' : '/materials', 'POST', {
-      ...(editing ? {} : { classId: session.classId, sourceType: 'STUDENT_PERSONAL', visibility: 'OWNER_AND_TEACHERS' }),
-      parseMode: parseMode.value,
-      title:titleField.value,course:course.value,content:contentField.value,points,
-      expectedVersionId:editing?.versionId,
-    })
-    const item = editing ? await api<Material>('/materials/' + editing.id) : data
-    if(archiveView.value) await toggleArchive()
-    category.value=''
-    materialFilter.value=''
-    materialList.value = [item,...materialList.value.filter(existing=>existing.id!==item.id)]
-    editMaterial.value = undefined
-    await choose(item)
-  })
+watch(() => [record.value?.id, record.value?.state, record.value?.flow], () => {
+  aiBusy.value = false
+  aiText.value = ''
+  void loadAiSource()
+}, {flush:'sync'})
+onBeforeUnmount(() => { aiSourceRequest++ })
+
+async function feedback() {
+  const item = record.value
+  const source = aiSource.value
+  if (!item || !source || !canRequestAi.value || aiBusy.value) return
+  const classConsent = source.source === 'CLASS' ? source.classConsent : undefined
+  const confirmation = classConsent
+    ? '将本次复述和评价知识点发送给 Dify Cloud 和班级提供的 ' + aiProvider.value + '，继续吗？'
+    : '将本次复述和评价知识点发送给 Dify Cloud 和个人 AI 服务，继续吗？'
+  if (!window.confirm(confirmation)) return
+  const request = aiSourceRequest
+  aiBusy.value = true
+  try {
+    const result = await api<{available:boolean;suggestion?:string;message?:string;refreshAiSource?:boolean}>(
+      '/ai/recitations/' + encodeURIComponent(item.id), 'POST', classConsent ? {classConsent} : {},
+    )
+    if (request !== aiSourceRequest) return
+    aiText.value = result.suggestion || result.message || ''
+    if (result.refreshAiSource) {
+      aiBusy.value = false
+      void loadAiSource()
+    }
+  } catch (cause) {
+    if (request === aiSourceRequest) aiText.value = message(cause)
+  } finally {
+    if (request === aiSourceRequest) aiBusy.value = false
+  }
 }
 async function openPointsEditor() {
   const item = selected.value
@@ -670,15 +843,21 @@ async function remove() {
   })
 }
 async function back() {
+  const item=record.value
   if (editableDraft.value) {
     keepLocal()
     await autosave()
   }
+  if (item?.flow===f3Flow && localStorage.getItem(storage)===item.id) localStorage.removeItem(storage)
   record.value=undefined
+  draftConflict.value=undefined
   checkingDraft.value=false
   error.value=''
   history.value=await api<Recitation[]>(recitationsPath).catch(()=>history.value)
-  if (query.has('record') || query.has('review')) location.hash='recite'
+  if (query.has('record') || query.has('review')) {
+    for(const key of [...query.keys()]) query.delete(key)
+    window.history.replaceState(window.history.state,'','#recite')
+  }
 }
 function reconnect() { if (editableDraft.value) void autosave() }
 onMounted(()=>{ void load(); window.addEventListener('online',reconnect) })
@@ -687,18 +866,19 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
 
 <template>
   <div class="page-title"><div><h1>知识复述</h1><p>用自己的话讲一遍，再按知识点自评。</p></div>
-    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><button v-if="!record" class="primary" @click="materialForm(null)"><Plus :size="18" /> 添加材料</button></div>
+    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><a v-if="!record" class="secondary" href="#library">前往知识库管理材料</a></div>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!record" class="link" @click="load">重试</button></p>
   <div v-if="loading && !record" class="panel empty">正在载入…</div>
   <div v-else-if="!record" class="split-layout">
     <section class="panel">
       <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
+      <label v-if="session.classId">材料来源<select v-model="materialScope" @change="changeMaterialScope"><option value="CLASS">当前班级材料</option><option value="PERSONAL">我的个人材料</option></select></label>
       <div class="material-filters">
         <label>搜索材料<input v-model="materialFilter" type="search" placeholder="输入材料标题" /></label>
         <label>课程分类<select v-model="category"><option value="">全部课程</option><option v-for="item in categories" :key="item" :value="item">{{ item }}</option></select></label>
       </div>
-      <p v-if="!visibleMaterials.length" class="empty">{{ archiveView?'没有符合条件的归档材料。':materialList.length?'没有符合条件的材料。':'还没有材料，添加一份课程笔记开始练习。' }}</p>
+      <p v-if="!visibleMaterials.length" class="empty">{{ archiveView?'没有符合条件的归档材料。':materialList.length?'没有符合条件的材料。':'还没有材料，可在知识库添加后回来练习。' }}</p>
       <button v-for="item in visibleMaterials" :key="item.id" class="material-row selectable" :class="{chosen:selected?.id===item.id}" @click="choose(item)">
         <span class="motion-icon blue"><Layers3 :size="19" /></span><span><strong>{{ item.title }}</strong><small>{{ item.course || '未分类' }} · 版本 {{ item.version }} · {{ item.points.length }} 个知识点</small></span><ArrowRight :size="17" />
       </button>
@@ -714,7 +894,6 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button class="secondary" @click="reading=true">阅读材料</button>
         <button class="secondary" @click="act(async()=>{showVersions=await api('/materials/'+selected?.id+'/versions')})">版本历史</button>
         <button v-if="materialArchive && !selected.archived" class="secondary" @click="openPointsEditor">维护知识点</button>
-        <button v-if="materialArchive && !selected.archived && !historicalVersion" class="secondary" @click="materialForm(selected)">编辑材料</button>
         <button v-if="materialArchive" class="link" @click="archiveMaterial">{{ selected.archived?'恢复材料':'归档' }}</button>
       </div>
       <p v-if="needsPoints(selected)" class="warn-banner" role="status">
@@ -744,18 +923,35 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
   </div>
   <section v-else class="panel editor">
-    <div class="section-head"><button class="link" :disabled="checkingDraft && loading" @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
+    <div class="section-head"><button class="link" :disabled="busy || (checkingDraft && loading)" @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
     <h2>{{ record.title }} <small class="muted">V{{ record.version }}</small></h2>
     <div v-if="checkingDraft">
       <p v-if="loading" class="muted" role="status">正在确认服务端草稿…</p>
       <template v-else>
-        <p class="pre">{{ text }}</p>
+        <p class="muted">服务器暂时无法确认归属。本机草稿仍保留，连接后可重试。</p>
         <button class="secondary" @click="load">重新确认草稿</button>
       </template>
     </div>
-    <p v-else-if="enhancedRecord && record.state !== 'COMPLETE'" class="muted" role="status">请在 Flutter 学生端继续这次复述。</p>
-    <template v-else-if="record.state==='DRAFT'">
-      <p v-if="record.mode==='CHALLENGE'" class="muted">挑战进行中，请独立完成复述。</p>
+    <div v-else-if="draftConflict !== undefined">
+      <p class="pre">{{ draftConflict }}</p>
+      <button class="secondary" :disabled="busy" @click="reloadDraft">重新加载服务器草稿</button>
+    </div>
+    <template v-else-if="editableDraft">
+      <section v-if="supplementing" class="subhead">
+        <h3>独立复述（已封存）</h3>
+        <p class="pre">{{ record.text || '已跳过首轮' }}</p>
+        <h3>本次提示词</h3>
+        <p v-if="loadingChallengeWords" class="muted" role="status">正在加载提示词…</p>
+        <template v-else-if="challengeWordsError">
+          <p class="muted">{{ challengeWordsError }}</p>
+          <button class="secondary" @click="loadChallengeWords(record)">重新加载提示词</button>
+        </template>
+        <ul v-else-if="challengeWords.length">
+          <li v-for="word in challengeWords" :key="word">{{ word }}</li>
+        </ul>
+        <p v-else class="muted">本次没有设置提示词，你可以直接继续。</p>
+      </section>
+      <p v-else-if="record.mode==='CHALLENGE'" class="muted">挑战进行中，请独立完成复述。</p>
       <div class="feynman-guide" aria-label="费曼表达引导">
         <span><Sparkles :size="14" /> 费曼三步法：</span>
         <span class="guide-step">① 一句话讲清定义</span>
@@ -763,11 +959,15 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <span class="guide-step">③ 举一个真实案例</span>
       </div>
       <RecitationCoach v-if="record.mode==='HINT'" :key="record.id" :keywords="record.keywords||[]" />
-      <RecitationTools :key="record.id" :record-id="record.id" :disabled="busy" @append="appendVoice" />
-      <label>我的复述<textarea v-model="text" rows="9" maxlength="16000" :readonly="busy" placeholder="合上材料，像给零基础同学讲课一样，从你记得的概念讲起…" @input="editText"></textarea></label>
+      <RecitationTools :key="record.id + (record.state || '')" :record-id="record.id" :disabled="busy" @append="appendVoice" />
+      <label>{{ firstRound ? '独立复述' : supplementing ? '补充复述' : '我的复述' }}<textarea v-model="text" rows="9" maxlength="16000" :readonly="busy" placeholder="合上材料，像给零基础同学讲课一样，从你记得的概念讲起…" @input="editText"></textarea></label>
       <div class="section-head footer-line"><small class="muted" aria-live="polite">{{ syncing ? '正在同步…' : saved || '草稿仅自己可见' }} · {{ text.length }} / 16000</small>
         <div class="actions"><button class="secondary" :disabled="busy || syncing" @click="autosave"><Save :size="17" /> 保存草稿</button>
-          <button class="primary" :disabled="busy || !text.trim()" @click="evaluate">结束复述并自评 <ArrowRight :size="18" /></button></div>
+          <template v-if="firstRound">
+            <button v-if="!text.trim()" class="secondary" :disabled="busy || syncing" @click="sealFirst(true)">暂时想不起来</button>
+            <button class="primary" :disabled="busy || syncing || !text.trim()" @click="sealFirst(false)">封存首轮并看词 <ArrowRight :size="18" /></button>
+          </template>
+          <button v-else class="primary" :disabled="busy || syncing || !canEvaluate" @click="evaluate">结束复述并自评 <ArrowRight :size="18" /></button></div>
       </div>
     </template>
     <template v-else>
@@ -776,7 +976,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <button type="button" class="link" @click="showSourcePane=!showSourcePane">{{ showSourcePane ? '收起原文对照' : '展开原文对照' }}</button>
       </div>
       <div class="workbench-split" :class="{ single: !showSourcePane }">
-        <article class="workbench-pane">
+        <article ref="frozenPane" class="workbench-pane">
           <div class="pane-head">
             <strong>我的复述（已冻结）</strong>
             <span class="pill blue">{{ text.length }} 字</span>
@@ -784,14 +984,14 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
           <div class="pane-body">
             <template v-if="enhancedRecord && record.mode==='CHALLENGE'">
               <h3 class="pane-subhead">独立复述</h3>
-              <p class="pre">{{ text || '未填写' }}</p>
+              <EvidencePassage :text="text || '未填写'" :quote="evidence?.source==='INDEPENDENT' ? evidence.quote : undefined" />
               <h3 class="pane-subhead">看词后的补充</h3>
-              <p class="pre">{{ record.supplementBody || '未补充' }}</p>
+              <EvidencePassage :text="record.supplementBody || '未补充'" :quote="evidence?.source==='SUPPLEMENT' ? evidence.quote : undefined" />
             </template>
             <template v-else>
               <h3 v-if="enhancedRecord" class="pane-subhead">提示复述</h3>
               <h3 v-else-if="record.mode==='CHALLENGE' && record.state==='COMPLETE'" class="pane-subhead">历史复述</h3>
-              <p class="pre"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></p>
+              <EvidencePassage :text="text" :quote="evidence?.source==='HINT' ? evidence.quote : undefined"><template v-for="(seg, idx) in recitationSegments" :key="idx"><mark v-if="seg.highlight" class="kw-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></EvidencePassage>
             </template>
           </div>
         </article>
@@ -805,8 +1005,18 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
           </div>
         </article>
       </div>
-      <RecitationInsight v-if="!enhancedRecord" :key="record.id" :record-id="record.id" :show-keywords="record.mode==='HINT'" />
-      <FollowUpTraining v-if="!enhancedRecord" :key="record.id" :record-id="record.id" />
+      <RecitationInsight v-if="record.materialAccessible !== false" :key="record.id" :record-id="record.id" :show-keywords="record.mode==='HINT'" />
+      <p v-if="record.state==='COMPLETE' && record.aiResult?.preassessment?.feedback" class="pre"><strong>AI 检验结果</strong><br>{{ record.aiResult.preassessment.feedback }}</p>
+      <details v-if="record.state==='COMPLETE' && record.aiResult && record.materialAccessible !== false">
+        <summary>查看 AI 建议和讨论记录</summary>
+        <p v-if="record.aiResult.preassessment">本次预评使用：{{ usedSourceLabel(record.aiResult.preassessment.usedSource) }}</p>
+        <p v-for="s in record.aiResult.preassessment?.items ?? []" :key="s.knowledgePointId">{{ pointList.find(p=>p.id===s.knowledgePointId)?.pointText }} · {{ options.find(o=>o.value===s.result)?.label }} · {{ s.reason }} <button v-if="hasQuotedPassage(record,s)" type="button" class="link" @click="locateEvidence(s)">定位原句</button></p>
+        <p v-for="comment in record.aiResult.preassessment?.comments ?? []" :key="comment.knowledgePointId">{{ pointList.find(p=>p.id===comment.knowledgePointId)?.pointText }} · {{ comment.reason }}</p>
+        <div v-for="(entry,i) in record.aiResult.chats ?? []" :key="i"><p>{{ entry.question }}</p><p>{{ entry.message }}</p><small>{{ usedSourceLabel(entry.usedSource) }}</small></div>
+      </details>
+      <FollowUpTraining :key="record.id + ':' + followupVersion" :record-id="record.id" />
+      <F3Assessment v-if="enhancedRecord && record.state==='ASSESS'" :key="record.id" :record="record" @locate="locateEvidence" @assessed="followupVersion++" @completed="item => act(() => openRecord(item))" />
+      <template v-else>
       <div class="section-head subhead"><h2>知识点自评</h2><span v-if="record.state==='COMPLETE'" class="pill cyan"><Check :size="16" /> 已完成</span><span v-else class="pill blue">已评 {{ assessmentStats.rated }} / {{ assessmentStats.total }}</span></div>
       <div v-if="assessmentStats.total" class="assess-summary">
         <div class="assess-track" aria-hidden="true">
@@ -828,35 +1038,39 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
         <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
       </div>
       <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
-      <div v-if="aiEnabled && !enhancedRecord" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div>
-      <p v-else-if="aiEnabled === false && !enhancedRecord" class="muted">可在个人中心配置 AI 连接，也可继续手选自评。</p>
+      <template v-if="!enhancedRecord">
+        <p v-if="aiSource" class="muted">AI 来源：{{ aiSourceLabel }}</p>
+        <p v-if="aiSource?.source === 'CLASS' && aiProvider" class="muted">
+          选择获取建议后，本次复述与评价知识点会发送给 Dify Cloud 和 {{ aiProvider }}。你也可以手选自评。
+        </p>
+        <div v-if="canRequestAi" class="actions"><button class="secondary" :disabled="aiBusy" @click="feedback">{{ aiBusy?'正在获取建议…':'获取 AI 建议' }}</button></div>
+        <p v-else-if="aiSource" class="muted">AI 目前不可用，可以继续手选自评。</p>
+      </template>
       <p v-if="aiText" class="pre">{{ aiText }}</p>
       <div class="actions subhead">
         <button v-if="record.state!=='COMPLETE'" class="primary" :disabled="busy || !pointList.length || pointList.some(point=>!ratings[point.id])" @click="complete">提交自评</button>
         <template v-else>
           <a v-if="nextReview" class="primary" :href="nextReview">继续下一个知识点</a>
           <a :class="nextReview?'secondary':'primary'" href="#review">查看复习计划</a>
-          <template v-if="!enhancedRecord">
-            <button v-if="weakPoints.length" type="button" class="secondary weak-card-cta" @click="openWeakCardsModal"><Layers :size="15" /> 将 {{ weakPoints.length }} 个薄弱点转成闪卡</button>
-            <a v-if="record.reviewId" class="secondary" :href="'#review?compare='+record.reviewId">复述对照</a>
-            <a class="secondary" :href="'#circle?recitation='+record.id">发布学习成果</a>
+          <a v-if="comparisonLink" class="secondary" :href="comparisonLink">复述对照</a>
+            <button v-if="weakPoints.length && record.materialAccessible !== false" type="button" class="secondary weak-card-cta" @click="openWeakCardsModal"><Layers :size="15" /> 将 {{ weakPoints.length }} 个薄弱点转成闪卡</button>
+            <label v-if="shareTargets.length">发布到班级<select v-model="destination"><option value="">请选择班级</option><option v-for="c in shareTargets" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+            <button v-if="shareTargets.length" type="button" class="secondary" :disabled="!destination" @click="publishResult">发布学习成果</button>
+            <p v-if="shareError" class="muted" role="status">{{ shareError }}</p>
             <button class="secondary" :disabled="exporting" @click="exportRecitation">{{ exporting?'正在导出…':'导出复述' }}</button>
-          </template>
         </template>
       </div>
+      </template>
     </template>
     <button v-if="!enhancedRecord && !checkingDraft" class="link danger subhead" :disabled="busy" @click="removeRecord=true">删除记录</button>
   </section>
-  <Dialog v-if="editMaterial!==undefined" :title="editMaterial?'发布材料新版本':'添加课程材料'" @close="editMaterial=undefined">
-    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>材料标题<input v-model.trim="titleField" required maxlength="160" /></label><label>课程分类<input v-model.trim="course" maxlength="80" placeholder="可选，如：数据结构" /></label><label>材料正文<textarea v-model.trim="contentField" rows="5" required maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (pointsField='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="pointsField" rows="4" required></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy || coursewareBusy">保存材料</button></form>
-  </Dialog>
   <Dialog v-if="editingPoints && selected" title="维护本版本知识点" @close="closePointsEditor">
     <KnowledgePointEditor
       :points="editablePoints"
       :loading="loadingPoints"
       :busy="busy"
       :error="error"
-      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请改为“编辑材料”发布新版本。"
+      hint="确认自动提取的建议或逐条增删排序；若该版本已有复述记录，请到知识库发布新版本。"
       @save="saveConfirmedPoints"
     />
   </Dialog>

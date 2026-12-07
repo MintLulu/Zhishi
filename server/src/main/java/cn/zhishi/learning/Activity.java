@@ -38,10 +38,10 @@ public class Activity {
                 (SELECT COUNT(*) FROM recitation r
                  WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND r.updated_at>=d.starts AND r.updated_at<d.ends) AS recitations,
                 (SELECT COALESCE(SUM(e.millis),0) FROM studies s JOIN study_events e ON e.study_id=s.id
-                 WHERE s.owner_id=? AND s.state<>'DELETED' AND e.created>=d.starts AND e.created<d.ends) AS focusMs,
+                 WHERE s.owner_id=? AND s.state<>'DELETED' AND e.created_at>=d.starts AND e.created_at<d.ends) AS focusMs,
                 (SELECT COUNT(*) FROM reviews r JOIN review_history h ON h.review_id=r.id
                  JOIN recitation original ON original.id=h.recitation_id AND original.state='COMPLETED' AND original.deleted=FALSE
-                 WHERE r.owner_id=? AND h.action='PRACTICE' AND h.created>=d.starts AND h.created<d.ends) AS reviews
+                 WHERE r.owner_id=? AND h.action='PRACTICE' AND h.created_at>=d.starts AND h.created_at<d.ends) AS reviews
             FROM dates d ORDER BY d.day
             """, owner, owner, owner);
         var days = rows.stream().map(row -> new LearningDay(
@@ -56,10 +56,10 @@ public class Activity {
     @GetMapping("/overview/courses")
     public List<CourseCount> learningCourses() {
         return db.list("""
-            SELECT v.course COLLATE utf8mb4_bin AS course,COUNT(*) AS count
-            FROM recitation r JOIN material_version v ON v.id=r.version_id
+            SELECT course.name COLLATE utf8mb4_bin AS course,COUNT(*) AS count
+            FROM recitation r JOIN material_version v ON v.id=r.version_id JOIN material m ON m.id=v.material_id JOIN course ON course.id=COALESCE(v.course_id,m.course_id)
             WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
-            GROUP BY v.course COLLATE utf8mb4_bin ORDER BY count DESC,course
+            GROUP BY course.name COLLATE utf8mb4_bin ORDER BY count DESC,course
             """,viewer().id()).stream().map(row->new CourseCount((String)row.get("course"),amount(row,"count"))).toList();
     }
 
@@ -70,19 +70,19 @@ public class Activity {
         var rows = window(days, """
             SELECT d.day,
                 (SELECT COUNT(*) FROM class_membership m
-                 WHERE m.class_id=? AND m.member_role='STUDENT' AND m.joined_at>=d.starts AND m.joined_at<d.ends) AS registrations,
+                 WHERE m.class_id=? AND EXISTS (SELECT 1 FROM app_user u WHERE u.id=m.user_id AND u.role='STUDENT') AND m.joined_at>=d.starts AND m.joined_at<d.ends) AS registrations,
                 (SELECT COUNT(*) FROM posts p
-                 WHERE p.cohort=? AND p.state='VISIBLE' AND p.created>=d.starts AND p.created<d.ends) AS posts,
+                 WHERE p.class_id=? AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND p.created_at>=d.starts AND p.created_at<d.ends) AS posts,
                 (SELECT COUNT(*) FROM posts p JOIN comments c ON c.post_id=p.id
-                 WHERE p.cohort=? AND p.state='VISIBLE' AND c.state='VISIBLE'
-                   AND c.created>=d.starts AND c.created<d.ends) AS comments
+                 WHERE p.class_id=? AND p.state='ACTIVE' AND p.visibility='PUBLIC' AND c.state='ACTIVE' AND c.visibility='PUBLIC'
+                   AND c.created_at>=d.starts AND c.created_at<d.ends) AS comments
             FROM dates d ORDER BY d.day
             """, cohort, cohort, cohort);
         var distribution = db.list("""
-            SELECT v.course COLLATE utf8mb4_bin AS course,COUNT(*) AS count
-            FROM material m JOIN material_version v ON v.id=m.current_version_id
+            SELECT course.name COLLATE utf8mb4_bin AS course,COUNT(*) AS count
+            FROM material m JOIN material_version v ON v.id=m.current_version_id JOIN course ON course.id=COALESCE(v.course_id,m.course_id)
             WHERE m.class_id=? AND m.source_type='TEACHER_CLASS' AND m.state='ACTIVE'
-            GROUP BY v.course COLLATE utf8mb4_bin ORDER BY count DESC,course
+            GROUP BY course.name COLLATE utf8mb4_bin ORDER BY count DESC,course
             """, cohort).stream().map(row -> new CourseCount((String)row.get("course"),amount(row,"count"))).toList();
         return new ClassActivity(rows.stream().map(row -> new ClassDay((String)row.get("day"),
             amount(row,"registrations"), amount(row,"posts"), amount(row,"comments"))).toList(), distribution);

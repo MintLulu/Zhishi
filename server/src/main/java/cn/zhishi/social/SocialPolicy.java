@@ -8,25 +8,33 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class SocialPolicy {
+    // All ordinary circle queries use alias p for the parent post.
+    public static final String PUBLIC_POST = """
+        (p.state='ACTIVE' AND p.visibility='PUBLIC' AND NOT p.visibility_locked AND EXISTS
+         (SELECT 1 FROM school_class sc WHERE sc.id=p.class_id AND sc.status='ACTIVE' AND sc.publish_enabled))
+        """;
+    static final String READABLE_POST = "(" + PUBLIC_POST
+        + " OR (p.owner_id=? AND p.state='ACTIVE' AND NOT p.visibility_locked))";
     private final Store db;
     public SocialPolicy(Store db) { this.db=db; }
 
-    public record Settings(boolean likesEnabled,boolean commentsEnabled,boolean reportsEnabled) {}
+    public record Settings(boolean likesEnabled,boolean commentsEnabled,boolean reportsEnabled,boolean publishEnabled) {}
 
     public Settings settings() {
         return db.find("""
-            SELECT likes_enabled,comments_enabled,reports_enabled FROM class_social_settings WHERE cohort=?
+            SELECT likes_enabled,comments_enabled,reports_enabled,publish_enabled FROM school_class WHERE id=?
             """,viewer().cohort()).map(row->new Settings(
-                enabled(row,"likes_enabled"),enabled(row,"comments_enabled"),enabled(row,"reports_enabled")
-            )).orElse(new Settings(true,true,true));
+                enabled(row,"likes_enabled"),enabled(row,"comments_enabled"),enabled(row,"reports_enabled"),enabled(row,"publish_enabled")
+            )).orElse(new Settings(true,true,true,true));
     }
 
     private boolean enabled(Map<String,Object> row,String key) {
-        return Boolean.TRUE.equals(row.get(key));
+        return Store.bool(row.get(key));
     }
 
     public Map<String,Object> lockVisible(String post) {
-        return db.row("SELECT owner_id FROM posts WHERE id=? AND cohort=? AND state='VISIBLE' FOR UPDATE",post,viewer().cohort());
+        db.row("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled FOR SHARE",viewer().cohort());
+        return db.row("SELECT p.owner_id FROM posts p WHERE p.id=? AND p.class_id=? AND "+PUBLIC_POST+" FOR UPDATE",post,viewer().cohort());
     }
 
     public static boolean flag(Map<String,Object> input,String field) {
