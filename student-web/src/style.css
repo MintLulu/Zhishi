@@ -59,6 +59,7 @@ form { margin: 0 }
 .error,.notice { margin: 0 0 16px; border-radius: 10px; padding: 10px 14px; font-size: 13px }
 .error { background: #fff0f3; color: #9e2840; border: 1px solid #f6d7df }
 .notice { background: #e9f8f5; color: #136a63; border: 1px solid #c7efe6 }
+.password-rules { margin: 0 0 16px; border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.5; background: #f4f7fb; color: #31445c; border: 1px solid #dbe4f0 }
 .pill {
   display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 100px; padding: 5px 10px;
   background: #eef2f8; color: #51637e; font-size: 12px; font-weight: 650; white-space: nowrap;
