@@ -1,6 +1,8 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.AccountProvisioning;
 import cn.zhishi.account.PasswordResetAuth;
+import cn.zhishi.account.Tokens;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import cn.zhishi.learning.Materials;
@@ -141,6 +143,102 @@ public class Admin {
         db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
             viewer().id(),"USER_PASSWORD_RESET",id,"重置为默认密码，学生下次登录须立即修改",viewer().cohort());
         return ok();
+    }
+
+    @PostMapping("/teachers")
+    @Transactional
+    public Object createTeacher(@RequestBody Map<String,Object> input) {
+        if (!AccountProvisioning.canCreateTeacher(viewer().role())) throw forbidden("教师账号只能由超级管理员创建");
+        return createUser("TEACHER", str(input,"account",254,true), str(input,"displayName",80,true), null);
+    }
+
+    @GetMapping("/teachers")
+    public Object teachers() {
+        requireAdmin();
+        return db.list("""
+            SELECT id,account_norm AS account,display_name AS displayName,status,created_at AS createdAt
+            FROM app_user WHERE role='TEACHER' AND status<>'DELETED' ORDER BY created_at DESC LIMIT 200
+            """).stream().map(row->{
+                row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
+                return row;
+            }).toList();
+    }
+
+    @PostMapping("/students")
+    @Transactional
+    public Object createStudent(@RequestBody Map<String,Object> input) {
+        if (!AccountProvisioning.canCreateStudent(viewer().role())) throw forbidden("无权重建学生账号");
+        return createUser("STUDENT", str(input,"account",254,true), str(input,"displayName",80,true), requireClass());
+    }
+
+    @PostMapping("/students/batch")
+    @Transactional
+    public Object createStudents(@RequestBody Map<String,Object> input) {
+        if (!AccountProvisioning.canBatchCreateStudents(viewer().role())) throw forbidden("只有超级管理员可以批量创建学生");
+        if (!(input.get("items") instanceof List<?> items) || items.isEmpty() || items.size()>200) throw bad("请提供 1 至 200 条学生名单");
+        String classId=requireClass();
+        List<Map<String,Object>> results=new ArrayList<>();
+        for (Object raw : items) {
+            if (!(raw instanceof Map<?,?> row)) throw bad("名单格式无效");
+            @SuppressWarnings("unchecked") Map<String,Object> item=(Map<String,Object>)row;
+            try {
+                results.add(createUser("STUDENT", str(item,"account",254,true), str(item,"displayName",80,true), classId));
+            } catch (RuntimeException error) {
+                Map<String,Object> fail=new LinkedHashMap<>();
+                fail.put("account", String.valueOf(item.get("account")));
+                fail.put("error", error.getMessage());
+                results.add(fail);
+            }
+        }
+        return Map.of("initialPassword", RESET_PASSWORD, "items", results);
+    }
+
+    @PutMapping("/me/password")
+    @Transactional
+    public Object resetOwnPassword() {
+        if (!PasswordResetAuth.canResetAnyAccount(viewer().role())) throw forbidden("仅超级管理员可将自己的密码重置为默认密码");
+        String id=viewer().id();
+        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
+            passwords.encode(RESET_PASSWORD),id);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
+            viewer().id(),"ADMIN_PASSWORD_RESET",id,"超级管理员重置本人密码为默认密码",viewer().cohort());
+        return Map.of("initialPassword", RESET_PASSWORD);
+    }
+
+    private String requireClass() {
+        String classId=viewer().cohort();
+        if (classId==null || classId.isBlank()) throw bad("请先选择班级");
+        scope.require(classId);
+        return classId;
+    }
+
+    private Map<String,Object> createUser(String role, String account, String displayName, String classId) {
+        String norm=Tokens.accountNorm(account);
+        var existing=db.find("SELECT id,role,status FROM app_user WHERE account_norm=?",norm);
+        String id;
+        if (existing.isPresent()) {
+            if (!role.equals(String.valueOf(existing.get().get("role")))) throw conflict("账号已被其他角色占用："+norm);
+            if ("DELETED".equals(existing.get().get("status"))) throw conflict("账号已删除，不能重建："+norm);
+            id=String.valueOf(existing.get().get("id"));
+        } else {
+            id=uuid();
+            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,'ACTIVE',TRUE)",
+                id, norm, displayName, passwords.encode(RESET_PASSWORD), role);
+        }
+        if (classId!=null && db.find("SELECT id FROM class_membership WHERE class_id=? AND user_id=?",classId,id).isEmpty()) {
+            db.run("INSERT INTO class_membership(id,class_id,user_id,join_source) VALUES(?,?,?,'ADMIN')", uuid(), classId, id);
+        }
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
+            viewer().id(), "TEACHER".equals(role)?"TEACHER_CREATE":"STUDENT_CREATE", id,
+            "创建"+("TEACHER".equals(role)?"教师":"学生")+"，初始密码 12345678", classId);
+        Map<String,Object> data=new LinkedHashMap<>();
+        data.put("id", id);
+        data.put("account", norm);
+        data.put("displayName", displayName);
+        data.put("role", role);
+        data.put("initialPassword", RESET_PASSWORD);
+        return data;
     }
 
     private boolean isAdmin() {
