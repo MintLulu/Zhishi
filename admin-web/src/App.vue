@@ -197,9 +197,9 @@ onUnmounted(() => {
     </main>
     <Dialog v-if="showPassword" :title="pwdForced ? '设置新密码' : '修改密码'" :locked="pwdForced" @close="!pwdForced && (showPassword = false)">
       <form @submit.prevent="changePassword">
-        <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">您的密码已被管理员重置。为保障账号安全，请先设置新密码，完成后即可继续使用后台。</p>
+        <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（或密码刚被管理员重置）：为保障账号安全，请先设置自己的新密码，完成后即可继续使用后台。</p>
         <label>原密码
-          <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="被重置后请输入管理员告知的默认密码" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><EyeOff v-if="pwdOldVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+          <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入管理员告知的初始密码（默认 12345678）" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><EyeOff v-if="pwdOldVisible" :size="16" /><Eye v-else :size="16" /></button></span>
         </label>
         <label>新密码
           <span class="pwd-field"><input v-model="pwdNew" required :type="pwdNewVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="pwdNewVisible ? '隐藏新密码' : '显示新密码'" @click="pwdNewVisible = !pwdNewVisible"><EyeOff v-if="pwdNewVisible" :size="16" /><Eye v-else :size="16" /></button></span>

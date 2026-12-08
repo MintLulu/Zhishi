@@ -33,15 +33,17 @@ const tabsAll:{id:string;label:string;superOnly?:boolean}[] = [
 const isSuper = computed(() => session.user?.role === 'ADMIN')
 const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
 // superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责；普通管理员只管被分配班级的学生
+// 超管全局页签（管理员/审计/班级设置）始终可见；班级相关页签需先在顶栏选择进入班级（TEACHER 登录仍自动进班）
 const tabs = computed(() => tabsAll.filter(item =>
-  (!item.superOnly || isSuper.value) && (session.classId || item.id === 'classes')))
+  (!item.superOnly || isSuper.value) && (session.classId || item.superOnly)))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', ADMIN_CREATE:'新增管理员', ADMIN_UPDATE:'更新管理员', ADMIN_PASSWORD_RESET:'重置管理员密码', ADMIN_CLASS_ASSIGN:'分配管理班级', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
 type AdminAccount = {id:string;account:string;displayName:string;role:'ADMIN'|'TEACHER';enabled:boolean;mustChangePassword:boolean;classNames?:string[];classIds?:string[];createdAt:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string;className?:string}
-const tab=ref(session.classId ? 'stats' : 'classes')
+// 进入页面：已选班 → 班级概览；未选班：超管落全局管理员视图，空库/教师兜底班级设置
+const tab=ref(session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'admins' : 'classes'))
 const stats=ref<Record<string,number>>({})
 const activity=ref<ClassActivity>()
 const period=ref(7)
@@ -147,6 +149,11 @@ async function load(next=tab.value) {
       case 'posts': {
         const result=await api<Post[]>('/admin/posts')
         if(version===loadVersion)posts.value=result
+        break
+      }
+      case 'admins': {
+        const result=await api<AdminAccount[]>('/admin/admins')
+        if(version===loadVersion)admins.value=result
         break
       }
       case 'audit': {
@@ -393,7 +400,7 @@ onMounted(()=>load())
 <template>
   <main class="admin-workspace">
     <section class="heading">
-      <div><p class="eyebrow">课程空间 / {{ session.classes.find(item => item.id === session.classId)?.name }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
+      <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : '管理后台 · 全局' }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
       <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
     </section>
     <nav class="tabs" aria-label="管理模块">

@@ -37,7 +37,7 @@ const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
   ACCOUNT_DISABLED: '账号已停用，无法登录',
   WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
-  PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
+  PASSWORD_CHANGE_REQUIRED: '请先设置新密码后再继续操作',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
   REVISION_CONFLICT: '草稿已在其他设备修改，请保留当前文字并重新打开服务端版本。',
   VERSION_IN_USE: '该版本已有复述记录。请发布新版本后修改知识点。',
@@ -332,7 +332,10 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
       : (await api<Membership[]>('/classes/mine')).map(item => item.class)
     if (generation !== sessionGeneration) return
     state.classes = classes
-    selectClass(classes.find(item => item.id === state.classId)?.id || classes[0]?.id || '')
+    // 超管默认停在全局视图（不自动选班，仅保留其主动选择过的班级）；教师/学生保持自动进班
+    const remembered = classes.find(item => item.id === state.classId)?.id || ''
+    const fallback = state.user?.role === 'ADMIN' ? '' : (classes[0]?.id || '')
+    selectClass(remembered || fallback)
   }
 
   async function joinClass(joinCode: string) {
