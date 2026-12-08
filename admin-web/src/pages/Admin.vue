@@ -42,8 +42,8 @@ type Student = {id:string;username:string;name:string;enabled:boolean;created:st
 type AdminAccount = {id:string;account:string;displayName:string;role:'ADMIN'|'TEACHER';enabled:boolean;mustChangePassword:boolean;classNames?:string[];classIds?:string[];createdAt:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string;className?:string}
-// 进入页面：已选班 → 班级概览；未选班：超管落全局管理员视图，空库/教师兜底班级设置
-const tab=ref(session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'admins' : 'classes'))
+// 进入页面：已选班 → 班级概览；超管未选班 → 全局管理员视图；普通管理员未被分配班级 → 空态（无任何班级设置入口）
+const tab=ref(session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'admins' : ''))
 const stats=ref<Record<string,number>>({})
 const activity=ref<ClassActivity>()
 const period=ref(7)
@@ -403,7 +403,7 @@ onMounted(()=>load())
       <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : '管理后台 · 全局' }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
       <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
     </section>
-    <nav class="tabs" aria-label="管理模块">
+    <nav v-if="tabs.length" class="tabs" aria-label="管理模块">
       <button v-for="item in tabs" :key="item.id" :class="{selected:tab===item.id}" :aria-current="tab===item.id?'page':undefined" @click="load(item.id)">{{ item.label }}</button>
     </nav>
     <div class="admin-content">
@@ -476,6 +476,10 @@ onMounted(()=>load())
             </template></ElTableColumn>
           </ElTable>
           <p class="muted">顶栏会显示当前班级的入班码，点击可复制；重置入班码后旧码立即失效，请及时告知学生；禁用班级后该班师生无法继续访问。</p>
+        </section>
+        <section v-else-if="tab===''" class="panel empty-panel">
+          <h2>暂无可管理的班级</h2>
+          <p class="muted">您尚未被分配管理班级。请联系超级管理员在「管理员管理」中为您分配班级，分配完成后重新登录即可进入班级空间。</p>
         </section>
         <section v-else class="panel table-panel">
           <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><select v-model="userStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
