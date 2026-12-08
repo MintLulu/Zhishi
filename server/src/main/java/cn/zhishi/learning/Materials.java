@@ -360,7 +360,10 @@ public class Materials {
 
     private Map<String,Object> editable(String id) {
         var user=current();
-        var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type FROM material WHERE id=? FOR UPDATE",id);
+        var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type,state FROM material WHERE id=? FOR UPDATE",id);
+        //update-begin---author:codex ---date:20261208  for：【F2】禁止编辑已删除材料-----------
+        if ("DELETED".equals(row.get("state"))) throw missing();
+        //update-end---author:codex ---date:20261208  for：【F2】禁止编辑已删除材料-----------
         if ("STUDENT_PERSONAL".equals(row.get("source_type")) && user.id().equals(row.get("uploader_id"))) return row;
         if (!scope.permits(user,(String)row.get("class_id"))) throw missing();
         if ("TEACHER_CLASS".equals(row.get("source_type"))

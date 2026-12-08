@@ -73,6 +73,30 @@ class F3WorkflowIntegrationTest {
     }
 
     @Test
+    void invalidReplacementKeepsThePreviousPersonalConnectionUsable() throws Exception {
+        String student = register("f3-save-" + UUID.randomUUID().toString().substring(0, 12));
+        String path = "/ai/settings";
+        var invalid = new HashMap<>(CONNECTION);
+        invalid.put("apiKey", "fixture with space");
+        invalid.put("model", "rejected-edit");
+        var rejected = exchange(student, "PUT", path, invalid);
+        assertEquals(400, rejected.statusCode());
+        var error = json.readTree(rejected.body());
+        assertEquals("VALIDATION_ERROR", error.path("code").asText());
+        assertEquals("API Key 格式无效", error.path("message").asText());
+        assertFalse(request(student, "GET", path, null, 200).required("configured").asBoolean());
+
+        var original = new HashMap<>(CONNECTION);
+        original.put("apiKey", PERSONAL_KEY);
+        var saved = request(student, "PUT", path, original, 200);
+        request(student, "PUT", path, invalid, 400);
+        assertEquals(saved, request(student, "GET", path, null, 200));
+        when(provider.complete(eq("OPENAI_CHAT_COMPLETIONS"), eq(URI.create((String) CONNECTION.get("endpoint"))),
+            eq("gpt-fixture"), eq(PERSONAL_KEY), anyString(), anyString(), anyInt())).thenReturn(Optional.of("OK"));
+        assertTrue(request(student, "POST", path + "/test", null, 200).required("available").asBoolean());
+    }
+
+    @Test
     void selectsExplicitSourcesAndPersistsActualWorkflowResultsWithoutChangingRatings() throws Exception {
         String suffix=UUID.randomUUID().toString();
         String teacherAccount="f3-teacher-"+suffix;

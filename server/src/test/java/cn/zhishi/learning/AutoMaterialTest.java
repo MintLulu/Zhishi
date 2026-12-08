@@ -20,9 +20,6 @@ class AutoMaterialTest {
     };
     private final Materials materials=new Materials(db,scope,new LocalKnowledgePointParser()) {
         @Override public Map<String,Object> detail(String id) { return Map.of("id",id); }
-        @Override public Map<String,Object> version(String id) {
-            return Map.of("parseStatus",db.status,"archived",false);
-        }
     };
     @BeforeEach void login() {
         SecurityContextHolder.getContext().setAuthentication(
@@ -74,6 +71,35 @@ class AutoMaterialTest {
             assertEquals(422,problem.status);
         }
     }
+    //update-begin---author:codex ---date:20261207  for：【F2】拒绝读取已删除材料-----------
+    @Test void deletedMaterialVersionIsRejectedButArchivedHistoryCanBeRead() {
+        db.state="DELETED";
+        assertThrows(ApiProblem.class,()->materials.version(VERSION));
+
+        db.state="ARCHIVED";
+        var archived=materials.version(VERSION);
+        assertTrue(Boolean.TRUE.equals(archived.get("archived")));
+        assertFalse(archived.containsKey("deleted"));
+        db.status="READY";
+        db.points.add(Map.of("id","point","pointText","测试知识点","positionNo",1,"origin","MANUAL"));
+        var recitations=new Recitations(db,materials,null,null,scope);
+        var problem=assertThrows(ApiProblem.class,()->ReflectionTestUtils.invokeMethod(
+            recitations,"createDraft","draft",Map.of("versionId",VERSION,"mode","HINT"),""));
+        assertEquals(404,problem.status);
+    }
+    //update-end---author:codex ---date:20261207  for：【F2】拒绝读取已删除材料-----------
+    //update-begin---author:codex ---date:20261207  for：【F2】阻止恢复已删除材料-----------
+    @Test void deletedMaterialsCannotBeRestoredButArchivedMaterialsCan() {
+        db.state="DELETED";
+        assertThrows(ApiProblem.class,()->materials.archive("material",Map.of("archived",false)));
+        assertEquals(0,db.materialStateUpdates);
+
+        db.state="ARCHIVED";
+        materials.archive("material",Map.of("archived",false));
+        assertEquals(1,db.materialStateUpdates);
+        assertEquals("ACTIVE",db.state);
+    }
+    //update-end---author:codex ---date:20261207  for：【F2】阻止恢复已删除材料-----------
     @Test void autoReextractionDoesNotShortCircuitOnUnchangedBody() {
         db.versionInserts=0;
         materials.createVersion("material",Map.of(
@@ -87,7 +113,8 @@ class AutoMaterialTest {
 
     private static class MemoryStore extends Store {
         String mode,status;
-        int versionInserts;
+        String state="ACTIVE";
+        int versionInserts,materialStateUpdates;
         final List<Map<String,Object>> points=new ArrayList<>();
         MemoryStore() { super(null,null); }
         @Override public Map<String,Object> row(String sql,Object...args) {
@@ -99,12 +126,14 @@ class AutoMaterialTest {
                 Map.entry("visibility","OWNER_AND_TEACHERS"),
                 Map.entry("versionId",VERSION),Map.entry("versionNo",1),
                 Map.entry("title","测试材料"),Map.entry("course","未分类"),
-                Map.entry("content","# 缓存工作原理\n- 数据复用策略"),Map.entry("archived",false));
+                Map.entry("content","# 缓存工作原理\n- 数据复用策略"),Map.entry("state",state),Map.entry("materialState",state),
+                Map.entry("archived","ARCHIVED".equals(state)));
         }
         @Override public Optional<Map<String,Object>> find(String sql,Object...args) { return Optional.empty(); }
         @Override public long count(String sql,Object...args) { return 0; }
         @Override public List<Map<String,Object>> list(String sql,Object...args) { return List.copyOf(points); }
         @Override public int run(String sql,Object...args) {
+            if(sql.contains("UPDATE material SET state=?")) {materialStateUpdates++;state=(String)args[0];}
             if(sql.contains("INSERT INTO material_version")) {versionInserts++;mode=(String)args[6];status=(String)args[7];}
             if(sql.contains("DELETE FROM knowledge_point")) points.clear();
             if(sql.contains("INSERT INTO knowledge_point")) points.add(Map.of(
