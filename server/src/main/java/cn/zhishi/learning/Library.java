@@ -165,8 +165,7 @@ public class Library {
             }
         }
         var fields=new HashMap<>(input);
-        if(!fields.containsKey("courseId") && !fields.containsKey("courseName"))
-            fields.put("course",chapter.get("courseTitle"));
+        fields.put("course",chapter.get("courseTitle"));
         var material=materials.create(fields);
         db.run("INSERT INTO library_materials(chapter_id,material_id,source) VALUES(?,?,?)",
             id,material.get("id"),"CREATED");
