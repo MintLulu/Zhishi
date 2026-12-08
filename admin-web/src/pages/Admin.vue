@@ -29,7 +29,6 @@ const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
   { id: 'classes', label: '班级设置', adminOnly: true },
 ]
 const isAdmin = computed(() => session.user?.role === 'ADMIN')
-const canManageStudents = computed(() => isAdmin.value || session.user?.role === 'TEACHER')
 const tabs = computed(() => tabsAll.filter(item =>
   (!item.adminOnly || isAdmin.value) && (session.classId || item.id === 'classes')))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
@@ -422,7 +421,7 @@ onMounted(()=>load())
             <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="canManageStudents" link :type="row.enabled?'danger':'primary'" @click="toggleStudent(row)">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="canManageStudents" link type="warning" @click="resetStudentPwd(row)">重置密码</ElButton></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="isAdmin" link :type="row.enabled?'danger':'primary'" @click="toggleStudent(row)">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="isAdmin" link type="warning" @click="resetStudentPwd(row)">重置密码</ElButton></template></ElTableColumn>
           </ElTable>
           <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
             <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="135"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag> <ElTag v-if="needsPoints(row)" type="warning">{{ row.parseStatus==='AWAITING_CONFIRMATION'?'待确认知识点':'待补知识点' }}</ElTag></template></ElTableColumn>

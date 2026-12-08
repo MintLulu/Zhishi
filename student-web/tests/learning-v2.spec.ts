@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { joinClass, openLibraryMaterialImport, submitRegisterThenLogin } from './fixtures'
+import { joinClass, openLibraryMaterialImport } from './fixtures'
 
 test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})=>{
   const run=Math.random().toString(36).slice(2,9)
@@ -9,7 +9,7 @@ test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})
   await page.getByLabel('昵称').fill('V2学习者')
   await page.getByLabel('账号',{exact:true}).fill('learn_v2_'+run)
   await page.getByLabel('密码',{exact:true}).fill('Student-test-2026')
-  await submitRegisterThenLogin(page, 'Student-test-2026')
+  await page.getByRole('button',{name:'注册并登录'}).click()
   await joinClass(page)
   const course='计算机基础测试 '+run
   const material=await openLibraryMaterialImport(page,course,'版本管理测试')
