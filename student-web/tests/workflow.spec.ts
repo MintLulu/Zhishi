@@ -169,6 +169,8 @@ test('管理端 · 材料维护、停用与恢复、审计', async ({page,browse
   await page.getByPlaceholder('搜索账号或昵称').fill(account)
   await page.getByRole('button',{name:'搜索'}).click()
   const row=page.getByRole('row').filter({hasText:account})
+  // 停用会先 confirm「影响该学生全部班级」；Playwright 默认点取消，必须先接住对话框
+  page.once('dialog', dialog => dialog.accept())
   await row.getByRole('button',{name:'停用'}).click()
   await expect(row).toContainText('已停用')
   await studentPage.reload()

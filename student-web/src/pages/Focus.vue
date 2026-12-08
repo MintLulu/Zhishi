@@ -61,7 +61,12 @@ const running = computed(() => item.value?.state === 'RUNNING' && !localInterrup
 const visibleState = computed(() => localInterrupted.value && item.value?.state === 'RUNNING' ? 'INTERRUPTED' : item.value?.state || '')
 const kind=computed(()=>item.value?.timerKind||timerKind.value)
 const target=computed(()=>kind.value==='STOPWATCH'?24*60*60_000:(item.value?.goal||minutes.value)*60000*(item.value?.currentRound||1))
-const seconds=computed(()=>item.value?.onBreak?Math.ceil(availableRest.value/1000):kind.value==='STOPWATCH'?Math.floor(display.value/1000):Math.max(0,(target.value-Math.floor(display.value/1000)*1000)/1000))
+const seconds=computed(()=>{
+  if(!item.value) return timerKind.value==='STOPWATCH'?0:Math.max(0,Number(minutes.value)||0)*60
+  if(item.value.onBreak) return Math.ceil(availableRest.value/1000)
+  if(kind.value==='STOPWATCH') return Math.floor(display.value/1000)
+  return Math.max(0,(target.value-Math.floor(display.value/1000)*1000)/1000)
+})
 const clock = computed(() => [Math.floor(seconds.value/60),seconds.value%60].map(n=>String(n).padStart(2,'0')).join(':'))
 const progress = computed(()=>item.value && kind.value!=='STOPWATCH' ? Math.min(100,display.value / target.value * 100) : 0)
 const stage = computed(()=>item.value && item.value.mode==='FOCUS' && item.value.state!=='ENDED')
@@ -147,6 +152,9 @@ async function send(action:string,reason='') {
           feedback.value='自习记录已保存'
           stopNoise()
           if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+          item.value=undefined
+          display.value=0
+          emit('minimal',false)
         }
       }
     } catch(e) {
@@ -334,6 +342,7 @@ onDeactivated(() => {
 </script>
 
 <template>
+  <div class="study-focus-page" v-show="onFocusPage">
   <div class="page-title"><div><h1>自习专注</h1><p>设定学习时间，完成后记录这次收获。</p></div><span v-if="item" class="date-chip"><Timer :size="17" /> {{ item.mode==='FOCUS'?'专注模式':'普通模式' }}</span></div>
   <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!item" class="link" @click="load">重试</button></p>
   <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
@@ -411,4 +420,5 @@ onDeactivated(() => {
   <Teleport to="body">
     <a v-if="floating" class="study-floater" href="#focus">自习 {{ clock }}</a>
   </Teleport>
+  </div>
 </template>
