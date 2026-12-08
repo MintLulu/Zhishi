@@ -8,7 +8,6 @@ type Member = { id: string; account: string; displayName: string; role: string; 
 type Progress = { knowledgePointId: string; pointText: string; mastered: number; missed: number; unsure: number; assessed: number }
 type MaterialVersion = { versionId: string; version: number; title: string }
 const roleNames: Record<string, string> = { STUDENT: '学生', TEACHER: '教师', ADMIN: '管理员' }
-const canManageStudents = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
 
 const props = defineProps<{ view: 'members' | 'progress' }>()
 const path = '/admin/classes/' + session.classId
@@ -120,14 +119,6 @@ function load() {
   })
 }
 onMounted(load)
-async function resetMember(member: Member) {
-  if (member.role !== 'STUDENT') return
-  try {
-    await api('/admin/users/'+member.id+'/password','PUT')
-    window.alert('已重置为 12345678，请通知该学生登录后改密。此操作影响该学生全部班级。')
-    load()
-  } catch (cause) { error.value = message(cause) }
-}
 </script>
 
 <template>
@@ -141,8 +132,8 @@ async function resetMember(member: Member) {
     <template v-else-if="view==='members'">
       <p v-if="!members.length" class="empty">暂无班级成员</p>
       <table v-else>
-        <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">加入时间</th><th v-if="canManageStudents" scope="col">操作</th></tr></thead>
-        <tbody><tr v-for="member in members" :key="member.id"><td>{{ member.account }}</td><td>{{ member.displayName }}</td><td>{{ roleNames[member.role] || member.role }}</td><td>{{ member.status==='ACTIVE' ? '已启用' : '已停用' }}</td><td>{{ dateLabel(member.joinedAt) }}</td><td v-if="canManageStudents"><button v-if="member.role==='STUDENT' && member.status==='ACTIVE'" class="link" type="button" @click="resetMember(member)">重置密码</button></td></tr></tbody>
+        <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">加入时间</th></tr></thead>
+        <tbody><tr v-for="member in members" :key="member.id"><td>{{ member.account }}</td><td>{{ member.displayName }}</td><td>{{ roleNames[member.role] || member.role }}</td><td>{{ member.status==='ACTIVE' ? '已启用' : '已停用' }}</td><td>{{ dateLabel(member.joinedAt) }}</td></tr></tbody>
       </table>
     </template>
     <template v-else>

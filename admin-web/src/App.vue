@@ -23,7 +23,6 @@ const loginVisible = ref(false)
 // 密码被重置后的强制改密：弹窗不可关闭，改完才能继续使用后台
 const pwdForced = ref(false)
 const mustChange = computed(() => session.user?.mustChangePassword === true)
-const isAdmin = computed(() => session.user?.role === 'ADMIN')
 // 小眼睛：逐框独立切换明文/密文
 const pwdOldVisible = ref(false)
 const pwdNewVisible = ref(false)
@@ -108,16 +107,6 @@ async function copyJoinCode() {
   copiedTimer = setTimeout(() => { copied.value = false; copiedTimer = undefined }, 1600)
 }
 
-async function resetOwnDefaultPassword() {
-  if (!isAdmin.value) return
-  if (!window.confirm('将自己的密码重置为 12345678，并退出所有登录？')) return
-  try {
-    await api('/admin/me/password', 'PUT')
-    window.alert('已重置为 12345678，请重新登录并立即改密。')
-    await logout()
-  } catch (cause) { error.value = message(cause) }
-}
-
 function openPasswordDialog() {
   pwdOld.value = pwdNew.value = pwdConfirm.value = ''
   pwdError.value = ''
@@ -181,7 +170,6 @@ onUnmounted(() => {
             <Hash :size="14" /><span>入班码</span><strong>{{ copied ? '已复制 ✓' : currentClass.joinCode }}</strong>
           </button>
           <button class="icon-button" title="修改密码" aria-label="修改密码" @click="openPasswordDialog"><KeyRound :size="18" /></button>
-          <button v-if="isAdmin" class="icon-button" title="重置我的密码为默认" aria-label="重置我的密码为默认" @click="resetOwnDefaultPassword"><KeyRound :size="18" /></button>
           <button class="icon-button" title="退出登录" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
           <a class="icon-button" :href="studentUrl" title="前往学生端" aria-label="前往学生端"><ExternalLink :size="18" /></a>
         </template>
