@@ -34,10 +34,10 @@ public class Admin {
     @GetMapping("/classes")
     public Object classes() {
         String role=viewer().role();
-        if ("SUPER_ADMIN".equals(role))
-            return db.list("SELECT id,name,class_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
         if ("ADMIN".equals(role))
-            // 普通管理员只看到被分配的班级（多对多授权见 admin_class 表）
+            return db.list("SELECT id,name,class_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+        if ("TEACHER".equals(role))
+            // 普通管理员（教师档）只看到被分配的班级（多对多授权见 admin_class 表）
             return db.list("""
                 SELECT c.id,c.name,c.class_code AS joinCode FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
                 WHERE ac.admin_id=? AND c.status='ACTIVE' ORDER BY c.name,c.id
@@ -146,14 +146,14 @@ public class Admin {
         return ok();
     }
 
-    // ===== 角色判定：SUPER_ADMIN 全量、ADMIN 按分配、TEACHER/STUDENT 按成员 =====
+    // ===== 角色判定：ADMIN 全量、TEACHER 按分配、STUDENT 按成员 =====
     private boolean isManager() {
         String role=viewer().role();
-        return "ADMIN".equals(role)||"SUPER_ADMIN".equals(role);
+        return "ADMIN".equals(role)||"TEACHER".equals(role);
     }
 
     private void requireSuper() {
-        if (!"SUPER_ADMIN".equals(viewer().role())) throw forbidden("仅超级管理员可执行此操作");
+        if (!"ADMIN".equals(viewer().role())) throw forbidden("仅超级管理员可执行此操作");
     }
 
     // ===== 超级管理员：普通管理员账号与班级分配 =====
@@ -175,7 +175,7 @@ public class Admin {
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,
                 a.status='ACTIVE' AS enabled,a.must_change_password AS mustChangePassword,
                 a.created_at AS createdAt
-            FROM app_user a WHERE a.role IN ('ADMIN','SUPER_ADMIN') ORDER BY a.created_at,a.id
+            FROM app_user a WHERE a.role IN ('ADMIN','TEACHER') ORDER BY a.created_at,a.id
             """).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 row.put("classNames",assignedNames.getOrDefault(""+row.get("id"),List.of()));
@@ -192,7 +192,7 @@ public class Admin {
         String displayName=str(input,"displayName",80,true);
         String id=UUID.randomUUID().toString();
         try {
-            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'ADMIN','ACTIVE',TRUE)",
+            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'TEACHER','ACTIVE',TRUE)",
                 id,Tokens.accountNorm(account),displayName,passwords.encode(RESET_PASSWORD));
         } catch (DataIntegrityViolationException e) {
             throw conflict("账号已存在，请换一个账号名");
@@ -206,14 +206,14 @@ public class Admin {
     @Transactional
     public Object updateAdmin(@PathVariable String id,@RequestBody Map<String,Object> input) {
         requireSuper();
-        var target=db.row("SELECT id,role,status FROM app_user WHERE id=? AND role IN ('ADMIN','SUPER_ADMIN') FOR UPDATE",id);
+        var target=db.row("SELECT id,role,status FROM app_user WHERE id=? AND role IN ('ADMIN','TEACHER') FOR UPDATE",id);
         boolean changed=false;
         if (input.get("displayName") instanceof String name && !name.isBlank()) {
             db.run("UPDATE app_user SET display_name=? WHERE id=?",str(input,"displayName",80,true),id);
             changed=true;
         }
         if (input.get("enabled") instanceof Boolean enabled) {
-            if ("SUPER_ADMIN".equals(target.get("role"))) throw forbidden("不能停用超级管理员");
+            if ("ADMIN".equals(target.get("role"))) throw forbidden("不能停用超级管理员");
             if (id.equals(viewer().id())) throw bad("不能停用自己的账号");
             String status=enabled?"ACTIVE":"DISABLED";
             if (!status.equals(target.get("status"))) {
@@ -235,7 +235,7 @@ public class Admin {
     @Transactional
     public Object resetAdminPassword(@PathVariable String id) {
         requireSuper();
-        db.row("SELECT id FROM app_user WHERE id=? AND role='ADMIN' AND status='ACTIVE' FOR UPDATE",id);
+        db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status='ACTIVE' FOR UPDATE",id);
         db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
             passwords.encode(RESET_PASSWORD),id);
         db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
@@ -249,7 +249,7 @@ public class Admin {
     @Transactional
     public Object assignClasses(@PathVariable String id,@RequestBody Map<String,Object> input) {
         requireSuper();
-        db.row("SELECT id FROM app_user WHERE id=? AND role='ADMIN' FOR UPDATE",id);
+        db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' FOR UPDATE",id);
         if (!(input.get("classIds") instanceof List<?> rawList)) throw bad("请指定要分配的班级列表");
         List<String> classIds=rawList.stream().map(String::valueOf).map(String::strip)
             .filter(item->!item.isEmpty()).distinct().toList();

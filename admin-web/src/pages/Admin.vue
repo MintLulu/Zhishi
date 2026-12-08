@@ -30,15 +30,15 @@ const tabsAll:{id:string;label:string;superOnly?:boolean}[] = [
   { id: 'audit', label: '操作审计', superOnly: true },
   { id: 'classes', label: '班级设置', superOnly: true },
 ]
-const isSuper = computed(() => session.user?.role === 'SUPER_ADMIN')
-const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'SUPER_ADMIN')
+const isSuper = computed(() => session.user?.role === 'ADMIN')
+const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
 // superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责；普通管理员只管被分配班级的学生
 const tabs = computed(() => tabsAll.filter(item =>
   (!item.superOnly || isSuper.value) && (session.classId || item.id === 'classes')))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', ADMIN_CREATE:'新增管理员', ADMIN_UPDATE:'更新管理员', ADMIN_PASSWORD_RESET:'重置管理员密码', ADMIN_CLASS_ASSIGN:'分配管理班级', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
-type AdminAccount = {id:string;account:string;displayName:string;role:'ADMIN'|'SUPER_ADMIN';enabled:boolean;mustChangePassword:boolean;classNames?:string[];classIds?:string[];createdAt:string}
+type AdminAccount = {id:string;account:string;displayName:string;role:'ADMIN'|'TEACHER';enabled:boolean;mustChangePassword:boolean;classNames?:string[];classIds?:string[];createdAt:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string;className?:string}
 const tab=ref(session.classId ? 'stats' : 'classes')
@@ -431,16 +431,16 @@ onMounted(()=>load())
           <div class="filters"><ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable /><select v-model="adminStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select></div>
           <ElTable :data="shownAdmins" empty-text="未找到符合条件的管理员" stripe>
             <ElTableColumn prop="account" label="账号" min-width="140" /><ElTableColumn prop="displayName" label="显示名" min-width="130" />
-            <ElTableColumn label="角色" min-width="110"><template #default="{row}"><ElTag :type="row.role==='SUPER_ADMIN'?'danger':'info'">{{ row.role==='SUPER_ADMIN'?'超级管理员':'普通管理员' }}</ElTag></template></ElTableColumn>
+            <ElTableColumn label="角色" min-width="110"><template #default="{row}"><ElTag :type="row.role==='ADMIN'?'danger':'info'">{{ row.role==='ADMIN'?'超级管理员':'普通管理员' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="状态" min-width="130"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag><ElTag v-if="row.mustChangePassword" type="warning">待改密</ElTag></template></ElTableColumn>
             <ElTableColumn label="创建时间" min-width="140"><template #default="{row}">{{ dateLabel(row.createdAt) }}</template></ElTableColumn>
             <ElTableColumn label="管理班级" min-width="180"><template #default="{row}">
-              <span v-if="row.role==='SUPER_ADMIN'" class="muted">全部班级</span>
+              <span v-if="row.role==='ADMIN'" class="muted">全部班级</span>
               <span v-else-if="row.classNames?.length">{{ row.classNames.join('、') }}</span>
               <ElTag v-else type="info">未分配</ElTag>
             </template></ElTableColumn>
             <ElTableColumn label="操作" min-width="270"><template #default="{row}">
-              <template v-if="row.role==='ADMIN'">
+              <template v-if="row.role==='TEACHER'">
                 <ElButton link type="primary" @click="renameDraft={kind:'admin',id:row.id,value:row.displayName}">改名</ElButton>
                 <ElButton link type="primary" @click="openAssign(row)">分配班级</ElButton>
                 <ElButton link :type="row.enabled?'danger':'primary'" @click="toggleAdmin(row)">{{ row.enabled?'停用':'恢复' }}</ElButton>

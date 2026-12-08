@@ -403,7 +403,7 @@ public class Circle {
                     p.owner_id=i.owner_id AND p.class_id=?
                     AND (
                         %s
-                        OR (? IN ('ADMIN','SUPER_ADMIN','TEACHER') AND (
+                        OR (? IN ('ADMIN','TEACHER') AND (
                             p.state='ACTIVE'
                             OR (p.state='DELETED' AND (
                                 EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')

@@ -187,7 +187,7 @@ onUnmounted(() => {
         <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
       </form>
     </main>
-    <Admin v-else-if="session.classId || ['ADMIN','SUPER_ADMIN'].includes(session.user.role)" :key="session.classId" :error="error" />
+    <Admin v-else-if="session.classId || ['ADMIN','TEACHER'].includes(session.user.role)" :key="session.classId" :error="error" />
     <main v-else class="login-page">
       <section class="panel">
         <h1>选择班级</h1>

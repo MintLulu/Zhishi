@@ -35,15 +35,22 @@ public class ClassScope implements WebMvcConfigurer {
 
     private Optional<String> membership(CurrentUser user, String id) {
         if (id == null || id.isBlank()) return Optional.empty();
-        if ("SUPER_ADMIN".equals(user.role()))
+        if ("ADMIN".equals(user.role())) {
             return db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE'", id)
                 .map(row -> (String) row.get("id"));
-        if ("ADMIN".equals(user.role()))
-            // 普通管理员按 admin_class 分配访问班级（超管分配，见 Admin.assignClasses）
+        }
+        if ("TEACHER".equals(user.role())) {
+            Optional<String> taught = db.find("""
+                SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
+                WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
+                """, id, user.id()).map(row -> (String) row.get("id"));
+            if (taught.isPresent()) return taught;
+            // 普通管理员（教师档）还可访问被分配管理的班级（admin_class 多对多授权）
             return db.find("""
                 SELECT c.id FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
-                WHERE c.id=? AND c.status='ACTIVE' AND ac.admin_id=?
-                """, id, user.id()).map(row -> (String) row.get("id"));
+                WHERE ac.admin_id=? AND c.id=? AND c.status='ACTIVE'
+                """, user.id(), id).map(row -> (String) row.get("id"));
+        }
         return db.find("""
             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
             WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
@@ -74,19 +81,13 @@ public class ClassScope implements WebMvcConfigurer {
                     request.setAttribute(SCOPE, selected);
                     return true;
                 }
-                var first = switch (user.role()) {
-                    case "SUPER_ADMIN" -> db.find(
-                        "SELECT id FROM school_class WHERE status='ACTIVE' ORDER BY created_at,id LIMIT 1");
-                    case "ADMIN" -> db.find("""
-                        SELECT c.id FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
-                        WHERE ac.admin_id=? AND c.status='ACTIVE' ORDER BY c.name,c.id LIMIT 1
-                        """, user.id());
-                    default -> db.find("""
+                var first = "ADMIN".equals(user.role())
+                    ? db.find("SELECT id FROM school_class WHERE status='ACTIVE' ORDER BY created_at,id LIMIT 1")
+                    : db.find("""
                         SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
                         WHERE m.user_id=? AND m.state='ACTIVE' AND c.status='ACTIVE'
                         ORDER BY m.joined_at,c.id LIMIT 1
                         """, user.id());
-                };
                 first.ifPresent(row -> request.setAttribute(SCOPE, row.get("id")));
                 return true;
             }
