@@ -373,23 +373,3 @@ html[data-theme=dark] .workspace .timer-panel[data-ambient="FOREST"] .timer-stag
 html[data-theme=dark] .workspace .weak-count strong, html[data-theme=dark] .workspace .c-unsure { color: #ffd288; }
 html[data-theme=dark] .workspace .c-mastered { color: #86e3c7; }
 html[data-theme=dark] .workspace .c-missed { color: #ffadbc; }
-
-.mode-tabs { display:flex; gap:8px; margin: 4px 0 12px; }
-.mode-tabs button {
-  flex:1; min-height:44px; border:1px solid var(--glass-border); border-radius:12px;
-  background: var(--soft); color: var(--secondary-ink); font-weight:650;
-}
-.mode-tabs button.chosen { background: rgba(11,112,106,.12); color:#095c57; border-color: rgba(11,112,106,.28); }
-.start-sticky {
-  position: sticky; bottom: 12px; z-index: 6; width:100%; min-height:48px; font-size:15px;
-  box-shadow: 0 8px 24px rgba(11,112,106,.28);
-}
-.settings-entry { width:100%; min-height:48px; margin: 8px 0 24px; font-size:15px; }
-.day-group { border-bottom:1px solid var(--line); }
-.day-head {
-  display:grid; gap:8px; width:100%; text-align:left; padding:12px 0; background:transparent; border:0; color:inherit;
-}
-.day-head small { display:block; color:var(--muted); font-weight:500; }
-.day-bar { display:block; height:6px; border-radius:99px; background: rgba(11,112,106,.12); overflow:hidden; }
-.day-bar i { display:block; height:100%; background: var(--primary); border-radius:99px; }
-.day-list { padding-bottom:8px; }

@@ -17,13 +17,6 @@ export async function api<T = unknown>(request: APIRequestContext, path: string,
   expect(result.code).toBe('OK')
   return result.data
 }
-export async function submitRegisterThenLogin(page: Page, password: string) {
-  await page.getByRole('button', { name: '注册', exact: true }).click()
-  await expect(page.getByText('注册成功，请登录')).toBeVisible()
-  await page.getByLabel('密码', { exact: true }).fill(password)
-  await page.getByRole('button', { name: '登录', exact: true }).click()
-}
-
 export async function joinClass(page: Page) {
   await page.getByLabel('班级码', {exact: true}).fill(fixture('TEST_CLASS_JOIN_CODE'))
   const response = page.waitForResponse(result => result.url().endsWith('/api/v1/classes/join') && result.request().method() === 'POST')
