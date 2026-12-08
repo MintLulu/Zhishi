@@ -20,12 +20,25 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
   await page.getByRole('link',{name:'学习圈子',exact:true}).click()
   await page.getByLabel('筛选课程').fill(course)
   await page.getByRole('button',{name:'搜索'}).click()
-  const card=page.locator('article').filter({hasText:'复习验收标准'})
+  const card=page.locator('article').filter({hasText:'复习验收标准'}).filter({hasText:course})
   await expect(card).toBeVisible()
   await card.getByRole('button',{name:'点赞 0'}).click()
   await expect(card.getByRole('button',{name:'已点赞 1'})).toBeVisible()
+  let releaseBookmark!:()=>void
+  let bookmarkStarted!:()=>void
+  const bookmarkGate=new Promise<void>(resolve=>{releaseBookmark=resolve})
+  const bookmarkRequested=new Promise<void>(resolve=>{bookmarkStarted=resolve})
+  await page.route('**/posts/'+post+'/bookmark',async route=>{
+    bookmarkStarted()
+    await bookmarkGate
+    await route.continue()
+  })
   await card.getByRole('button',{name:'收藏',exact:true}).click()
+  await bookmarkRequested
+  const bookmarksLoaded=page.waitForResponse(response=>response.url().includes('bookmarked=true') && response.request().method()==='GET')
   await page.getByRole('button',{name:'我的收藏'}).click()
+  await bookmarksLoaded
+  releaseBookmark()
   await expect(card).toBeVisible()
   await card.getByRole('button',{name:'0 条评论'}).click()
   const dialogue=page.getByRole('dialog',{name:'成果详情'})

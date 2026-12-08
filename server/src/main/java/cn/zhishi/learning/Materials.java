@@ -61,7 +61,7 @@ public class Materials {
     }
 
     private List<Map<String,Object>> classMaterials(String classId, String sourceType, boolean archived, String course, boolean management) {
-        var filter=new StringBuilder(" WHERE v.id=m.current_version_id ");
+        var filter=new StringBuilder(" WHERE v.id=m.current_version_id AND m.state<>'DELETED' ");
         var arguments=new ArrayList<Object>();
         if (classId == null) {
             filter.append(" AND m.owner_id=? ");

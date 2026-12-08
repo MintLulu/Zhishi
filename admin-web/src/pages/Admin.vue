@@ -14,6 +14,7 @@ import ActivityChart from '../components/ActivityChart.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
+import GlobalMaterials from '../components/GlobalMaterials.vue'
 defineProps<{error?:string}>()
 const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
   { id: 'stats', label: '数据概览' },
@@ -27,10 +28,11 @@ const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
   { id: 'classroom', label: '班级与任务' },
   { id: 'audit', label: '操作审计' },
   { id: 'classes', label: '班级设置', adminOnly: true },
+  { id: 'global-materials', label: '全局材料管理', adminOnly: true },
 ]
 const isAdmin = computed(() => session.user?.role === 'ADMIN')
 const tabs = computed(() => tabsAll.filter(item =>
-  (!item.adminOnly || isAdmin.value) && (session.classId || item.id === 'classes')))
+  (!item.adminOnly || isAdmin.value) && (session.classId || item.id === 'classes' || item.id === 'global-materials')))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
@@ -335,7 +337,7 @@ onMounted(()=>load())
 <template>
   <main class="admin-workspace">
     <section class="heading">
-      <div><p class="eyebrow">课程空间 / {{ session.classes.find(item => item.id === session.classId)?.name }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
+      <div><p class="eyebrow">{{ tab==='global-materials'?'高级设置 / 系统范围':'课程空间 / '+(session.classes.find(item => item.id === session.classId)?.name||'') }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
       <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
     </section>
     <nav class="tabs" aria-label="管理模块">
@@ -368,6 +370,7 @@ onMounted(()=>load())
         <AdminSocial v-else-if="tab==='reports'||tab==='class'" :key="tab" :view="tab" @open-post="open" />
         <AdminClassroom v-else-if="tab==='classroom'" />
         <ClassRecords v-else-if="tab==='members'||tab==='progress'" :key="tab" :view="tab" />
+        <GlobalMaterials v-else-if="tab==='global-materials' && isAdmin" />
         <section v-else-if="tab==='classes'" class="panel table-panel">
           <div class="section-head"><h2>班级设置</h2><ElButton type="primary" @click="classDraft={name:'',joinCode:''}">＋ 新增班级</ElButton></div>
           <div class="filters"><ElInput v-model="classFilter" placeholder="搜索班级名称" clearable /><select v-model="classStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ACTIVE">开放中</option><option value="DISABLED">已禁用</option></select></div>

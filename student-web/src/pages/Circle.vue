@@ -166,7 +166,7 @@ async function mark(post:CirclePost,kind:'likes'|'bookmark') {
     const result=await api<Partial<CirclePost>>('/posts/'+post.id+'/'+kind,'PUT',{enabled:kind==='likes'?!post.liked:!post.saved})
     if(detail.value?.id===post.id)Object.assign(detail.value,result)
     for(const item of posts.value)if(item.id===post.id)Object.assign(item,result)
-    if(mode.value==='bookmarks' && kind==='bookmark' && !result.saved)posts.value=posts.value.filter(item=>item.id!==post.id)
+    if(mode.value==='bookmarks' && kind==='bookmark')await load()
   } catch(e) { error.value=message(e);modalError.value=error.value }
   finally {markers.value.delete(post.id)}
 }
