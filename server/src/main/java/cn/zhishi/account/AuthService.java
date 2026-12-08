@@ -61,15 +61,12 @@ public class AuthService {
         }
         var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=?", account);
         boolean matches = passwords.matches(password, row.map(r -> "" + r.get("password_hash")).orElse(dummy));
-        if (!matches || row.isEmpty() || !"ACTIVE".equals(row.get().get("status"))) {
-            throw unauthenticated("INVALID_CREDENTIALS", "账号或密码错误");
-        }
+        LoginRules.requireActive(matches, row.isPresent(), row.map(r -> "" + r.get("status")).orElse(""));
         String userId = "" + row.get().get("id");
         return tx.execute(status -> {
             var active = db.find("SELECT id,status FROM app_user WHERE id=?", userId);
-            if (active.isEmpty() || !"ACTIVE".equals(active.get().get("status"))) {
-                throw unauthenticated("INVALID_CREDENTIALS", "账号或密码错误");
-            }
+            LoginRules.requireActive(true, active.isPresent(),
+                active.map(r -> "" + r.get("status")).orElse(""));
             return issue(userId);
         });
     }
@@ -125,10 +122,7 @@ public class AuthService {
         if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
             throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
         }
-        String newPassword=raw(input,"newPassword");
-        if (newPassword.length()<8 || newPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
-            throw bad("新密码至少 8 个字符，UTF-8 编码最多 72 字节");
-        }
+        String newPassword=PasswordRules.chosen(raw(input,"newPassword"));
         if (input.get("confirmPassword") instanceof String confirm && !newPassword.equals(confirm)) {
             throw bad("两次输入的新密码不一致");
         }
@@ -172,9 +166,7 @@ public class AuthService {
     }
 
     private static String password(Map<String, Object> input) {
-        String value = raw(input, "password");
-        if (value.length() < 8 || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) throw validation("password", "至少 8 个字符，最长 72 字节");
-        return value;
+        return PasswordRules.chosen(raw(input, "password"));
     }
 
     private static String raw(Map<String, Object> input, String field) {

@@ -35,6 +35,7 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
+  ACCOUNT_DISABLED: '账号已停用，无法登录',
   WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
   PASSWORD_CHANGE_REQUIRED: '密码已被重置，请先设置新密码',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
