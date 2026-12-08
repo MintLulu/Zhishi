@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { adminLogin, api, completeRecitation, createMaterial, joinClass, studentHeaders } from './fixtures'
+import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, joinClass, studentHeaders } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
@@ -202,6 +202,7 @@ test('管理端 · 材料维护、停用与恢复、审计', async ({page,browse
   await expect(postRow).toContainText('已下架')
   const publicRead=await studentPage.request.get('/api/v1/posts/'+published.id,{headers:student.headers})
   expect(publicRead.status()).toBe(404)
+  await adminExitClass(page)
   await page.getByRole('button',{name:'操作审计'}).click()
   await expect(page.getByRole('row').filter({hasText:'验收成果治理'}).first()).toBeVisible()
   await studentPage.close()

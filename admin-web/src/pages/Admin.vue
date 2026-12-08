@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import { BookOpen, MessageSquare, Search, Users } from 'lucide-vue-next'
-import { api, dateLabel, message, session, loadClasses, type Page } from '../api/client'
+import { api, dateLabel, message, session, loadClasses, selectClass, type Page } from '../api/client'
+import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
 import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
@@ -16,7 +17,7 @@ import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
 import GlobalMaterials from '../components/GlobalMaterials.vue'
 defineProps<{error?:string}>()
-const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
+const tabsAll:{id:string;label:string;superOnly?:boolean;teacherOnly?:boolean}[] = [
   { id: 'stats', label: '数据概览' },
   { id: 'materials', label: '材料管理' },
   { id: 'progress', label: '知识点掌握' },
@@ -26,32 +27,46 @@ const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
   { id: 'reports', label: '举报治理' },
   { id: 'class', label: '班级运营' },
   { id: 'classroom', label: '班级与任务' },
-  { id: 'audit', label: '操作审计' },
-  { id: 'classes', label: '班级设置', adminOnly: true },
-  { id: 'global-materials', label: '全局材料管理', adminOnly: true },
+  { id: 'admins', label: '管理员管理', superOnly: true },
+  { id: 'audit', label: '操作审计', superOnly: true },
+  { id: 'classes', label: '班级设置', superOnly: true },
+  { id: 'global-materials', label: '全局材料管理', superOnly: true },
+  { id: 'joincode', label: '班级设置', teacherOnly: true },
 ]
-const isAdmin = computed(() => session.user?.role === 'ADMIN')
+const isSuper = computed(() => session.user?.role === 'ADMIN')
+const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
+// superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责
+// 全局三项只在超管的「全局视图」出现；进入班级后的视图与普通管理员一致（仅班级页签），退出走「返回全局」按钮
+// 普通管理员在班级视图里额外有裁剪版「班级设置」（仅重置本班入班码），新建/改名/禁用班级为超管专属
 const tabs = computed(() => tabsAll.filter(item =>
-  (!item.adminOnly || isAdmin.value) && (session.classId || item.id === 'classes' || item.id === 'global-materials')))
+  item.superOnly ? (isSuper.value && !session.classId)
+    : item.teacherOnly ? (session.user?.role === 'TEACHER' && !!session.classId)
+    : !!session.classId))
+const currentClassName=computed(()=>session.classes.find(item=>item.id===session.classId)?.name||'')
+const currentJoinCode=computed(()=>session.classes.find(item=>item.id===session.classId)?.joinCode||'')
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
-const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
+const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', ADMIN_CREATE:'新增管理员', ADMIN_UPDATE:'更新管理员', ADMIN_PASSWORD_RESET:'重置管理员密码', ADMIN_CLASS_ASSIGN:'分配管理班级', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
+type AdminAccount = {id:string;account:string;displayName:string;role:'ADMIN'|'TEACHER';enabled:boolean;mustChangePassword:boolean;classNames?:string[];classIds?:string[];createdAt:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
-type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
-const tab=ref(session.classId ? 'stats' : 'classes')
+type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string;className?:string}
+// 进入页面：已选班 → 班级概览；超管未选班 → 全局管理员视图；普通管理员未被分配班级 → 空态（无任何班级设置入口）
+const tab=ref(session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'admins' : ''))
 const stats=ref<Record<string,number>>({})
 const activity=ref<ClassActivity>()
 const period=ref(7)
 const users=ref<Student[]>([])
+const admins=ref<AdminAccount[]>([])
+const adminDraft=ref<{account:string;displayName:string}|null|undefined>(null)
 const classRows=ref<ClassRow[]>([])
 const classDraft=ref<{name:string;joinCode:string}|null|undefined>(null)
-const renameDraft=ref<{id:string;value:string}|null|undefined>(null)
+const renameDraft=ref<{kind:'admin'|'class';id:string;value:string}|null|undefined>(null)
 const materials=ref<Material[]>([])
 const posts=ref<Post[]>([])
 const audit=ref<Audit[]>([])
 const filter=ref('')
 const courseFilter=ref('')
-// 本地筛选：用户按状态、班级按名称与状态（数据本就全量加载，无需新接口）
+// 本地筛选：用户/管理员按状态，班级按名称与状态（数据本就全量加载，无需新接口）
 const userStatus=ref<'ALL'|'ON'|'OFF'>('ALL')
 const shownUsers=computed(()=>users.value.filter(row=>userStatus.value==='ALL'||(userStatus.value==='ON')===row.enabled))
 const classFilter=ref('')
@@ -59,6 +74,14 @@ const classStatus=ref<'ALL'|'ACTIVE'|'DISABLED'>('ALL')
 const shownClasses=computed(()=>classRows.value.filter(row=>
   (!classFilter.value||row.name.toLowerCase().includes(classFilter.value.toLowerCase()))&&
   (classStatus.value==='ALL'||(row.status||'ACTIVE')===classStatus.value)))
+const adminFilter=ref('')
+const adminStatus=ref<'ALL'|'ON'|'OFF'>('ALL')
+const adminClassFilter=ref<'ALL'|'NONE'|string>('ALL')
+const shownAdmins=computed(()=>admins.value.filter(row=>
+  (!adminFilter.value||row.account.toLowerCase().includes(adminFilter.value.toLowerCase())||row.displayName.toLowerCase().includes(adminFilter.value.toLowerCase()))&&
+  (adminStatus.value==='ALL'||(adminStatus.value==='ON')===row.enabled)&&
+  (adminClassFilter.value==='ALL'||
+    (adminClassFilter.value==='NONE' ? row.role==='TEACHER' && !row.classIds?.length : row.role==='ADMIN' || row.classIds?.includes(adminClassFilter.value)))))
 const fault=ref('')
 const modalError=ref('')
 const notice=ref('')
@@ -139,6 +162,13 @@ async function load(next=tab.value) {
         if(version===loadVersion)posts.value=result
         break
       }
+      case 'admins': {
+        const [result,cls]=await Promise.all([
+          api<AdminAccount[]>('/admin/admins'),api<ClassRow[]>('/admin/classes/all'),
+        ])
+        if(version===loadVersion){admins.value=result;classRows.value=cls}
+        break
+      }
       case 'audit': {
         const result=await api<Audit[]>('/admin/audit')
         if(version===loadVersion)audit.value=result
@@ -180,11 +210,70 @@ async function toggleStudent(row:Student) {
     await load('users')
   })
 }
+// ===== 重置类操作统一先弹确认框再执行（重置入班码/重置密码均不可静默执行）=====
+type ResetRequest={title:string;detail:string;run:()=>Promise<void>}
+const resetConfirm=ref<ResetRequest|null>(null)
+function askReset(title:string,detail:string,run:()=>Promise<void>){ resetConfirm.value={title,detail,run};modalError.value='' }
+async function doReset() {
+  if(!resetConfirm.value)return
+  const work=resetConfirm.value.run
+  resetConfirm.value=null
+  busy.value=true
+  try{await work()}
+  catch(e){flash('操作失败：'+message(e))}
+  finally{busy.value=false}
+}
 async function resetStudentPwd(row:Student) {
-  await act(async()=>{
+  askReset('重置学生密码','确认将该学生的密码重置为默认密码 12345678？重置后对方当前登录会话将全部失效，需用默认密码重新登录。',async()=>{
     await api('/admin/users/'+row.id+'/password','PUT')
     window.alert('重置成功！该账号的密码已重置为默认密码：12345678\n请通知对方立即用默认密码登录，并按页面提示设置新密码。')
     await load('users')
+  })
+}
+
+// ===== 超管：管理员账号与班级分配 =====
+async function createAdmin() {
+  if(!adminDraft.value)return
+  const draft=adminDraft.value
+  await act(async()=>{
+    const result=await api<{initialPassword:string}>('/admin/admins','POST',{account:draft.account,displayName:draft.displayName})
+    adminDraft.value=null
+    window.alert('管理员创建成功！\n账号：'+draft.account+'\n初始密码：'+result.initialPassword+'\n请通知对方立即登录并修改密码。')
+    await load('admins')
+  })
+}
+async function toggleAdmin(row:AdminAccount) {
+  await act(async()=>{
+    await api('/admin/admins/'+row.id,'PUT',{enabled:!row.enabled,reason:row.enabled?'超管停用管理员账号':'超管恢复管理员账号'})
+    flash('操作已保存至审计记录')
+    await load('admins')
+  })
+}
+async function resetAdminPwd(row:AdminAccount) {
+  askReset('重置管理员密码',`确认将管理员 ${row.displayName}（${row.account}）的密码重置为默认密码 12345678？重置后对方当前登录会话将全部失效。`,async()=>{
+    await api('/admin/admins/'+row.id+'/password','PUT')
+    window.alert('重置成功！该管理员账号的密码已重置为默认密码：12345678\n请通知对方立即登录并修改密码。')
+    await load('admins')
+  })
+}
+// 超管为普通管理员分配可管理的班级（多对多勾选）
+const assignDraft=ref<{id:string;account:string;selected:string[]}|null|undefined>(null)
+const assignClassRows=ref<ClassRow[]>([])
+async function openAssign(row:AdminAccount) {
+  modalError.value=''
+  try {
+    assignClassRows.value=await api<ClassRow[]>('/admin/classes/all')
+    assignDraft.value={id:row.id,account:row.account,selected:[...(row.classIds||[])]}
+  } catch(e){fault.value=message(e)}
+}
+async function saveAssign() {
+  if(!assignDraft.value)return
+  const draft=assignDraft.value
+  await act(async()=>{
+    await api('/admin/admins/'+draft.id+'/classes','PUT',{classIds:draft.selected})
+    assignDraft.value=null
+    flash('班级分配已保存并记录审计')
+    await load('admins')
   })
 }
 
@@ -192,11 +281,12 @@ async function saveRename() {
   if(!renameDraft.value)return
   const draft=renameDraft.value
   await act(async()=>{
-    await api('/admin/classes/'+draft.id,'PUT',{name:draft.value})
+    if(draft.kind==='admin') await api('/admin/admins/'+draft.id,'PUT',{displayName:draft.value})
+    else await api('/admin/classes/'+draft.id,'PUT',{name:draft.value})
     renameDraft.value=null
     flash('已保存')
-    await loadClasses(true)
-    await load('classes')
+    if(draft.kind==='class') await loadClasses(true) // 顶栏切换器同步新名称
+    await load(draft.kind==='admin'?'admins':'classes')
   })
 }
 async function createClass() {
@@ -219,17 +309,16 @@ async function toggleClass(row:ClassRow) {
   })
 }
 async function resetJoinCode(row:ClassRow) {
-  await act(async()=>{
+  askReset('重置入班码',`确认重置「${row.name}」的入班码？旧入班码立即失效，已在班级里的同学不受影响，新入班码需重新告知学生。`,async()=>{
     const result=await api<{joinCode:string}>('/admin/classes/'+row.id,'PUT',{resetJoinCode:true,reason:'重置入班码'})
     window.alert('入班码已重置！\n新入班码：'+result.joinCode+'\n旧入班码立即失效，请把新码告知学生。（已在班级里的同学不受影响）')
     await loadClasses(true) // 顶栏展示的入班码同步新码
-    await load('classes')
+    await load(tab.value)
   })
 }
 async function copyText(text:string) {
-  if (!text) return
-  try { await navigator.clipboard.writeText(text); flash('入班码 '+text+' 已复制，可直接转告学生') }
-  catch { flash('复制失败，请手动记录：'+text) }
+  const done=await writeClipboard(text)
+  flash(done?'入班码 '+text+' 已复制，可直接转告学生':'复制失败，请手动记录：'+text)
 }
 function edit(material:Material|null) {
   resetCourseware()
@@ -332,15 +421,22 @@ async function open(id:string) {
   catch(e){fault.value=message(e)}
 }
 onMounted(()=>load())
+
+// 班级设置「详情」进入该班视图（与普通管理员一致）；「返回全局」退出。classId 变化触发 :key 重挂载并按初始 tab 自动加载
+function enterClass(id:string){ selectClass(id) }
+function exitToGlobal(){ selectClass('') }
 </script>
 
 <template>
   <main class="admin-workspace">
     <section class="heading">
-      <div><p class="eyebrow">{{ tab==='global-materials'?'高级设置 / 系统范围':'课程空间 / '+(session.classes.find(item => item.id === session.classId)?.name||'') }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
-      <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
+      <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : (tab==='global-materials' ? '高级设置 / 系统范围' : '管理后台 · 全局') }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
+      <div class="heading-actions">
+        <ElButton v-if="session.classId && session.user?.role==='ADMIN'" @click="exitToGlobal()">返回全局</ElButton>
+        <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
+      </div>
     </section>
-    <nav class="tabs" aria-label="管理模块">
+    <nav v-if="tabs.length" class="tabs" aria-label="管理模块">
       <button v-for="item in tabs" :key="item.id" :class="{selected:tab===item.id}" :aria-current="tab===item.id?'page':undefined" @click="load(item.id)">{{ item.label }}</button>
     </nav>
     <div class="admin-content">
@@ -370,7 +466,32 @@ onMounted(()=>load())
         <AdminSocial v-else-if="tab==='reports'||tab==='class'" :key="tab" :view="tab" @open-post="open" />
         <AdminClassroom v-else-if="tab==='classroom'" />
         <ClassRecords v-else-if="tab==='members'||tab==='progress'" :key="tab" :view="tab" />
-        <GlobalMaterials v-else-if="tab==='global-materials' && isAdmin" />
+        <section v-else-if="tab==='admins'" class="panel table-panel">
+          <div class="section-head"><h2>管理员账号</h2><ElButton type="primary" @click="adminDraft={account:'',displayName:''}">＋ 新增管理员</ElButton></div>
+          <div class="filters"><ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable /><select v-model="adminClassFilter" aria-label="按班级筛选"><option value="ALL">全部班级</option><option v-for="c in classRows" :key="c.id" :value="c.id">{{ c.name }}</option><option value="NONE">未分配</option></select><select v-model="adminStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select></div>
+          <ElTable :data="shownAdmins" empty-text="未找到符合条件的管理员" stripe>
+            <ElTableColumn prop="account" label="账号" min-width="140" /><ElTableColumn prop="displayName" label="显示名" min-width="130" />
+            <ElTableColumn label="角色" min-width="110"><template #default="{row}"><ElTag :type="row.role==='ADMIN'?'danger':'info'">{{ row.role==='ADMIN'?'超级管理员':'普通管理员' }}</ElTag></template></ElTableColumn>
+            <ElTableColumn label="状态" min-width="130"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag><ElTag v-if="row.mustChangePassword" type="warning">待改密</ElTag></template></ElTableColumn>
+            <ElTableColumn label="创建时间" min-width="140"><template #default="{row}">{{ dateLabel(row.createdAt) }}</template></ElTableColumn>
+            <ElTableColumn label="管理班级" min-width="180"><template #default="{row}">
+              <span v-if="row.role==='ADMIN'" class="muted">全部班级</span>
+              <span v-else-if="row.classNames?.length">{{ row.classNames.join('、') }}</span>
+              <ElTag v-else type="info">未分配</ElTag>
+            </template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="270"><template #default="{row}">
+              <template v-if="row.role==='TEACHER'">
+                <ElButton link type="primary" @click="renameDraft={kind:'admin',id:row.id,value:row.displayName}">改名</ElButton>
+                <ElButton link type="primary" @click="openAssign(row)">分配班级</ElButton>
+                <ElButton link :type="row.enabled?'danger':'primary'" @click="toggleAdmin(row)">{{ row.enabled?'停用':'恢复' }}</ElButton>
+                <ElButton link type="warning" @click="resetAdminPwd(row)">重置密码</ElButton>
+              </template>
+              <span v-else class="muted">系统最高权限</span>
+            </template></ElTableColumn>
+          </ElTable>
+          <p class="muted">新增管理员初始密码为 12345678，对方首次登录须立即修改；超级管理员不可停用或重置；通过"分配班级"控制普通管理员可管理的班级，未分配任何班级时对方登录后无可操作班级。</p>
+        </section>
+        <GlobalMaterials v-else-if="tab==='global-materials' && isSuper" />
         <section v-else-if="tab==='classes'" class="panel table-panel">
           <div class="section-head"><h2>班级设置</h2><ElButton type="primary" @click="classDraft={name:'',joinCode:''}">＋ 新增班级</ElButton></div>
           <div class="filters"><ElInput v-model="classFilter" placeholder="搜索班级名称" clearable /><select v-model="classStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ACTIVE">开放中</option><option value="DISABLED">已禁用</option></select></div>
@@ -382,13 +503,27 @@ onMounted(()=>load())
             </template></ElTableColumn>
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.status==='ACTIVE'?'success':'warning'">{{ row.status==='ACTIVE'?'开放中':'已禁用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="创建时间" min-width="140"><template #default="{row}">{{ dateLabel(row.createdAt) }}</template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="200"><template #default="{row}">
-              <ElButton link type="primary" @click="renameDraft={id:row.id,value:row.name}">改名</ElButton>
+            <ElTableColumn label="操作" min-width="240"><template #default="{row}">
+              <ElButton v-if="row.status==='ACTIVE'" link type="primary" @click="enterClass(row.id)">详情</ElButton>
+              <ElButton link type="primary" @click="renameDraft={kind:'class',id:row.id,value:row.name}">改名</ElButton>
               <ElButton link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
               <ElButton link :type="row.status==='ACTIVE'?'danger':'primary'" @click="toggleClass(row)">{{ row.status==='ACTIVE'?'禁用班级':'恢复班级' }}</ElButton>
             </template></ElTableColumn>
           </ElTable>
           <p class="muted">顶栏会显示当前班级的入班码，点击可复制；重置入班码后旧码立即失效，请及时告知学生；禁用班级后该班师生无法继续访问。</p>
+        </section>
+        <section v-else-if="tab==='joincode'" class="panel table-panel">
+          <div class="section-head"><h2>班级设置</h2></div>
+          <p class="muted">这里是「{{ currentClassName }}」的班级设置（普通管理员裁剪版）：仅可重置本班入班码；新增班级、班级改名、禁用班级等操作请联系超级管理员。</p>
+          <div class="filters">
+            <span>当前入班码：<strong>{{ currentJoinCode || '—' }}</strong></span>
+            <ElButton type="warning" @click="resetJoinCode({id:session.classId||'',name:currentClassName,status:'ACTIVE'})">重置入班码</ElButton>
+          </div>
+          <p class="muted">重置后旧入班码立即失效，已在班级里的同学不受影响；新码可从顶栏点击复制，请及时转告学生。</p>
+        </section>
+        <section v-else-if="tab===''" class="panel empty-panel">
+          <h2>暂无可管理的班级</h2>
+          <p class="muted">您尚未被分配管理班级。请联系超级管理员在「管理员管理」中为您分配班级，分配完成后重新登录即可进入班级空间。</p>
         </section>
         <section v-else class="panel table-panel">
           <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><select v-model="userStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
@@ -397,7 +532,7 @@ onMounted(()=>load())
             <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.enabled?'success':'warning'">{{ row.enabled?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="isAdmin" link :type="row.enabled?'danger':'primary'" @click="toggleStudent(row)">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="isAdmin" link type="warning" @click="resetStudentPwd(row)">重置密码</ElButton></template></ElTableColumn>
+            <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="isManager" link :type="row.enabled?'danger':'primary'" @click="toggleStudent(row)">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="isManager" link type="warning" @click="resetStudentPwd(row)">重置密码</ElButton></template></ElTableColumn>
           </ElTable>
           <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
             <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="135"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag> <ElTag v-if="needsPoints(row)" type="warning">{{ row.parseStatus==='AWAITING_CONFIRMATION'?'待确认知识点':'待补知识点' }}</ElTag></template></ElTableColumn>
@@ -410,6 +545,7 @@ onMounted(()=>load())
           </ElTable>
           <ElTable v-else :data="audit" empty-text="暂无审计记录" stripe>
             <ElTableColumn prop="actor" label="管理员" min-width="115" /><ElTableColumn label="操作" min-width="135"><template #default="{row}">{{ actions[row.action] || row.action }}</template></ElTableColumn>
+            <ElTableColumn label="所属班级" min-width="120"><template #default="{row}">{{ row.className || '—' }}</template></ElTableColumn>
             <ElTableColumn prop="target" label="对象编号" min-width="145" show-overflow-tooltip /><ElTableColumn prop="reason" label="原因" min-width="160" /><ElTableColumn label="时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
           </ElTable>
         </section>
@@ -438,10 +574,34 @@ onMounted(()=>load())
   <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation=undefined">
     <form @submit.prevent="perform"><label>操作原因<textarea v-model.trim="reason" required maxlength="500" rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="danger-button" :disabled="busy||!reason">确认{{ confirmation.label }}</button></form>
   </Dialog>
-  <Dialog v-if="renameDraft" title="修改班级名称" @close="renameDraft=undefined">
-    <form @submit.prevent="saveRename"><label>班级名称<input v-model.trim="renameDraft.value" required maxlength="120" /></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存</button></form>
+  <Dialog v-if="resetConfirm" :title="'确认'+resetConfirm.title" @close="resetConfirm=null">
+    <p class="muted" style="margin:0 0 10px">{{ resetConfirm.detail }}</p>
+    <div class="dialog-actions-row">
+      <button type="button" class="secondary" :disabled="busy" @click="resetConfirm=null">取消</button>
+      <button type="button" class="danger-button" :disabled="busy" @click="doReset">确认{{ resetConfirm.title }}</button>
+    </div>
+  </Dialog>
+  <Dialog v-if="renameDraft" :title="renameDraft.kind==='admin'?'修改管理员显示名':'修改班级名称'" @close="renameDraft=undefined">
+    <form @submit.prevent="saveRename"><label>{{ renameDraft.kind==='admin'?'显示名':'班级名称' }}<input v-model.trim="renameDraft.value" required :maxlength="renameDraft.kind==='admin'?80:120" /></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存</button></form>
   </Dialog>
   <Dialog v-if="classDraft" title="新增班级" @close="classDraft=undefined">
     <form @submit.prevent="createClass"><label>班级名称<input v-model.trim="classDraft.name" required maxlength="120" /></label><label>入班码<input v-model.trim="classDraft.joinCode" maxlength="16" placeholder="留空自动生成 8 位码" /></label><p class="muted">创建成功后会弹窗展示入班码，请转告学生。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">创建</button></form>
+  </Dialog>
+  <Dialog v-if="adminDraft" title="新增管理员" @close="adminDraft=undefined">
+    <form @submit.prevent="createAdmin"><label>登录账号<input v-model.trim="adminDraft.account" required maxlength="254" placeholder="对方用它登录管理后台" /></label><label>显示名<input v-model.trim="adminDraft.displayName" required maxlength="80" /></label><p class="muted">创建后初始密码为 12345678，对方首次登录须立即修改；创建后请在"分配班级"里勾选其可管理的班级。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">创建</button></form>
+  </Dialog>
+  <Dialog v-if="assignDraft" :title="'分配管理班级 · '+assignDraft.account" @close="assignDraft=undefined">
+    <form @submit.prevent="saveAssign">
+      <p class="muted">勾选该管理员可管理的班级，可多选；保存后立即生效并记录审计。班级里当前已有的卡片保持原样，取消勾选的班级立即失去权限。</p>
+      <div class="assign-list">
+        <label v-for="item in assignClassRows" :key="item.id" class="assign-row">
+          <input type="checkbox" :value="item.id" v-model="assignDraft.selected" />
+          <span class="assign-name">{{ item.name }}</span>
+          <ElTag v-if="item.status!=='ACTIVE'" type="warning" size="small">已禁用</ElTag>
+        </label>
+      </div>
+      <p v-if="modalError" class="error">{{ modalError }}</p>
+      <button class="primary" :disabled="busy">保存分配</button>
+    </form>
   </Dialog>
 </template>

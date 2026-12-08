@@ -39,6 +39,18 @@ public class ClassScope implements WebMvcConfigurer {
             return db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE'", id)
                 .map(row -> (String) row.get("id"));
         }
+        if ("TEACHER".equals(user.role())) {
+            Optional<String> taught = db.find("""
+                SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
+                WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
+                """, id, user.id()).map(row -> (String) row.get("id"));
+            if (taught.isPresent()) return taught;
+            // 普通管理员（教师档）还可访问被分配管理的班级（admin_class 多对多授权）
+            return db.find("""
+                SELECT c.id FROM school_class c JOIN admin_class ac ON ac.class_id=c.id
+                WHERE ac.admin_id=? AND c.id=? AND c.status='ACTIVE'
+                """, user.id(), id).map(row -> (String) row.get("id"));
+        }
         return db.find("""
             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
             WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
