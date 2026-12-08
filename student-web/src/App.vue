@@ -158,7 +158,7 @@ function switchClass(event: Event) {
         <p>{{ register ? '用一个账号保存你的学习记录。' : '继续你的复述、专注与复习。' }}</p>
         <label v-if="register">昵称<input v-model.trim="login.displayName" required maxlength="80" autocomplete="nickname" /></label>
         <label>账号<input v-model.trim="login.account" required maxlength="254" autocomplete="username" placeholder="学号或邮箱" /></label>
-        <label>密码<input v-model="login.password" required type="password" :maxlength="register ? 25 : 72" :autocomplete="register ? 'new-password' : 'current-password'" :placeholder="register ? '8 至 25 位密码' : '输入密码'" /></label>
+        <label>密码<input v-model="login.password" required type="password" :maxlength="72" :autocomplete="register ? 'new-password' : 'current-password'" :placeholder="register ? '8 至 25 位密码' : '输入密码'" /></label>
         <p v-if="register" class="password-rules">密码要求：{{ passwordHint }}</p>
         <p v-if="session.authNotice && !error" class="notice" role="status">{{ session.authNotice }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>

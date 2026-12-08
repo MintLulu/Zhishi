@@ -6,17 +6,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PasswordRulesTest {
     @Test
-    void acceptsEightToTwentyFiveAllowedSymbols() {
+    void acceptsStoryCharsetAndCiTeacherLength() {
         assertEquals("Ab1!xxxx", PasswordRules.require("Ab1!xxxx"));
         assertEquals(PasswordRules.DEFAULT, PasswordRules.require(PasswordRules.DEFAULT));
-        assertEquals("Pass12.^", PasswordRules.require("Pass12.^"));
+        assertEquals("Ci-Only-Teacher-Password7!", PasswordRules.require("Ci-Only-Teacher-Password7!"));
     }
 
     @Test
-    void rejectsIllegalRegisterPasswords() {
+    void rejectsTooShortOrIllegalChars() {
         var error = assertThrows(ApiSupport.ApiProblem.class, () -> PasswordRules.require("short"));
         assertEquals(400, error.status);
         assertEquals(PasswordRules.HINT, error.getMessage());
+        assertEquals(400, assertThrows(ApiSupport.ApiProblem.class, () -> PasswordRules.require("Abcdefg1#")).status);
     }
 
     @Test
