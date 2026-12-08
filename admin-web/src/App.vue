@@ -165,6 +165,7 @@ onUnmounted(() => {
         <template v-else>
           <span class="role">{{ session.user.displayName }}</span>
           <select v-if="session.classes.length" aria-label="当前班级" :value="session.classId" @change="changeClass">
+            <option v-if="session.user.role === 'ADMIN'" value="">全局视图 · 管理后台</option>
             <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
           <button v-if="currentClass?.joinCode" class="join-code" type="button" :title="'点击复制入班码 '+currentClass.joinCode" @click="copyJoinCode">
