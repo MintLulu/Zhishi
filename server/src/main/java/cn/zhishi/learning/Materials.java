@@ -7,7 +7,6 @@ import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.common.Store;
 import java.sql.Timestamp;
 import java.util.*;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -22,8 +21,7 @@ public class Materials {
         SELECT m.id,COALESCE(m.class_id,m.context_class_id) AS classId,m.created_by AS ownerId,m.source_type AS sourceType,
                CASE WHEN m.class_shared THEN 'CLASS' WHEN m.visibility='PRIVATE' THEN 'OWNER_AND_TEACHERS' ELSE m.visibility END AS visibility,m.state AS materialState,m.current_version_id AS currentVersionId,m.state='ARCHIVED' AS archived,
                u.display_name AS ownerDisplayName, m.created_at AS createdAt,
-               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,
-               COALESCE(v.course_id,m.course_id) AS courseId,c.name AS course,c.course_no AS courseNo,
+               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,c.name AS course,
                v.extracted_text AS content,v.checksum,v.parse_mode AS parseMode,
                v.parse_status AS parseStatus,v.created_at AS created
         FROM material m JOIN material_version v ON v.material_id=m.id
@@ -136,11 +134,11 @@ public class Materials {
         if (!learner && !"CLASS".equals(visibility)) throw bad("班级材料须对班级可见");
         if (learner && classId == null && "CLASS".equals(visibility)) throw bad("请先加入或选择班级");
         String id=uuid();
-        String courseId=selectedCourse(input);
+        String courseId=course(input.containsKey("course") ? str(input,"course",80,false) : "未分类");
         db.run("INSERT INTO material(id,created_by,owner_id,class_id,context_class_id,course_id,title,source_type,visibility,class_shared) VALUES(?,?,?,?,?,?,?,?,?,?)",
             id,user.id(),learner?user.id():null,learner?null:classId,classId,courseId,
             str(input,"title",160,true),source,learner?"PRIVATE":"CLASS",learner && "CLASS".equals(visibility));
-        var created=append(id,1,"未分类",input,courseId);
+        var created=append(id,1,"未分类",input);
         if (!learner) audit(classId,id,"MATERIAL_CREATE","版本 1");
         return created;
     }
@@ -161,21 +159,11 @@ public class Materials {
     private Map<String,Object> next(String id,Map<String,Object> input) {
         editable(id);
         var previous=readable(id,false);
-        String previousCourseId=(String)previous.get("courseId");
-        boolean namingNewCourse=input.containsKey("courseName");
-        String nextCourseId=null;
-        if(!namingNewCourse) {
-            if(input.containsKey("courseId")) nextCourseId=selectedCourse(input);
-            else if(input.containsKey("course")
-                    && !Objects.equals(str(input,"course",80,false),previous.get("course")))
-                nextCourseId=course(str(input,"course",80,false));
-            else nextCourseId=previousCourseId;
-        }
-        if (!namingNewCourse && input.containsKey("expectedVersionId") && input.containsKey("points")
+        if (input.containsKey("expectedVersionId") && input.containsKey("points")
                 && !"AUTO".equals(input.get("parseMode"))
                 && Objects.equals(input.get("title"),previous.get("title"))
                 && Objects.equals(input.get("content"),previous.get("content"))
-                && Objects.equals(nextCourseId,previousCourseId)
+                && Objects.equals(input.getOrDefault("course",previous.get("course")),previous.get("course"))
                 && Objects.equals(input.get("points"),pointRows((String)previous.get("versionId")).stream()
                     .map(point->point.get("pointText")).toList())) return format(previous);
         if (input.containsKey("expectedVersionId")
@@ -183,8 +171,7 @@ public class Materials {
             throw new ApiProblem(409,"VERSION_CONFLICT","请重新载入最新材料版本");
         }
         int number=((Number)previous.get("versionNo")).intValue()+1;
-        if(namingNewCourse) nextCourseId=selectedCourse(input);
-        var revision=append(id,number,(String)previous.get("course"),input,nextCourseId);
+        var revision=append(id,number,(String)previous.get("course"),input);
         if ("TEACHER_CLASS".equals(previous.get("sourceType"))) {
             audit((String)previous.get("classId"),id,"MATERIAL_VERSION","版本 "+number);
         }
@@ -192,15 +179,10 @@ public class Materials {
     }
 
     private Map<String,Object> append(String id,int number,String previousCourse,Map<String,Object> input) {
-        return append(id,number,previousCourse,input,null);
-    }
-
-    private Map<String,Object> append(String id,int number,String previousCourse,Map<String,Object> input,String resolvedCourseId) {
         String title=str(input,"title",160,true);
         String body=str(input,"content",160000,true);
         String mode=input.containsKey("parseMode") ? choice(input,"parseMode","MANUAL","AUTO") : "MANUAL";
         String course=input.containsKey("course") ? str(input,"course",80,false) : previousCourse;
-        String courseId=resolvedCourseId==null?course(course):resolvedCourseId;
         var points=input.containsKey("points") ? strings(input,"points",100,500).stream().distinct().toList() : List.<String>of();
         String status=ParseStatus.READY.name();
         String origin="MANUAL";
@@ -217,12 +199,12 @@ public class Materials {
         db.run("""
             INSERT INTO material_version(id,material_id,version_no,title,extracted_text,checksum,parse_mode,parse_status,created_by,course_id)
             VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,versionId,id,number,title,body,digest(body),mode,status,current().id(),courseId);
+            """,versionId,id,number,title,body,digest(body),mode,status,current().id(),course(course));
         for(int i=0;i<points.size();i++) {
             db.run("INSERT INTO knowledge_point(id,version_id,point_text,position_no,origin) VALUES(?,?,?,?,?)",
                 uuid(),versionId,points.get(i),i+1,origin);
         }
-        db.run("UPDATE material SET current_version_id=?,title=?,course_id=? WHERE id=?",versionId,title,courseId,id);
+        db.run("UPDATE material SET current_version_id=?,title=?,course_id=? WHERE id=?",versionId,title,course(course),id);
         return detail(id);
     }
 
@@ -395,34 +377,6 @@ public class Materials {
         db.run("INSERT INTO course(id,course_no,name,created_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE name=name",
             uuid(),key,title,current().id());
         return (String)db.row("SELECT id FROM course WHERE course_no=?",key).get("id");
-    }
-
-    private String selectedCourse(Map<String,Object> input) {
-        boolean hasId=input.containsKey("courseId");
-        boolean hasName=input.containsKey("courseName");
-        if(hasId && hasName) throw bad("课程 ID 和新课程名称只能选择一项");
-        if(hasId) {
-            String id=identifier(input,"courseId");
-            return (String)db.row("SELECT id FROM course WHERE id=? AND status='ACTIVE'",id).get("id");
-        }
-        if(hasName) return createCourse(str(input,"courseName",120,true));
-
-        // Legacy clients supplied a course name directly; keep their deterministic mapping.
-        return course(input.containsKey("course") ? str(input,"course",80,false) : "未分类");
-    }
-
-    private String createCourse(String name) {
-        for(int attempt=0;attempt<5;attempt++) {
-            String id=uuid();
-            String courseNo=UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT);
-            try {
-                db.run("INSERT INTO course(id,course_no,name,created_by) VALUES(?,?,?,?)",id,courseNo,name,current().id());
-                return id;
-            } catch(DuplicateKeyException collision) {
-                if(attempt==4) throw conflict("生成课程号失败，请重试");
-            }
-        }
-        throw conflict("生成课程号失败，请重试");
     }
 
     private void audit(String classId,String id,String action,String reason) {
