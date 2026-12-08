@@ -182,7 +182,7 @@ onUnmounted(() => {
         <div class="motion-icon"><GraduationCap :size="22" /></div>
         <h1>管理后台登录</h1>
         <label>账号<input v-model.trim="account" required maxlength="254" autocomplete="username" /></label>
-        <label>密码<span class="pwd-field"><input v-model="password" required :type="loginVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><EyeOff v-if="loginVisible" :size="16" /><Eye v-else :size="16" /></button></span></label>
+        <label>密码<span class="pwd-field"><input v-model="password" required :type="loginVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
         <button class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
         <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
@@ -200,13 +200,13 @@ onUnmounted(() => {
       <form @submit.prevent="changePassword">
         <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（或密码刚被管理员重置）：为保障账号安全，请先设置自己的新密码，完成后即可继续使用后台。</p>
         <label>原密码
-          <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入管理员告知的初始密码（默认 12345678）" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><EyeOff v-if="pwdOldVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+          <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入管理员告知的初始密码（默认 12345678）" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><Eye v-if="pwdOldVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
         <label>新密码
-          <span class="pwd-field"><input v-model="pwdNew" required :type="pwdNewVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="pwdNewVisible ? '隐藏新密码' : '显示新密码'" @click="pwdNewVisible = !pwdNewVisible"><EyeOff v-if="pwdNewVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+          <span class="pwd-field"><input v-model="pwdNew" required :type="pwdNewVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="至少 8 个字符" /><button type="button" class="pwd-eye" :aria-label="pwdNewVisible ? '隐藏新密码' : '显示新密码'" @click="pwdNewVisible = !pwdNewVisible"><Eye v-if="pwdNewVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
         <label>确认新密码
-          <span class="pwd-field"><input v-model="pwdConfirm" required :type="pwdConfirmVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="再次输入新密码" /><button type="button" class="pwd-eye" :aria-label="pwdConfirmVisible ? '隐藏确认密码' : '显示确认密码'" @click="pwdConfirmVisible = !pwdConfirmVisible"><EyeOff v-if="pwdConfirmVisible" :size="16" /><Eye v-else :size="16" /></button></span>
+          <span class="pwd-field"><input v-model="pwdConfirm" required :type="pwdConfirmVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="再次输入新密码" /><button type="button" class="pwd-eye" :aria-label="pwdConfirmVisible ? '隐藏确认密码' : '显示确认密码'" @click="pwdConfirmVisible = !pwdConfirmVisible"><Eye v-if="pwdConfirmVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
         <p v-if="pwdError" class="error" role="alert">{{ pwdError }}</p>
         <p v-if="pwdDone" class="pwd-ok" role="status">密码已更新，本设备的登录状态已自动刷新。</p>
