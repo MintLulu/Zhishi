@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { GraduationCap, KeyRound, ExternalLink, LogOut, Eye, EyeOff, Hash } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
 import Dialog from './components/Dialog.vue'
-import { api, loadClasses, logout as endSession, message, revokeToken, session, setUser, signIn, type Session, type UserProfile } from './api/client'
+import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
 import { writeClipboard } from './clipboard'
 
 const account = ref('')
@@ -91,6 +91,11 @@ async function idleLogout() {
   error.value = '长时间未操作，已自动退出登录'
 }
 
+// 仅普通管理员显示班级切换下拉（多班切换）；超管无下拉，进班/出班走「班级设置→详情」与「返回全局」
+function changeClass(event: Event) {
+  selectClass((event.target as HTMLSelectElement).value)
+}
+
 // 顶栏展示管理员可复制的当前班级入班码。
 const currentClass = computed(() => session.classes.find(item => item.id === session.classId))
 const copied = ref<'ok' | 'fail' | null>(null)
@@ -160,6 +165,9 @@ onUnmounted(() => {
         <span v-if="!session.user" class="role">教师 / 管理员</span>
         <template v-else>
           <span class="role">{{ session.user.displayName }}</span>
+          <select v-if="session.user.role === 'TEACHER' && session.classes.length" aria-label="切换班级" :value="session.classId" @change="changeClass">
+            <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
           <button v-if="currentClass?.joinCode" class="join-code" type="button" :title="'点击复制入班码 '+currentClass.joinCode" @click="copyJoinCode">
             <Hash :size="14" /><span>入班码</span><strong>{{ copied ? '已复制 ✓' : currentClass.joinCode }}</strong>
           </button>

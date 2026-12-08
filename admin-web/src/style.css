@@ -44,6 +44,7 @@ button { font: inherit; cursor: pointer; }
 .shell main { max-width: 1180px; margin: 0 auto; padding: 30px 32px 42px; }
 .heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 .heading-actions { display: flex; align-items: center; gap: 10px; }
+.dialog-actions-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 .eyebrow { margin: 0 0 6px; color: var(--muted); font-size: 12px; letter-spacing: .04em; }
 .heading h1 { margin: 0; font-size: 26px; font-weight: 720; letter-spacing: -.025em; }
 

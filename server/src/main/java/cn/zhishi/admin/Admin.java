@@ -297,7 +297,11 @@ public class Admin {
     @PutMapping("/classes/{classId}")
     @Transactional
     public Object updateClass(@PathVariable String classId,@RequestBody Map<String,Object> input) {
-        requireSuper();
+        // 入班码重置下放：纯重置请求（仅 resetJoinCode[+reason]，不带改名/禁用/自定义码）按班级授权放行，
+        // 普通管理员可重置被分配班级的入班码；混合变更仍要求超管，防夹带提权
+        boolean resetOnly=Boolean.TRUE.equals(input.get("resetJoinCode"))
+            &&input.keySet().stream().allMatch(key->key.equals("resetJoinCode")||key.equals("reason"));
+        if (resetOnly) scope.require(classId); else requireSuper();
         var target=db.row("SELECT id,name,status FROM school_class WHERE id=? FOR UPDATE",classId);
         String newCode=null;
         boolean changed=false;

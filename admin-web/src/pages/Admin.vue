@@ -16,7 +16,7 @@ import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
 defineProps<{error?:string}>()
-const tabsAll:{id:string;label:string;superOnly?:boolean}[] = [
+const tabsAll:{id:string;label:string;superOnly?:boolean;teacherOnly?:boolean}[] = [
   { id: 'stats', label: '数据概览' },
   { id: 'materials', label: '材料管理' },
   { id: 'progress', label: '知识点掌握' },
@@ -29,13 +29,19 @@ const tabsAll:{id:string;label:string;superOnly?:boolean}[] = [
   { id: 'admins', label: '管理员管理', superOnly: true },
   { id: 'audit', label: '操作审计', superOnly: true },
   { id: 'classes', label: '班级设置', superOnly: true },
+  { id: 'joincode', label: '班级设置', teacherOnly: true },
 ]
 const isSuper = computed(() => session.user?.role === 'ADMIN')
 const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
 // superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责
 // 全局三项只在超管的「全局视图」出现；进入班级后的视图与普通管理员一致（仅班级页签），退出走「返回全局」按钮
+// 普通管理员在班级视图里额外有裁剪版「班级设置」（仅重置本班入班码），新建/改名/禁用班级为超管专属
 const tabs = computed(() => tabsAll.filter(item =>
-  item.superOnly ? (isSuper.value && !session.classId) : !!session.classId))
+  item.superOnly ? (isSuper.value && !session.classId)
+    : item.teacherOnly ? (session.user?.role === 'TEACHER' && !!session.classId)
+    : !!session.classId))
+const currentClassName=computed(()=>session.classes.find(item=>item.id===session.classId)?.name||'')
+const currentJoinCode=computed(()=>session.classes.find(item=>item.id===session.classId)?.joinCode||'')
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', ADMIN_CREATE:'新增管理员', ADMIN_UPDATE:'更新管理员', ADMIN_PASSWORD_RESET:'重置管理员密码', ADMIN_CLASS_ASSIGN:'分配管理班级', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
@@ -202,8 +208,21 @@ async function toggleStudent(row:Student) {
     await load('users')
   })
 }
+// ===== 重置类操作统一先弹确认框再执行（重置入班码/重置密码均不可静默执行）=====
+type ResetRequest={title:string;detail:string;run:()=>Promise<void>}
+const resetConfirm=ref<ResetRequest|null>(null)
+function askReset(title:string,detail:string,run:()=>Promise<void>){ resetConfirm.value={title,detail,run};modalError.value='' }
+async function doReset() {
+  if(!resetConfirm.value)return
+  const work=resetConfirm.value.run
+  resetConfirm.value=null
+  busy.value=true
+  try{await work()}
+  catch(e){flash('操作失败：'+message(e))}
+  finally{busy.value=false}
+}
 async function resetStudentPwd(row:Student) {
-  await act(async()=>{
+  askReset('重置学生密码','确认将该学生的密码重置为默认密码 12345678？重置后对方当前登录会话将全部失效，需用默认密码重新登录。',async()=>{
     await api('/admin/users/'+row.id+'/password','PUT')
     window.alert('重置成功！该账号的密码已重置为默认密码：12345678\n请通知对方立即用默认密码登录，并按页面提示设置新密码。')
     await load('users')
@@ -229,7 +248,7 @@ async function toggleAdmin(row:AdminAccount) {
   })
 }
 async function resetAdminPwd(row:AdminAccount) {
-  await act(async()=>{
+  askReset('重置管理员密码',`确认将管理员 ${row.displayName}（${row.account}）的密码重置为默认密码 12345678？重置后对方当前登录会话将全部失效。`,async()=>{
     await api('/admin/admins/'+row.id+'/password','PUT')
     window.alert('重置成功！该管理员账号的密码已重置为默认密码：12345678\n请通知对方立即登录并修改密码。')
     await load('admins')
@@ -288,11 +307,11 @@ async function toggleClass(row:ClassRow) {
   })
 }
 async function resetJoinCode(row:ClassRow) {
-  await act(async()=>{
+  askReset('重置入班码',`确认重置「${row.name}」的入班码？旧入班码立即失效，已在班级里的同学不受影响，新入班码需重新告知学生。`,async()=>{
     const result=await api<{joinCode:string}>('/admin/classes/'+row.id,'PUT',{resetJoinCode:true,reason:'重置入班码'})
     window.alert('入班码已重置！\n新入班码：'+result.joinCode+'\n旧入班码立即失效，请把新码告知学生。（已在班级里的同学不受影响）')
     await loadClasses(true) // 顶栏展示的入班码同步新码
-    await load('classes')
+    await load(tab.value)
   })
 }
 async function copyText(text:string) {
@@ -490,6 +509,15 @@ function exitToGlobal(){ selectClass('') }
           </ElTable>
           <p class="muted">顶栏会显示当前班级的入班码，点击可复制；重置入班码后旧码立即失效，请及时告知学生；禁用班级后该班师生无法继续访问。</p>
         </section>
+        <section v-else-if="tab==='joincode'" class="panel table-panel">
+          <div class="section-head"><h2>班级设置</h2></div>
+          <p class="muted">这里是「{{ currentClassName }}」的班级设置（普通管理员裁剪版）：仅可重置本班入班码；新增班级、班级改名、禁用班级等操作请联系超级管理员。</p>
+          <div class="filters">
+            <span>当前入班码：<strong>{{ currentJoinCode || '—' }}</strong></span>
+            <ElButton type="warning" @click="resetJoinCode({id:session.classId||'',name:currentClassName,status:'ACTIVE'})">重置入班码</ElButton>
+          </div>
+          <p class="muted">重置后旧入班码立即失效，已在班级里的同学不受影响；新码可从顶栏点击复制，请及时转告学生。</p>
+        </section>
         <section v-else-if="tab===''" class="panel empty-panel">
           <h2>暂无可管理的班级</h2>
           <p class="muted">您尚未被分配管理班级。请联系超级管理员在「管理员管理」中为您分配班级，分配完成后重新登录即可进入班级空间。</p>
@@ -542,6 +570,13 @@ function exitToGlobal(){ selectClass('') }
   </Dialog>
   <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation=undefined">
     <form @submit.prevent="perform"><label>操作原因<textarea v-model.trim="reason" required maxlength="500" rows="4"></textarea></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="danger-button" :disabled="busy||!reason">确认{{ confirmation.label }}</button></form>
+  </Dialog>
+  <Dialog v-if="resetConfirm" :title="'确认'+resetConfirm.title" @close="resetConfirm=null">
+    <p class="muted" style="margin:0 0 10px">{{ resetConfirm.detail }}</p>
+    <div class="dialog-actions-row">
+      <button type="button" class="secondary" :disabled="busy" @click="resetConfirm=null">取消</button>
+      <button type="button" class="danger-button" :disabled="busy" @click="doReset">确认{{ resetConfirm.title }}</button>
+    </div>
   </Dialog>
   <Dialog v-if="renameDraft" :title="renameDraft.kind==='admin'?'修改管理员显示名':'修改班级名称'" @close="renameDraft=undefined">
     <form @submit.prevent="saveRename"><label>{{ renameDraft.kind==='admin'?'显示名':'班级名称' }}<input v-model.trim="renameDraft.value" required :maxlength="renameDraft.kind==='admin'?80:120" /></label><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">保存</button></form>
