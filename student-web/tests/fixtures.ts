@@ -62,8 +62,38 @@ export async function adminLogin(page: Page, classId?: string) {
   await page.getByLabel('账号',{exact:true}).fill(fixture('TEST_ADMIN_ACCOUNT'))
   await page.getByLabel('密码',{exact:true}).fill(fixture('TEST_ADMIN_PASSWORD'))
   await page.getByRole('button',{name:'登录',exact:true}).click()
+  // 超管登录后落在全局视图（不再自动进班），进班改为写入会话存储后刷新
+  await expect(page.getByRole('heading',{name:'管理员管理'})).toBeVisible()
+  if (classId) await adminEnterClass(page, classId)
+  else await adminEnterFirstClass(page)
+}
+
+/** 管理员进入指定班级（产品动线为 班级设置→详情；测试直写会话存储后刷新，等价且更稳） */
+export async function adminEnterClass(page: Page, classId: string) {
+  await page.evaluate(id => sessionStorage.setItem('zhishi.admin.class', id), classId)
+  await page.reload()
   await expect(page.getByRole('heading',{name:'数据概览'})).toBeVisible()
-  if (classId) await page.getByLabel('当前班级', {exact: true}).selectOption(classId)
+}
+
+/** 管理员进入第一个班级（复刻旧自动进班语义：取 /admin/classes 列表首项） */
+async function adminEnterFirstClass(page: Page) {
+  await page.evaluate(() => {
+    return (async () => {
+      const token = sessionStorage.getItem('zhishi.admin.access') || ''
+      const res = await fetch('/api/v1/admin/classes', {headers:{Authorization:'Bearer '+token}})
+      const body = await res.json()
+      const first = (body?.data ?? [])[0]?.id
+      if (first) sessionStorage.setItem('zhishi.admin.class', first)
+    })()
+  })
+  await page.reload()
+  await expect(page.getByRole('heading',{name:'数据概览'})).toBeVisible()
+}
+
+/** 管理员退出班级回全局视图（走「返回全局」按钮，与产品动线一致） */
+export async function adminExitClass(page: Page) {
+  await page.getByRole('button',{name:'返回全局'}).click()
+  await expect(page.getByRole('heading',{name:'管理员管理'})).toBeVisible()
 }
 export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {
   return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
