@@ -30,10 +30,13 @@ const tabsAll:{id:string;label:string;adminOnly?:boolean}[] = [
 ]
 const isAdmin = computed(() => session.user?.role === 'ADMIN')
 const canManageStudents = computed(() => isAdmin.value || session.user?.role === 'TEACHER')
+const userDraft=ref({account:'',displayName:''})
+const teacherDraft=ref({account:'',displayName:''})
+const batchText=ref('')
 const tabs = computed(() => tabsAll.filter(item =>
   (!item.adminOnly || isAdmin.value) && (session.classId || item.id === 'classes')))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
-const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
+const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', TEACHER_CREATE:'创建教师', STUDENT_CREATE:'创建学生', ADMIN_PASSWORD_RESET:'重置管理员密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
@@ -183,6 +186,37 @@ async function resetStudentPwd(row:Student) {
   await act(async()=>{
     await api('/admin/users/'+row.id+'/password','PUT')
     window.alert('重置成功！该账号的密码已重置为默认密码：12345678\n请通知对方立即用默认密码登录，并按页面提示设置新密码。')
+    await load('users')
+  })
+}
+async function createStudent() {
+  if(!userDraft.value.account||!userDraft.value.displayName)return
+  await act(async()=>{
+    const created=await api<{account:string;initialPassword:string}>('/admin/students','POST',userDraft.value)
+    userDraft.value={account:'',displayName:''}
+    window.alert('学生已创建。\n账号：'+created.account+'\n初始密码：'+created.initialPassword+'\n请通知对方首次登录后改密。')
+    await load('users')
+  })
+}
+async function createTeacher() {
+  if(!teacherDraft.value.account||!teacherDraft.value.displayName)return
+  await act(async()=>{
+    const created=await api<{account:string;initialPassword:string}>('/admin/teachers','POST',teacherDraft.value)
+    teacherDraft.value={account:'',displayName:''}
+    window.alert('教师已创建。\n账号：'+created.account+'\n初始密码：'+created.initialPassword+'\n教师不能自行注册。')
+  })
+}
+async function batchStudents() {
+  const items=batchText.value.split(/\n+/).map(line=>{
+    const [account,...rest]=line.split(/[,，\t]/).map(part=>part.trim())
+    return {account, displayName: rest.join(' ')||account}
+  }).filter(item=>item.account)
+  if(!items.length)return
+  await act(async()=>{
+    const result=await api<{initialPassword:string;items:{account:string;error?:string}[]}>('/admin/students/batch','POST',{items})
+    const failed=result.items.filter(item=>item.error)
+    window.alert('批量创建完成。初始密码：'+result.initialPassword+'\n成功 '+(result.items.length-failed.length)+' 人'+(failed.length?'\n失败：'+failed.map(item=>item.account+' '+item.error).join('\n'):''))
+    batchText.value=''
     await load('users')
   })
 }
@@ -390,6 +424,20 @@ onMounted(()=>load())
         </section>
         <section v-else class="panel table-panel">
           <form v-if="tab==='users'" class="filters" @submit.prevent="load()"><ElInput v-model="filter" placeholder="搜索账号或昵称" clearable /><select v-model="userStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select><ElButton native-type="submit" type="primary"><Search :size="16" /> 搜索</ElButton></form>
+          <form v-if="tab==='users' && canManageStudents" class="filters" @submit.prevent="createStudent">
+            <ElInput v-model="userDraft.account" placeholder="学生账号" maxlength="254" />
+            <ElInput v-model="userDraft.displayName" placeholder="学生昵称" maxlength="80" />
+            <ElButton native-type="submit" type="primary">创建学生</ElButton>
+          </form>
+          <form v-if="tab==='users' && isAdmin" class="filters" @submit.prevent="createTeacher">
+            <ElInput v-model="teacherDraft.account" placeholder="教师账号" maxlength="254" />
+            <ElInput v-model="teacherDraft.displayName" placeholder="教师昵称" maxlength="80" />
+            <ElButton native-type="submit" type="primary">创建教师</ElButton>
+          </form>
+          <form v-if="tab==='users' && isAdmin" class="filters" @submit.prevent="batchStudents">
+            <ElInput v-model="batchText" type="textarea" :rows="3" placeholder="批量学生：每行 账号,昵称（仅超级管理员）" />
+            <ElButton native-type="submit" type="warning">批量创建学生</ElButton>
+          </form>
           <label v-if="tab==='materials'" class="inline-field">课程筛选<select v-model="courseFilter"><option value="">全部课程</option><option v-for="course in categories" :key="course">{{ course }}</option></select></label>
           <ElTable v-if="tab==='users'" :data="shownUsers" empty-text="未找到符合条件的账号" stripe>
             <ElTableColumn prop="username" label="账号" min-width="150" /><ElTableColumn prop="name" label="昵称" min-width="140" />
