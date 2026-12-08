@@ -11,6 +11,7 @@ import MarkdownView from '../components/MarkdownView.vue'
 import type { Material } from '../types'
 
 type Course = {id:string;title:string;description:string;archived:boolean}
+type MaterialCourse = {id:string;name:string;courseNo:string}
 type Note = {id:string;title:string;body:string}
 type Card = {id:string;question:string;answer:string}
 type ChapterMaterial = {id:string;available?:boolean;title?:string;version?:number;source?:string}
@@ -43,6 +44,11 @@ function startCourseDrill() {
   }
 }
 const materials=ref<Material[]>([])
+const materialCourses=ref<MaterialCourse[]>([])
+const materialCourseMode=ref<'existing'|'new'>('existing')
+const materialCourseId=ref('')
+const materialCourseName=ref('')
+const matchingMaterialCourses=computed(()=>materialCourses.value.filter(item=>item.name===materialCourseName.value.trim()))
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
 const coursewareBusy=ref(false)
@@ -125,6 +131,19 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
   edit.value={kind,id:item?.id}
   form.value={title:item?.title||'',description:item?.description||'',body:item?.body||'',question:item?.question||'',
     answer:item?.answer||'',points:'',source:'',materialId:'',requestId:newId()}
+  if(kind==='import') {
+    materialCourseMode.value='existing'
+    materialCourseId.value=''
+    materialCourseName.value=''
+    materialCourses.value=[]
+    busy.value=true
+    api<MaterialCourse[]>('/courses').then(rows=>{
+      if(edit.value?.kind==='import') {
+        materialCourses.value=rows
+        if(!rows.length)materialCourseMode.value='new'
+      }
+    }).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
+  }
   if(kind==='attach') {
     materials.value=[]
     busy.value=true
@@ -181,8 +200,12 @@ async function save() {
       case 'import': {
         const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
         if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
+        const course=materialCourseMode.value==='existing'
+          ? {courseId:materialCourseId.value} : {courseName:materialCourseName.value.trim()}
+        if(materialCourseMode.value==='existing' && !materialCourseId.value) throw new Error('请选择一门材料课程。')
+        if(materialCourseMode.value==='new' && !materialCourseName.value.trim()) throw new Error('请输入新课程名称。')
         await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,parseMode:parseMode.value,
-          source:value.source,requestId:value.requestId})
+          source:value.source,requestId:value.requestId,...course})
         break
       }
       case 'version': {
@@ -339,6 +362,13 @@ onMounted(()=>{
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
+        <template v-if="edit.kind==='import'">
+          <p class="muted">材料课程用于分类，与当前个人知识库目录分别管理。</p>
+          <label>材料课程方式<select v-model="materialCourseMode"><option value="existing">选择已有课程</option><option value="new">新建课程</option></select></label>
+          <label v-if="materialCourseMode==='existing'">已有课程<select v-model="materialCourseId" required><option value="">请选择课程</option><option v-for="item in materialCourses" :key="item.id" :value="item.id">{{ item.name }} · {{ item.courseNo }}</option></select></label>
+          <label v-else>新课程名称<input v-model.trim="materialCourseName" maxlength="80" required /></label>
+          <p v-if="materialCourseMode==='new' && matchingMaterialCourses.length" class="muted">已有同名课程；继续新建会生成不同的课程号，也可切换为选择已有课程。</p>
+        </template>
         <label v-if="edit.kind==='import' || edit.kind==='version'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>

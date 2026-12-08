@@ -38,6 +38,7 @@ const tabs = computed(() => tabsAll.filter(item =>
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', TEACHER_CREATE:'创建教师', STUDENT_CREATE:'创建学生', ADMIN_PASSWORD_RESET:'重置管理员密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
+type CourseOption = {id:string;name:string;courseNo:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
 const tab=ref(session.classId ? 'stats' : 'classes')
@@ -49,6 +50,9 @@ const classRows=ref<ClassRow[]>([])
 const classDraft=ref<{name:string;joinCode:string}|null|undefined>(null)
 const renameDraft=ref<{id:string;value:string}|null|undefined>(null)
 const materials=ref<Material[]>([])
+const courses=ref<CourseOption[]>([])
+const courseMode=ref<'EXISTING'|'NEW'>('EXISTING')
+const coursesLoading=ref(false)
 const posts=ref<Post[]>([])
 const audit=ref<Audit[]>([])
 const filter=ref('')
@@ -95,7 +99,7 @@ const editingPoints=ref<Material>()
 const editingPointItems=ref<EditablePoint[]>([])
 const loadingPoints=ref(false)
 let pointsRequest=0
-const draft=ref({title:'',course:'',content:'',points:'',parseMode:'MANUAL'})
+const draft=ref({title:'',selectedCourseId:'',newCourseName:'',content:'',points:'',parseMode:'MANUAL'})
 const post=ref<Post>()
 const confirmation=ref<{label:string; path:string; method:string; data?:object}>()
 const reason=ref('')
@@ -267,9 +271,25 @@ async function copyText(text:string) {
 function edit(material:Material|null) {
   resetCourseware()
   editing.value=material;modalError.value=''
-  draft.value={title:material?.title||'',course:material?.course==='未分类'?'':material?.course||'',
+  courseMode.value='EXISTING'
+  draft.value={title:material?.title||'',selectedCourseId:'',newCourseName:'',
     content:material?.content||'',points:material?.points.join('\n')||'',parseMode:'MANUAL'}
+  if (!material) {
+    coursesLoading.value=true
+    api<CourseOption[]>('/courses').then(rows=>{
+      courses.value=rows
+      if (editing.value===null && rows.length===0) courseMode.value='NEW'
+    }).catch(cause=>{
+      modalError.value=message(cause)
+    }).finally(()=>{
+      coursesLoading.value=false
+    })
+  }
 }
+const duplicateCourses=computed(()=>{
+  const name=draft.value.newCourseName.trim().toLocaleLowerCase()
+  return name ? courses.value.filter(course=>course.name.trim().toLocaleLowerCase()===name) : []
+})
 async function readCourseware(event:Event) {
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
@@ -296,12 +316,19 @@ async function saveMaterial() {
   if(coursewareBusy.value)return
   await act(async()=>{
     const current = editing.value
+    if (!current && courseMode.value==='EXISTING' && !draft.value.selectedCourseId) throw new Error('请选择一门已有课程，或切换为新建课程。')
+    if (!current && courseMode.value==='NEW' && !draft.value.newCourseName.trim()) throw new Error('请输入新课程名称。')
     const points = draft.value.parseMode==='AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
     await api(path, 'POST', {
       ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
-      title: draft.value.title, course: draft.value.course, content: draft.value.content,
+      title: draft.value.title,
+      ...(!current ? courseMode.value==='EXISTING'
+        ? {courseId:draft.value.selectedCourseId}
+        : {courseName:draft.value.newCourseName.trim()}
+        : {}),
+      content: draft.value.content,
       parseMode: draft.value.parseMode, expectedVersionId: current?.versionId,
       points,
     })
@@ -462,7 +489,12 @@ onMounted(()=>load())
     </div>
   </main>
   <Dialog v-if="editing!==undefined" :title="editing?'发布材料新版本':'新增班级材料'" @close="editing=undefined">
-    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label><label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label><label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy || coursewareBusy">保存版本</button></form>
+    <form @submit.prevent="saveMaterial"><label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label><p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p><p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p><p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p><label>标题<input v-model.trim="draft.title" required maxlength="160" /></label>
+      <fieldset v-if="!editing" class="course-choice"><legend>所属课程</legend><label class="choice-option"><input v-model="courseMode" type="radio" value="EXISTING" /> 选择已有课程</label><label class="choice-option"><input v-model="courseMode" type="radio" value="NEW" /> 新建课程</label>
+        <label v-if="courseMode==='EXISTING'">课程<select v-model="draft.selectedCourseId" required :disabled="coursesLoading"><option value="">{{ coursesLoading?'正在加载课程…':courses.length?'请选择课程':'暂无已有课程' }}</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }}（{{ course.courseNo }}）</option></select></label>
+        <label v-else>新课程名称<input v-model.trim="draft.newCourseName" required maxlength="120" placeholder="输入课程名称" /><span v-if="duplicateCourses.length" class="muted" role="status">已有同名课程：{{ duplicateCourses.map(course=>`${course.name}（${course.courseNo}）`).join('、') }}。确认新建时，请保持“新建课程”选项。</span></label>
+      </fieldset>
+      <label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label><label>知识点提取方式<select v-model="draft.parseMode" @change="draft.parseMode==='AUTO' && (draft.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="draft.parseMode==='MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label><p v-else class="muted">保存后将由服务端自动提取知识点建议，确认后即可开放复述。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy || coursewareBusy || (!editing && coursesLoading)">{{ editing?'保存版本':'创建材料' }}</button></form>
   </Dialog>
   <Dialog v-if="editingPoints" title="维护本版本知识点" @close="closePoints">
     <KnowledgePointEditor
@@ -491,3 +523,31 @@ onMounted(()=>load())
     <form @submit.prevent="createClass"><label>班级名称<input v-model.trim="classDraft.name" required maxlength="120" /></label><label>入班码<input v-model.trim="classDraft.joinCode" maxlength="16" placeholder="留空自动生成 8 位码" /></label><p class="muted">创建成功后会弹窗展示入班码，请转告学生。</p><p v-if="modalError" class="error">{{ modalError }}</p><button class="primary" :disabled="busy">创建</button></form>
   </Dialog>
 </template>
+
+<style scoped>
+.course-choice {
+  margin: 15px 0;
+  padding: 10px 14px;
+  border: 1px solid #d5e0ee;
+  border-radius: 10px;
+}
+.course-choice > .choice-option {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0;
+  font-weight: 600;
+}
+.course-choice input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  accent-color: #5a89ed;
+}
+</style>
