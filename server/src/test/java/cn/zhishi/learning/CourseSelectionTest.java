@@ -15,6 +15,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CourseSelectionTest {
+    private static final String EXISTING_COURSE_ID = "11111111-1111-4111-8111-111111111111";
+    private static final String ARCHIVED_COURSE_ID = "22222222-2222-4222-8222-222222222222";
     private final CourseStore db = new CourseStore();
     private final ClassScope scope = new ClassScope(db) {
         @Override public boolean permits(CurrentUser user, String id) { return true; }
@@ -33,10 +35,10 @@ class CourseSelectionTest {
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
 
     @Test void selectingExistingCourseUsesIdForMaterialAndFirstVersion() {
-        materials.create(Map.of("title", "材料", "content", "正文", "courseId", "existing-course"));
+        materials.create(Map.of("title", "材料", "content", "正文", "courseId", EXISTING_COURSE_ID));
 
-        assertEquals("existing-course", db.materialCourseId);
-        assertEquals("existing-course", db.versionCourseId);
+        assertEquals(EXISTING_COURSE_ID, db.materialCourseId);
+        assertEquals(EXISTING_COURSE_ID, db.versionCourseId);
         assertEquals(0, db.courseInserts);
     }
 
@@ -69,7 +71,7 @@ class CourseSelectionTest {
 
     @Test void courseIdAndCourseNameAreMutuallyExclusive() {
         var problem=assertThrows(ApiProblem.class, () -> materials.create(Map.of(
-            "title", "材料", "content", "正文", "courseId", "existing-course", "courseName", "新课程")));
+            "title", "材料", "content", "正文", "courseId", EXISTING_COURSE_ID, "courseName", "新课程")));
         assertEquals(400,problem.status);
         assertEquals(0, db.courseInserts);
         assertEquals(0, db.materialInserts);
@@ -77,7 +79,7 @@ class CourseSelectionTest {
 
     @Test void archivedOrUnknownCourseCannotBeSelected() {
         var problem=assertThrows(ApiProblem.class, () -> materials.create(Map.of(
-            "title", "材料", "content", "正文", "courseId", "archived-course")));
+            "title", "材料", "content", "正文", "courseId", ARCHIVED_COURSE_ID)));
         assertEquals(404, problem.status);
         assertEquals(0, db.materialInserts);
     }
@@ -106,19 +108,32 @@ class CourseSelectionTest {
 
         CourseStore() { super(null, null); }
 
+        @Override public List<Map<String,Object>> list(String sql, Object... args) {
+            if (sql.contains("FROM knowledge_point")) return List.of();
+            throw new AssertionError("Unexpected list query: " + sql);
+        }
+
         @Override public Map<String,Object> row(String sql, Object... args) {
             if (sql.startsWith("SELECT created_by AS uploader_id"))
                 return Map.of("uploader_id", "student-1", "class_id", "class-1", "source_type", "STUDENT_PERSONAL", "state", "ACTIVE");
             if (sql.contains("FROM material m JOIN material_version v")) {
                 var row=new HashMap<String,Object>();
-                row.putAll(Map.of("id", currentMaterialId, "ownerId", "student-1", "sourceType", "STUDENT_PERSONAL",
-                    "visibility", "PRIVATE", "materialState", "ACTIVE", "versionId", currentVersionId,
-                    "versionNo", 1, "courseId", readCourseId, "course", "同名课程", "title", "材料", "content", "正文"));
+                row.put("id", currentMaterialId);
+                row.put("ownerId", "student-1");
+                row.put("sourceType", "STUDENT_PERSONAL");
+                row.put("visibility", "PRIVATE");
+                row.put("materialState", "ACTIVE");
+                row.put("versionId", currentVersionId);
+                row.put("versionNo", 1);
+                row.put("courseId", readCourseId);
+                row.put("course", "同名课程");
+                row.put("title", "材料");
+                row.put("content", "正文");
                 return row;
             }
             if (sql.contains("FROM course") && sql.contains("status='ACTIVE'")) {
-                if (!"existing-course".equals(args[0])) throw ApiSupport.notFound();
-                return Map.of("id", "existing-course", "name", "Existing", "courseNo", "E-001");
+                if (!EXISTING_COURSE_ID.equals(args[0])) throw ApiSupport.notFound();
+                return Map.of("id", EXISTING_COURSE_ID, "name", "Existing", "courseNo", "E-001");
             }
             if (sql.contains("FROM course WHERE course_no=?")) return Map.of("id", createdCourseId);
             throw new AssertionError("Unexpected row query: " + sql);
