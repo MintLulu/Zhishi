@@ -15,6 +15,7 @@ import ActivityChart from '../components/ActivityChart.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
+import GlobalMaterials from '../components/GlobalMaterials.vue'
 defineProps<{error?:string}>()
 const tabsAll:{id:string;label:string;superOnly?:boolean;teacherOnly?:boolean}[] = [
   { id: 'stats', label: '数据概览' },
@@ -29,6 +30,7 @@ const tabsAll:{id:string;label:string;superOnly?:boolean;teacherOnly?:boolean}[]
   { id: 'admins', label: '管理员管理', superOnly: true },
   { id: 'audit', label: '操作审计', superOnly: true },
   { id: 'classes', label: '班级设置', superOnly: true },
+  { id: 'global-materials', label: '全局材料管理', superOnly: true },
   { id: 'joincode', label: '班级设置', teacherOnly: true },
 ]
 const isSuper = computed(() => session.user?.role === 'ADMIN')
@@ -428,7 +430,7 @@ function exitToGlobal(){ selectClass('') }
 <template>
   <main class="admin-workspace">
     <section class="heading">
-      <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : '管理后台 · 全局' }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
+      <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : (tab==='global-materials' ? '高级设置 / 系统范围' : '管理后台 · 全局') }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
       <div class="heading-actions">
         <ElButton v-if="session.classId && session.user?.role==='ADMIN'" @click="exitToGlobal()">返回全局</ElButton>
         <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
@@ -489,6 +491,7 @@ function exitToGlobal(){ selectClass('') }
           </ElTable>
           <p class="muted">新增管理员初始密码为 12345678，对方首次登录须立即修改；超级管理员不可停用或重置；通过"分配班级"控制普通管理员可管理的班级，未分配任何班级时对方登录后无可操作班级。</p>
         </section>
+        <GlobalMaterials v-else-if="tab==='global-materials' && isSuper" />
         <section v-else-if="tab==='classes'" class="panel table-panel">
           <div class="section-head"><h2>班级设置</h2><ElButton type="primary" @click="classDraft={name:'',joinCode:''}">＋ 新增班级</ElButton></div>
           <div class="filters"><ElInput v-model="classFilter" placeholder="搜索班级名称" clearable /><select v-model="classStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ACTIVE">开放中</option><option value="DISABLED">已禁用</option></select></div>
