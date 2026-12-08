@@ -393,3 +393,9 @@ html[data-theme=dark] .workspace .c-missed { color: #ffadbc; }
 .day-bar { display:block; height:6px; border-radius:99px; background: rgba(11,112,106,.12); overflow:hidden; }
 .day-bar i { display:block; height:100%; background: var(--primary); border-radius:99px; }
 .day-list { padding-bottom:8px; }
+.study-floater {
+  position: fixed; right: 16px; bottom: 20px; z-index: 40;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 16px; border-radius: 999px;
+  background: #0b706a; color: #fff; font-weight: 700; box-shadow: 0 8px 24px rgba(11,112,106,.35);
+}

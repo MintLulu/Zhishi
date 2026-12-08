@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { AlarmClock, BookOpen, CirclePause, Clock3, Focus, Maximize, Play, Square, Timer } from 'lucide-vue-next'
 import { api, keepalive, dateLabel, message, newId, session } from '../api'
 import type { Material, Study } from '../types'
 import { listMaterials } from '../materials'
 import Dialog from '../components/Dialog.vue'
 import { preferences } from '../workspace'
+defineOptions({ name: 'StudyFocus' })
 const props = defineProps<{route:string}>()
 const emit = defineEmits<{minimal:[boolean]}>()
+const onFocusPage = computed(() => props.route.split('?')[0] === 'focus')
+const floating = computed(() => item.value?.state === 'RUNNING' && item.value?.mode === 'NORMAL' && !onFocusPage.value)
 const stateNames:Record<string,string> = { RUNNING:'进行中', PAUSED:'已暂停', INTERRUPTED:'等待恢复', ENDED:'已结束' }
 const eventNames:Record<string,string> = { PAUSE:'主动暂停', RESUME:'继续自习', END:'结束自习', INTERRUPT:'自习中断', INTERRUPT_LEASE:'连接中断', GOAL:'达到目标', BREAK:'开始休息' }
 const item = ref<Study>()
@@ -82,7 +85,7 @@ async function load() {
     if(previous) {
       set(await api<Study>('/studies/'+previous.id))
       summary.value=localStorage.getItem(storageKey+'.'+previous.id) ?? previous.summary
-      if (item.value?.state==='RUNNING') await interrupt('重新打开学习页面')
+      if (item.value?.state==='RUNNING' && item.value?.mode==='FOCUS') await interrupt('重新打开学习页面')
     }
   } catch(e) { error.value=message(e) }
   finally { loading.value=false }
@@ -173,7 +176,7 @@ function visibility() { if(document.hidden && (item.value?.mode||creation?.mode)
 function offline() { void interrupt('网络连接断开') }
 function pageHide() {
   const current=item.value
-  if(current?.state!=='RUNNING') return
+  if(current?.state!=='RUNNING' || current.mode==='NORMAL') return
   localInterrupted.value=true
   void keepalive('/studies/'+current.id+'/events','POST',{
     seq:current.seq+1,action:'INTERRUPT',reason:'离开学习页面',
@@ -325,6 +328,9 @@ onBeforeUnmount(()=>{
   stopNoise()
   if(audio)void audio.close().catch(()=>{})
 })
+onDeactivated(() => {
+  if (item.value?.mode==='FOCUS' && item.value?.state==='RUNNING') void interrupt('离开专注页')
+})
 </script>
 
 <template>
@@ -402,4 +408,7 @@ onBeforeUnmount(()=>{
     <form @submit.prevent="control('END')"><label>本次收获<textarea v-model="summary" rows="5" maxlength="4000" placeholder="记录完成了什么、还想继续解决什么" @input="keepSummary"></textarea></label><p class="muted">可以先结束，再补写学习总结。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">确认结束</button></form>
   </Dialog>
   <Dialog v-if="deleteDialog" title="删除自习记录？" @close="deleteDialog=false"><p>关联的成果分享会一并撤回。</p><button class="danger-button" :disabled="busy" @click="act(async()=>{await api('/studies/'+item?.id,'DELETE');deleteDialog=false;await reset()})">确认删除</button></Dialog>
+  <Teleport to="body">
+    <a v-if="floating" class="study-floater" href="#focus">自习 {{ clock }}</a>
+  </Teleport>
 </template>

@@ -60,7 +60,7 @@ public class Admin {
         scope.require(classId);
         return db.list("""
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,
-                a.role AS role,a.status,m.joined_at AS joinedAt
+                a.role AS role,a.status,m.joined_at AS joinedAt,a.created_at AS createdAt
             """+MEMBERS+" ORDER BY m.joined_at,a.id",classId).stream().map(row->{
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 return row;
@@ -162,6 +162,47 @@ public class Admin {
                 row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
                 return row;
             }).toList();
+    }
+
+    @PutMapping("/teachers/{id}")
+    @Transactional
+    public Object updateTeacher(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        requireAdmin();
+        db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status<>'DELETED' FOR UPDATE",id);
+        if (input.get("displayName") instanceof String) {
+            db.run("UPDATE app_user SET display_name=? WHERE id=?", str(input,"displayName",80,true), id);
+        }
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
+            viewer().id(),"TEACHER_UPDATE",id,"修改教师昵称",viewer().cohort());
+        return ok();
+    }
+
+    @PutMapping("/teachers/{id}/password")
+    @Transactional
+    public Object resetTeacherPassword(@PathVariable String id) {
+        requireAdmin();
+        db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status='ACTIVE' FOR UPDATE",id);
+        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
+            passwords.encode(RESET_PASSWORD),id);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
+            viewer().id(),"TEACHER_PASSWORD_RESET",id,"重置教师密码为默认密码",viewer().cohort());
+        return Map.of("initialPassword", RESET_PASSWORD);
+    }
+
+    @DeleteMapping("/teachers/{id}")
+    @Transactional
+    public Object deleteTeacher(@PathVariable String id,@RequestBody(required=false) Map<String,Object> input) {
+        requireAdmin();
+        db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status<>'DELETED' FOR UPDATE",id);
+        db.run("UPDATE app_user SET status='DELETED' WHERE id=?",id);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);
+        db.run("UPDATE class_membership SET state='REMOVED' WHERE user_id=? AND state='ACTIVE'",id);
+        String reason=input!=null && input.get("reason") instanceof String text ? str(input,"reason",500,false) : "删除教师账号";
+        if (reason.isBlank()) reason="删除教师账号";
+        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",
+            viewer().id(),"TEACHER_DELETE",id,reason,viewer().cohort());
+        return ok();
     }
 
     @PostMapping("/students")

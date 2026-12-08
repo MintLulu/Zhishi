@@ -219,7 +219,9 @@ function switchClass(event: Event) {
       </header>
       <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <component :is="active.page" :key="session.classId + path" :route="path" @minimal="minimal = $event" />
+        <keep-alive include="StudyFocus">
+          <component :is="active.page" :key="session.classId + ':' + active.id" :route="path" @minimal="minimal = $event" />
+        </keep-alive>
       </main>
     </div>
   </div>

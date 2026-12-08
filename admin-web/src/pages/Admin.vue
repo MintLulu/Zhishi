@@ -38,6 +38,7 @@ const tabs = computed(() => tabsAll.filter(item =>
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', TEACHER_CREATE:'创建教师', STUDENT_CREATE:'创建学生', ADMIN_PASSWORD_RESET:'重置管理员密码', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
+type Teacher = {id:string;account:string;displayName:string;status:string;createdAt:string}
 type ClassRow = {id:string;name:string;status:string;joinCode?:string;createdAt?:string}
 type Audit = {id:number;actor:string;action:string;target:string;reason:string;created:string}
 const tab=ref(session.classId ? 'stats' : 'classes')
@@ -45,6 +46,7 @@ const stats=ref<Record<string,number>>({})
 const activity=ref<ClassActivity>()
 const period=ref(7)
 const users=ref<Student[]>([])
+const teachers=ref<Teacher[]>([])
 const classRows=ref<ClassRow[]>([])
 const classDraft=ref<{name:string;joinCode:string}|null|undefined>(null)
 const renameDraft=ref<{id:string;value:string}|null|undefined>(null)
@@ -124,6 +126,10 @@ async function load(next=tab.value) {
       case 'users': {
         const result=await api<Student[]>('/admin/users?q='+encodeURIComponent(filter.value))
         if(version===loadVersion)users.value=result
+        if (isAdmin.value) {
+          const staff=await api<{id:string;account:string;displayName:string;status:string;createdAt:string}[]>('/admin/teachers')
+          if(version===loadVersion)teachers.value=staff
+        }
         break
       }
       case 'classes': {
@@ -176,6 +182,7 @@ async function perform() {
 
 // ===== 学生账号：停用/恢复、重置密码直接执行，不再弹窗填写原因（审计原因由系统自动记录） =====
 async function toggleStudent(row:Student) {
+  if(row.enabled && !window.confirm('停用 '+row.username+'（'+row.name+'）会影响该学生全部班级的登录，不只当前班。继续？')) return
   await act(async()=>{
     await api('/admin/users/'+row.id,'PUT',{enabled:!row.enabled,reason:row.enabled?'停用学生账号':'恢复学生账号'})
     flash('操作已保存至审计记录')
@@ -204,6 +211,21 @@ async function createTeacher() {
     const created=await api<{account:string;initialPassword:string}>('/admin/teachers','POST',teacherDraft.value)
     teacherDraft.value={account:'',displayName:''}
     window.alert('教师已创建。\n账号：'+created.account+'\n初始密码：'+created.initialPassword+'\n教师不能自行注册。')
+  })
+}
+async function resetTeacherPwd(row:Teacher) {
+  await act(async()=>{
+    await api('/admin/teachers/'+row.id+'/password','PUT')
+    window.alert('教师密码已重置为 12345678，请通知对方登录后改密。')
+    await load('users')
+  })
+}
+async function deleteTeacher(row:Teacher) {
+  if(!window.confirm('删除教师 '+row.account+'？将退出其所有登录并从各班移出，历史日志保留。'))return
+  await act(async()=>{
+    await api('/admin/teachers/'+row.id,'DELETE',{reason:'删除教师账号'})
+    flash('教师账号已删除')
+    await load('users')
   })
 }
 async function batchStudents() {
@@ -445,6 +467,15 @@ onMounted(()=>load())
             <ElTableColumn label="注册时间" min-width="145"><template #default="{row}">{{ dateLabel(row.created) }}</template></ElTableColumn>
             <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton v-if="canManageStudents" link :type="row.enabled?'danger':'primary'" @click="toggleStudent(row)">{{ row.enabled?'停用':'恢复' }}</ElButton><ElButton v-if="canManageStudents" link type="warning" @click="resetStudentPwd(row)">重置密码</ElButton></template></ElTableColumn>
           </ElTable>
+          <template v-if="tab==='users' && isAdmin">
+            <div class="section-head"><h2>教师账号</h2></div>
+            <ElTable :data="teachers" empty-text="暂无教师" stripe>
+              <ElTableColumn prop="account" label="账号" min-width="150" />
+              <ElTableColumn prop="displayName" label="昵称" min-width="140" />
+              <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.status==='ACTIVE'?'success':'warning'">{{ row.status==='ACTIVE'?'已启用':'已停用' }}</ElTag></template></ElTableColumn>
+              <ElTableColumn label="操作" min-width="170"><template #default="{row}"><ElButton link type="warning" @click="resetTeacherPwd(row)">重置密码</ElButton><ElButton link type="danger" @click="deleteTeacher(row)">删除</ElButton></template></ElTableColumn>
+            </ElTable>
+          </template>
           <ElTable v-else-if="tab==='materials'" :data="shownMaterials" empty-text="暂无符合条件的班级材料" stripe>
             <ElTableColumn prop="title" label="课程材料" min-width="180" /><ElTableColumn prop="course" label="所属课程" min-width="115" /><ElTableColumn prop="version" label="当前版本" min-width="90" /><ElTableColumn label="状态" min-width="135"><template #default="{row}"><ElTag :type="row.archived?'info':'success'">{{ row.archived?'已归档':'开放' }}</ElTag> <ElTag v-if="needsPoints(row)" type="warning">{{ row.parseStatus==='AWAITING_CONFIRMATION'?'待确认知识点':'待补知识点' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="操作" min-width="260"><template #default="{row}"><ElButton type="primary" link @click="edit(row)">编辑</ElButton><ElButton type="primary" link @click="openPoints(row)">维护知识点</ElButton><ElButton type="primary" link @click="versions(row.id)">版本历史</ElButton><ElButton type="warning" link @click="archive(row)">{{ row.archived?'恢复':'归档' }}</ElButton></template></ElTableColumn>

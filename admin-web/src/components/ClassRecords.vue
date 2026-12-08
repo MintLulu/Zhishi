@@ -4,7 +4,7 @@ import { api, dateLabel, message, newId, session, type Page } from '../api/clien
 import Dialog from './Dialog.vue'
 import type { Material } from '../types'
 
-type Member = { id: string; account: string; displayName: string; role: string; status: string; joinedAt: string }
+type Member = { id: string; account: string; displayName: string; role: string; status: string; joinedAt: string; createdAt?: string }
 type Progress = { knowledgePointId: string; pointText: string; mastered: number; missed: number; unsure: number; assessed: number }
 type MaterialVersion = { versionId: string; version: number; title: string }
 const roleNames: Record<string, string> = { STUDENT: '学生', TEACHER: '教师', ADMIN: '管理员' }
@@ -122,9 +122,19 @@ function load() {
 onMounted(load)
 async function resetMember(member: Member) {
   if (member.role !== 'STUDENT') return
+  if (!window.confirm('重置 '+member.account+'（'+member.displayName+'）的密码？会影响该学生全部班级，旧登录立即失效。')) return
   try {
     await api('/admin/users/'+member.id+'/password','PUT')
-    window.alert('已重置为 12345678，请通知该学生登录后改密。此操作影响该学生全部班级。')
+    window.alert('已重置为 12345678，请通知该学生登录后改密。')
+    load()
+  } catch (cause) { error.value = message(cause) }
+}
+async function toggleMember(member: Member) {
+  if (member.role !== 'STUDENT') return
+  const disable = member.status==='ACTIVE'
+  if (disable && !window.confirm('停用 '+member.account+'（'+member.displayName+'）会影响该学生全部班级的登录。继续？')) return
+  try {
+    await api('/admin/users/'+member.id,'PUT',{enabled:!disable,reason:disable?'停用本班学生账号':'恢复本班学生账号'})
     load()
   } catch (cause) { error.value = message(cause) }
 }
@@ -141,8 +151,8 @@ async function resetMember(member: Member) {
     <template v-else-if="view==='members'">
       <p v-if="!members.length" class="empty">暂无班级成员</p>
       <table v-else>
-        <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">加入时间</th><th v-if="canManageStudents" scope="col">操作</th></tr></thead>
-        <tbody><tr v-for="member in members" :key="member.id"><td>{{ member.account }}</td><td>{{ member.displayName }}</td><td>{{ roleNames[member.role] || member.role }}</td><td>{{ member.status==='ACTIVE' ? '已启用' : '已停用' }}</td><td>{{ dateLabel(member.joinedAt) }}</td><td v-if="canManageStudents"><button v-if="member.role==='STUDENT' && member.status==='ACTIVE'" class="link" type="button" @click="resetMember(member)">重置密码</button></td></tr></tbody>
+        <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">加入时间</th><th scope="col">注册时间</th><th v-if="canManageStudents" scope="col">操作</th></tr></thead>
+        <tbody><tr v-for="member in members" :key="member.id"><td>{{ member.account }}</td><td>{{ member.displayName }}</td><td>{{ roleNames[member.role] || member.role }}</td><td>{{ member.status==='ACTIVE' ? '已启用' : '已停用' }}</td><td>{{ dateLabel(member.joinedAt) }}</td><td>{{ member.createdAt ? dateLabel(member.createdAt) : '—' }}</td><td v-if="canManageStudents"><template v-if="member.role==='STUDENT'"><button class="link" type="button" @click="toggleMember(member)">{{ member.status==='ACTIVE'?'停用':'启用' }}</button><button v-if="member.status==='ACTIVE'" class="link" type="button" @click="resetMember(member)">重置密码</button></template></td></tr></tbody>
       </table>
     </template>
     <template v-else>

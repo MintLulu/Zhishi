@@ -108,6 +108,14 @@ async function copyJoinCode() {
   copiedTimer = setTimeout(() => { copied.value = false; copiedTimer = undefined }, 1600)
 }
 
+async function revokeOtherSessions() {
+  if (!window.confirm('注销其他设备上的登录？当前这个浏览器继续可用。')) return
+  try {
+    await api('/settings/sessions', 'DELETE')
+    window.alert('其他会话已注销。')
+  } catch (cause) { error.value = message(cause) }
+}
+
 async function resetOwnDefaultPassword() {
   if (!isAdmin.value) return
   if (!window.confirm('将自己的密码重置为 12345678，并退出所有登录？')) return
@@ -181,6 +189,7 @@ onUnmounted(() => {
             <Hash :size="14" /><span>入班码</span><strong>{{ copied ? '已复制 ✓' : currentClass.joinCode }}</strong>
           </button>
           <button class="icon-button" title="修改密码" aria-label="修改密码" @click="openPasswordDialog"><KeyRound :size="18" /></button>
+          <button class="icon-button" title="注销其他会话" aria-label="注销其他会话" @click="revokeOtherSessions"><LogOut :size="18" /></button>
           <button v-if="isAdmin" class="icon-button" title="重置我的密码为默认" aria-label="重置我的密码为默认" @click="resetOwnDefaultPassword"><KeyRound :size="18" /></button>
           <button class="icon-button" title="退出登录" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
           <a class="icon-button" :href="studentUrl" title="前往学生端" aria-label="前往学生端"><ExternalLink :size="18" /></a>
