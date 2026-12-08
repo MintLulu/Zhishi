@@ -1,6 +1,5 @@
 package cn.zhishi.admin;
 
-import cn.zhishi.account.PasswordResetAuth;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.Store;
 import cn.zhishi.learning.Materials;
@@ -111,7 +110,7 @@ public class Admin {
     @PutMapping("/users/{id}")
     @Transactional
     public Object toggle(@PathVariable String id,@RequestBody Map<String,Object> input) {
-        if (!PasswordResetAuth.canResetClassStudent(viewer().role())) throw forbidden("无权停用该学生账号");
+        if (!isAdmin()) throw forbidden("仅管理员可停用账号");
         if (!(input.get("enabled") instanceof Boolean enabled)) throw bad("请指定账号状态");
         String reason=str(input,"reason",500,true);
         var row=db.row("SELECT a.status "+MEMBERS+" AND a.id=? AND a.role='STUDENT' FOR UPDATE",
@@ -128,13 +127,9 @@ public class Admin {
     @PutMapping("/users/{id}/password")
     @Transactional
     public Object resetPassword(@PathVariable String id) {
-        if (!PasswordResetAuth.canResetClassStudent(viewer().role())) throw forbidden("无权重置该学生密码");
-        if (PasswordResetAuth.canResetAnyAccount(viewer().role())) {
-            db.row("SELECT id FROM app_user WHERE id=? AND role='STUDENT' AND status='ACTIVE' FOR UPDATE",id);
-        } else {
-            db.row("SELECT a.id "+MEMBERS+" AND a.id=? AND a.role='STUDENT' AND a.status='ACTIVE' FOR UPDATE",
-                viewer().cohort(),id);
-        }
+        if (!isAdmin()) throw forbidden("仅管理员可重置学生密码");
+        db.row("SELECT a.id "+MEMBERS+" AND a.id=? AND a.role='STUDENT' AND a.status='ACTIVE' FOR UPDATE",
+            viewer().cohort(),id);
         db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
             passwords.encode(RESET_PASSWORD),id);
         db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",id);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { adminLogin, api, completeRecitation, createMaterial, joinClass, studentHeaders, submitRegisterThenLogin } from './fixtures'
+import { adminLogin, api, completeRecitation, createMaterial, joinClass, studentHeaders } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
@@ -9,7 +9,7 @@ async function register(page:Page, user:string) {
   await page.getByLabel('昵称').fill('验收学习者')
   await page.getByLabel('账号',{exact:true}).fill(user)
   await page.getByLabel('密码',{exact:true}).fill(password)
-  await submitRegisterThenLogin(page, password)
+  await page.getByRole('button',{name:'注册并登录'}).click()
   const classroom=await joinClass(page)
   await expect(page.getByRole('heading',{name:'验收学习者，开始学习吧'})).toBeVisible()
   return classroom
