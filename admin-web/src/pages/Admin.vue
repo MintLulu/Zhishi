@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import { BookOpen, MessageSquare, Search, Users } from 'lucide-vue-next'
-import { api, dateLabel, message, session, loadClasses, type Page } from '../api/client'
+import { api, dateLabel, message, session, loadClasses, selectClass, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
@@ -32,10 +32,10 @@ const tabsAll:{id:string;label:string;superOnly?:boolean}[] = [
 ]
 const isSuper = computed(() => session.user?.role === 'ADMIN')
 const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
-// superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责；普通管理员只管被分配班级的学生
-// 超管全局页签（管理员/审计/班级设置）始终可见；班级相关页签需先在顶栏选择进入班级（TEACHER 登录仍自动进班）
+// superOnly 仅超管可见：管理员账号/班级设置/操作审计均为超管职责
+// 全局三项只在超管的「全局视图」出现；进入班级后的视图与普通管理员一致（仅班级页签），退出走「返回全局」按钮
 const tabs = computed(() => tabsAll.filter(item =>
-  (!item.superOnly || isSuper.value) && (session.classId || item.superOnly)))
+  item.superOnly ? (isSuper.value && !session.classId) : !!session.classId))
 const labels:Record<string,string> = { students:'班级学生', enabled:'启用账号', materials:'开放材料', posts:'可见成果', comments:'可见评论' }
 const actions:Record<string,string> = { USER_DISABLE:'停用账号', USER_RESTORE:'恢复账号', USER_PASSWORD_RESET:'重置密码', ADMIN_CREATE:'新增管理员', ADMIN_UPDATE:'更新管理员', ADMIN_PASSWORD_RESET:'重置管理员密码', ADMIN_CLASS_ASSIGN:'分配管理班级', CLASS_CREATE:'新增班级', CLASS_UPDATE:'更新班级', MATERIAL_CREATE:'新增材料', MATERIAL_VERSION:'发布材料版本', MATERIAL_VISIBILITY:'调整材料状态', POST_HIDE:'下架成果', COMMENT_HIDE:'下架评论', REPORT_HIDDEN:'处理举报并下架', REPORT_DISMISSED:'结束举报',   ANNOUNCEMENT_PUBLISH:'发布公告', ANNOUNCEMENT_WITHDRAW:'撤回公告', CIRCLE_SETTINGS:'更新圈子配置', CLASS_NAME_UPDATE:'更新班级名称', ASSIGNMENT_CREATE:'发布班级任务', ASSIGNMENT_WITHDRAW:'撤回班级任务' }
 type Student = {id:string;username:string;name:string;enabled:boolean;created:string}
@@ -68,9 +68,12 @@ const shownClasses=computed(()=>classRows.value.filter(row=>
   (classStatus.value==='ALL'||(row.status||'ACTIVE')===classStatus.value)))
 const adminFilter=ref('')
 const adminStatus=ref<'ALL'|'ON'|'OFF'>('ALL')
+const adminClassFilter=ref<'ALL'|'NONE'|string>('ALL')
 const shownAdmins=computed(()=>admins.value.filter(row=>
   (!adminFilter.value||row.account.toLowerCase().includes(adminFilter.value.toLowerCase())||row.displayName.toLowerCase().includes(adminFilter.value.toLowerCase()))&&
-  (adminStatus.value==='ALL'||(adminStatus.value==='ON')===row.enabled)))
+  (adminStatus.value==='ALL'||(adminStatus.value==='ON')===row.enabled)&&
+  (adminClassFilter.value==='ALL'||
+    (adminClassFilter.value==='NONE' ? row.role==='TEACHER' && !row.classIds?.length : row.role==='ADMIN' || row.classIds?.includes(adminClassFilter.value)))))
 const fault=ref('')
 const modalError=ref('')
 const notice=ref('')
@@ -152,8 +155,10 @@ async function load(next=tab.value) {
         break
       }
       case 'admins': {
-        const result=await api<AdminAccount[]>('/admin/admins')
-        if(version===loadVersion)admins.value=result
+        const [result,cls]=await Promise.all([
+          api<AdminAccount[]>('/admin/admins'),api<ClassRow[]>('/admin/classes/all'),
+        ])
+        if(version===loadVersion){admins.value=result;classRows.value=cls}
         break
       }
       case 'audit': {
@@ -395,13 +400,20 @@ async function open(id:string) {
   catch(e){fault.value=message(e)}
 }
 onMounted(()=>load())
+
+// 班级设置「详情」进入该班视图（与普通管理员一致）；「返回全局」退出。classId 变化触发 :key 重挂载并按初始 tab 自动加载
+function enterClass(id:string){ selectClass(id) }
+function exitToGlobal(){ selectClass('') }
 </script>
 
 <template>
   <main class="admin-workspace">
     <section class="heading">
       <div><p class="eyebrow">{{ session.classId ? ('课程空间 / ' + (session.classes.find(item => item.id === session.classId)?.name || '')) : '管理后台 · 全局' }}</p><h1>{{ tabs.find(item=>item.id===tab)?.label }}</h1></div>
-      <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
+      <div class="heading-actions">
+        <ElButton v-if="session.classId && session.user?.role==='ADMIN'" @click="exitToGlobal()">返回全局</ElButton>
+        <button v-if="tab==='materials'" class="primary" @click="edit(null)">＋ 新增材料</button>
+      </div>
     </section>
     <nav v-if="tabs.length" class="tabs" aria-label="管理模块">
       <button v-for="item in tabs" :key="item.id" :class="{selected:tab===item.id}" :aria-current="tab===item.id?'page':undefined" @click="load(item.id)">{{ item.label }}</button>
@@ -435,7 +447,7 @@ onMounted(()=>load())
         <ClassRecords v-else-if="tab==='members'||tab==='progress'" :key="tab" :view="tab" />
         <section v-else-if="tab==='admins'" class="panel table-panel">
           <div class="section-head"><h2>管理员账号</h2><ElButton type="primary" @click="adminDraft={account:'',displayName:''}">＋ 新增管理员</ElButton></div>
-          <div class="filters"><ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable /><select v-model="adminStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select></div>
+          <div class="filters"><ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable /><select v-model="adminClassFilter" aria-label="按班级筛选"><option value="ALL">全部班级</option><option v-for="c in classRows" :key="c.id" :value="c.id">{{ c.name }}</option><option value="NONE">未分配</option></select><select v-model="adminStatus" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ON">已启用</option><option value="OFF">已停用</option></select></div>
           <ElTable :data="shownAdmins" empty-text="未找到符合条件的管理员" stripe>
             <ElTableColumn prop="account" label="账号" min-width="140" /><ElTableColumn prop="displayName" label="显示名" min-width="130" />
             <ElTableColumn label="角色" min-width="110"><template #default="{row}"><ElTag :type="row.role==='ADMIN'?'danger':'info'">{{ row.role==='ADMIN'?'超级管理员':'普通管理员' }}</ElTag></template></ElTableColumn>
@@ -469,7 +481,8 @@ onMounted(()=>load())
             </template></ElTableColumn>
             <ElTableColumn label="状态" min-width="100"><template #default="{row}"><ElTag :type="row.status==='ACTIVE'?'success':'warning'">{{ row.status==='ACTIVE'?'开放中':'已禁用' }}</ElTag></template></ElTableColumn>
             <ElTableColumn label="创建时间" min-width="140"><template #default="{row}">{{ dateLabel(row.createdAt) }}</template></ElTableColumn>
-            <ElTableColumn label="操作" min-width="200"><template #default="{row}">
+            <ElTableColumn label="操作" min-width="240"><template #default="{row}">
+              <ElButton v-if="row.status==='ACTIVE'" link type="primary" @click="enterClass(row.id)">详情</ElButton>
               <ElButton link type="primary" @click="renameDraft={kind:'class',id:row.id,value:row.name}">改名</ElButton>
               <ElButton link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
               <ElButton link :type="row.status==='ACTIVE'?'danger':'primary'" @click="toggleClass(row)">{{ row.status==='ACTIVE'?'禁用班级':'恢复班级' }}</ElButton>
