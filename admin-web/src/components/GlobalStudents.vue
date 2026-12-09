@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { api, dateLabel, message } from '../api/client'
 import Dialog from './Dialog.vue'
+import AccountImportDialog from './AccountImportDialog.vue'
 
 type GlobalStudent = {
   id: string
@@ -31,6 +32,7 @@ const modalError = ref('')
 
 const createDraft = ref<{ account: string; displayName: string; classIds: string[] } | null>(null)
 const editDraft = ref<{ id: string; account: string; displayName: string; classIds: string[] } | null>(null)
+const importOpen = ref(false)
 const confirmAction = ref<{ title: string; detail: string; danger?: boolean; run: () => Promise<void> } | null>(null)
 const resultDialog = ref<{ title: string; lines: string[] } | null>(null)
 
@@ -205,6 +207,7 @@ onMounted(() => void load())
     <div class="section-head">
       <h2>全局学生管理</h2>
       <div class="actions">
+        <ElButton @click="importOpen = true">Excel 批量导入</ElButton>
         <ElButton type="primary" @click="modalError = ''; createDraft = { account: '', displayName: '', classIds: [] }">＋ 新增学生</ElButton>
       </div>
     </div>
@@ -318,6 +321,8 @@ onMounted(() => void load())
       <button type="button" class="primary" @click="resultDialog = null">我知道了</button>
     </div>
   </Dialog>
+
+  <AccountImportDialog v-if="importOpen" kind="STUDENT" @close="importOpen = false" @imported="load()" />
 </template>
 
 <style scoped>

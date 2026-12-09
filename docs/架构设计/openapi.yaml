@@ -4002,6 +4002,34 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /admin/admins/import:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/admins/import
+      operationId: postadmin_admins_import
+      description: 仅超级管理员（ADMIN）；批量导入教师账号（角色固定 TEACHER，初始密码 12345678，首次登录须改密，逐行原子事务返回成败原因）。
+      responses:
+        '200':
+          description: 逐行导入结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/global/students/import:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/global/students/import
+      operationId: postadmin_global_students_import
+      description: 仅超级管理员（ADMIN）；批量导入学生账号（角色固定 STUDENT，初始密码 12345678，首次登录须改密，逐行原子事务返回成败原因）。
+      responses:
+        '200':
+          description: 逐行导入结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /admin/global/students/batch:
     post:
       tags:
