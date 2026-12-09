@@ -22,6 +22,7 @@ import ClassRecords from '../components/ClassRecords.vue'
 import ClassMembers from '../components/ClassMembers.vue'
 import GlobalMaterials from '../components/GlobalMaterials.vue'
 import GlobalStudents from '../components/GlobalStudents.vue'
+import AccountImportDialog from '../components/AccountImportDialog.vue'
 
 const props = defineProps<{ error?: string; sessionNotice?: string; studentUrl: string }>()
 const emit = defineEmits<{ openPassword: []; logout: []; logoutOthers: [] }>()
@@ -60,8 +61,8 @@ const currentJoinCode = computed(() => currentClass.value?.joinCode || '')
 const actions: Record<string, string> = {
   USER_DISABLE: '停用账号', USER_RESTORE: '恢复账号', USER_PASSWORD_RESET: '重置密码',
   ADMIN_CREATE: '新增教师', ADMIN_UPDATE: '更新教师', ADMIN_PASSWORD_RESET: '重置教师密码',
-  ADMIN_DELETE: '删除教师', ADMIN_CLASS_ASSIGN: '分配管理班级',
-  STUDENT_CREATE: '新增学生', STUDENT_UPDATE: '更新学生', STUDENT_DELETE: '删除学生',
+  ADMIN_DELETE: '删除教师', ADMIN_CLASS_ASSIGN: '分配管理班级', ADMIN_IMPORT: 'Excel 导入教师',
+  STUDENT_CREATE: '新增学生', STUDENT_UPDATE: '更新学生', STUDENT_DELETE: '删除学生', STUDENT_IMPORT: 'Excel 导入学生',
   CLASS_CREATE: '新增班级', CLASS_UPDATE: '更新班级', CLASS_DELETE: '删除班级', CLASS_MEMBERS_UPDATE: '调整班级成员',
   MATERIAL_CREATE: '新增材料', MATERIAL_VERSION: '发布材料版本', MATERIAL_VISIBILITY: '调整材料状态', MATERIAL_DELETE: '删除全局材料',
   POST_HIDE: '下架成果', COMMENT_HIDE: '下架评论', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
@@ -92,6 +93,7 @@ const period = ref(7)
 const admins = ref<AdminAccount[]>([])
 const selectedAdmins = ref<AdminAccount[]>([])
 const adminDraft = ref<{ account: string; displayName: string } | null>(null)
+const teacherImportOpen = ref(false)
 const classRows = ref<ClassRow[]>([])
 const classDraft = ref<{ name: string; joinCode: string } | null>(null)
 const renameDraft = ref<{ kind: 'admin' | 'class'; id: string; value: string } | null>(null)
@@ -966,7 +968,10 @@ onMounted(() => void load())
           <section v-else-if="tab === 'admins' && isSuper" class="panel table-panel">
             <div class="section-head">
               <h2>教师与管理员账号</h2>
-              <ElButton type="primary" @click="modalError = ''; adminDraft = { account: '', displayName: '' }">＋ 新增教师</ElButton>
+              <div class="actions">
+                <ElButton @click="teacherImportOpen = true">Excel 批量导入</ElButton>
+                <ElButton type="primary" @click="modalError = ''; adminDraft = { account: '', displayName: '' }">＋ 新增教师</ElButton>
+              </div>
             </div>
             <div class="filters">
               <ElInput v-model="adminFilter" placeholder="搜索账号或显示名" clearable />
@@ -1236,4 +1241,6 @@ onMounted(() => void load())
       <button type="button" class="primary" @click="resultDialog = null">我知道了</button>
     </div>
   </Dialog>
+
+  <AccountImportDialog v-if="teacherImportOpen" kind="TEACHER" @close="teacherImportOpen = false" @imported="load('admins')" />
 </template>
