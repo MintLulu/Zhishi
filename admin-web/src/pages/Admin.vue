@@ -1123,7 +1123,7 @@ onMounted(() => void load())
     </article>
   </Dialog>
 
-  <Dialog v-if="post" title="学习成果详情" @close="post = undefined">
+  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined">
     <p><strong>{{ post.author }}</strong> · {{ dateLabel(post.created) }} · {{ post.state === 'VISIBLE' ? '可见' : '已下架' }}</p>
     <p class="pre">{{ post.text }}</p>
     <div v-if="post.images.length" class="media-grid"><Media v-for="img in post.images" :key="img" :id="img" alt="成果配图" /></div>
