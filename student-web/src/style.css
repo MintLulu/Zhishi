@@ -29,6 +29,13 @@ input, textarea, select {
   display: block; width: 100%; min-width: 0; border: 1px solid #d5e0ee; border-radius: 10px; background: white;
   color: #1d2d44; padding: 11px 12px; transition: border-color .16s, box-shadow .16s;
 }
+select {
+  height: auto; min-height: 38px; line-height: 1.4; white-space: nowrap;
+  padding: 8px 28px 8px 12px; appearance: auto;
+}
+.enrollment .panel .brand strong { color: #16232e }
+.enrollment .panel .brand small { color: #5a6c7d }
+.enrollment .panel .primary, .enrollment .panel .secondary { width: 100%; margin-top: 8px }
 input:focus, textarea:focus, select:focus { outline: none; border-color: #5a89ed; box-shadow: 0 0 0 3px #e5efff }
 textarea { resize: vertical; min-height: 72px; line-height: 1.65 }
 label { display: grid; gap: 7px; margin: 15px 0; font-size: 13px; font-weight: 650 }

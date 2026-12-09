@@ -62,7 +62,7 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
 
 test('管理端班级运营 · 公告可以发送及撤回', async ({page})=>{
   await adminLogin(page)
-  await page.getByRole('button',{name:'班级运营'}).click()
+  await page.getByRole('button',{name:'班级信息',exact:true}).click()
   await expect(page.getByRole('heading',{name:'圈子配置'})).toBeVisible()
   await page.getByRole('button',{name:'发布公告'}).click()
   const title='课本复习 '+crypto.randomUUID().slice(0,6)
@@ -80,7 +80,7 @@ test('管理端班级任务 · 发布、关联材料与撤回', async ({page,req
   const admin=await adminHeaders(request)
   await createMaterial(request,admin,{title:'班级任务验收材料',course:'验收',teacher:true})
   await adminLogin(page)
-  await page.getByRole('button',{name:'班级与任务'}).click()
+  await page.getByRole('button',{name:'班级信息',exact:true}).click()
   await expect(page.getByRole('heading',{name:'班级资料'})).toBeVisible()
   await page.getByRole('button',{name:'发布班级任务'}).click()
   const form=page.getByRole('dialog',{name:'发布班级任务'})

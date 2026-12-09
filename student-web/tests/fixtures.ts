@@ -62,8 +62,8 @@ export async function adminLogin(page: Page, classId?: string) {
   await page.getByLabel('账号',{exact:true}).fill(fixture('TEST_ADMIN_ACCOUNT'))
   await page.getByLabel('密码',{exact:true}).fill(fixture('TEST_ADMIN_PASSWORD'))
   await page.getByRole('button',{name:'登录',exact:true}).click()
-  // 超管登录后落在全局视图（不再自动进班），进班改为写入会话存储后刷新
-  await expect(page.getByRole('heading',{name:'管理员管理'})).toBeVisible()
+  // 超管登录后落在平台全局视图（默认班级管理），进班改为写入会话存储后刷新
+  await expect(page.getByRole('heading',{name:'班级管理'}).first()).toBeVisible()
   if (classId) await adminEnterClass(page, classId)
   else await adminEnterFirstClass(page)
 }
@@ -90,10 +90,10 @@ async function adminEnterFirstClass(page: Page) {
   await expect(page.getByRole('heading',{name:'数据概览'})).toBeVisible()
 }
 
-/** 管理员退出班级回全局视图（走「返回全局」按钮，与产品动线一致） */
+/** 管理员退出班级回全局视图（走「返回平台管理」按钮，与产品动线一致） */
 export async function adminExitClass(page: Page) {
-  await page.getByRole('button',{name:'返回全局'}).click()
-  await expect(page.getByRole('heading',{name:'管理员管理'})).toBeVisible()
+  await page.getByRole('button',{name:'返回平台管理'}).click()
+  await expect(page.getByRole('heading',{name:'班级管理'}).first()).toBeVisible()
 }
 export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {
   return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {

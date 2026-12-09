@@ -5,10 +5,10 @@ import test from 'node:test'
 const admin = readFileSync(new URL('../src/pages/Admin.vue', import.meta.url), 'utf8')
 const component = readFileSync(new URL('../src/components/GlobalMaterials.vue', import.meta.url), 'utf8')
 
-test('global materials is an admin-only advanced settings tab, available without a selected class', () => {
-  assert.match(admin, /\{\s*id:\s*'global-materials',[^}]*adminOnly:\s*true/s)
-  assert.match(admin, /session\.classId\s*\|\|\s*item\.id\s*===\s*'classes'\s*\|\|\s*item\.id\s*===\s*'global-materials'/)
-  assert.match(admin, /<GlobalMaterials v-else-if="tab==='global-materials' && isAdmin"/)
+test('global materials is an admin-only global nav tab, available without a selected class', () => {
+  assert.match(admin, /const globalNav[\s\S]*\{\s*id:\s*'global-materials'/)
+  assert.match(admin, /isSuper\.value\s*\?\s*globalNav\s*:\s*\[\]/)
+  assert.match(admin, /<GlobalMaterials v-else-if="tab === 'global-materials' && isSuper"/)
 })
 
 test('global materials combines all three filters and identifies each class and course', () => {
