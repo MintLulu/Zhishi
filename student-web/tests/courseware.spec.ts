@@ -87,7 +87,7 @@ test('课件导入 · 学生 DOCX 直通 AUTO 并确认，TXT 重选与异步隔
 
 test('管理端 · 本地 PDF Worker、80 页限制及扫描件提示', async ({page}) => {
   await adminLogin(page)
-  await page.getByRole('button',{name:'材料管理',exact:true}).click()
+  await page.getByRole('button',{name:'学习材料',exact:true}).click()
   await page.getByRole('button',{name:/新增材料/}).click()
   const modal=page.getByRole('dialog',{name:'新增班级材料'})
   const upload=modal.locator('input[type=file]')

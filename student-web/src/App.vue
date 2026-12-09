@@ -15,7 +15,7 @@ import Report from './pages/Report.vue'
 import { avatarLabel,loadPreferences,preferences,resetPreferences } from './workspace'
 const Library = defineAsyncComponent(() => import('./pages/Library.vue'))
 // 线上同域部署在 /admin/，本地联调默认指向管理端 dev server；可用 VITE_ADMIN_WEB_URL 覆盖
-const adminUrl = import.meta.env.VITE_ADMIN_WEB_URL || (import.meta.env.DEV ? 'http://localhost:5174/admin/' : '/admin/')
+const adminUrl = import.meta.env.VITE_ADMIN_WEB_URL || (import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5174/admin/` : '/admin/')
 
 const navigation = [
   { id: 'home', name: '学习首页', icon: LayoutGrid, page: Home },

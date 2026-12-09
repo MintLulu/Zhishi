@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { GraduationCap, KeyRound, ExternalLink, LogOut, Eye, EyeOff, Hash } from 'lucide-vue-next'
+import { GraduationCap, Eye, EyeOff } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
 import Dialog from './components/Dialog.vue'
-import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api/client'
-import { writeClipboard } from './clipboard'
+import { api, loadClasses, logout as endSession, message, revokeToken, session, setUser, signIn, type Session, type UserProfile } from './api/client'
 
 const account = ref('')
 const password = ref('')
 const loading = ref(!!session.token)
 const error = ref('')
+const sessionNotice = ref('')
 const busy = ref(false)
 
 const showPassword = ref(false)
@@ -19,18 +19,16 @@ const pwdConfirm = ref('')
 const pwdBusy = ref(false)
 const pwdError = ref('')
 const pwdDone = ref(false)
-// 登录框密码也支持小眼睛切换明文/密文
 const loginVisible = ref(false)
-// 密码被重置后的强制改密：弹窗不可关闭，改完才能继续使用后台
 const pwdForced = ref(false)
 const mustChange = computed(() => session.user?.mustChangePassword === true)
-// 小眼睛：逐框独立切换明文/密文
 const pwdOldVisible = ref(false)
 const pwdNewVisible = ref(false)
 const pwdConfirmVisible = ref(false)
 
-// 学生端线上同域部署在 /，本地联调默认指向学生端 dev server；可用 VITE_STUDENT_WEB_URL 覆盖
-const studentUrl = import.meta.env.VITE_STUDENT_WEB_URL || (import.meta.env.DEV ? 'http://localhost:5173/' : '/')
+// 本地联调跟随当前访问 host（127.0.0.1 / localhost），避免跨源丢失登录态
+const studentUrl = import.meta.env.VITE_STUDENT_WEB_URL
+  || (import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5173/` : '/')
 
 async function restore() {
   if (!session.token) return
@@ -42,7 +40,6 @@ async function restore() {
       throw new Error('此管理端仅供教师和管理员使用。')
     }
     if (user.mustChangePassword) {
-      // 密码已被重置：先弹窗引导设置新密码，班级数据等改完后再加载（否则会被 403 拦下报错）
       openPasswordDialog()
       return
     }
@@ -68,8 +65,11 @@ async function login() {
     password.value = ''
     if (result.user.mustChangePassword) openPasswordDialog()
     else await loadClasses(true)
-  } catch (cause) { error.value = message(cause) }
-  finally { busy.value = false }
+  } catch (cause) {
+    error.value = message(cause)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function logout() {
@@ -78,7 +78,20 @@ async function logout() {
   catch (cause) { error.value = message(cause) }
 }
 
-// —— 管理端闲置自动登出：30 分钟无键鼠操作即退出（防离开工位被旁人使用后台）——
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+async function logoutOtherSessions() {
+  error.value = ''
+  try {
+    const res = await api<{ revoked: number }>('/sessions', 'DELETE')
+    sessionNotice.value = res.revoked > 0 ? `已注销其他 ${res.revoked} 个设备的登录会话` : '当前没有其他在线设备会话'
+    if (noticeTimer !== undefined) clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => { sessionNotice.value = ''; noticeTimer = undefined }, 4000)
+  } catch (cause) {
+    error.value = message(cause)
+  }
+}
+
+// 管理端闲置自动登出：30 分钟无键鼠操作即退出
 const IDLE_LOGOUT_MS = 30 * 60 * 1000
 let lastActive = Date.now()
 let idleTimer: ReturnType<typeof setInterval> | undefined
@@ -87,26 +100,8 @@ async function idleLogout() {
   if (!session.token || Date.now() - lastActive <= IDLE_LOGOUT_MS) return
   lastActive = Date.now()
   try { await endSession() }
-  catch { /* 接口失败也照常清除本地会话 */ }
+  catch { /* 忽略网络异常，强制清除本地会话 */ }
   error.value = '长时间未操作，已自动退出登录'
-}
-
-// 仅普通管理员显示班级切换下拉（多班切换）；超管无下拉，进班/出班走「班级设置→详情」与「返回全局」
-function changeClass(event: Event) {
-  selectClass((event.target as HTMLSelectElement).value)
-}
-
-// 顶栏展示管理员可复制的当前班级入班码。
-const currentClass = computed(() => session.classes.find(item => item.id === session.classId))
-const copied = ref<'ok' | 'fail' | null>(null)
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
-async function copyJoinCode() {
-  const code = currentClass.value?.joinCode
-  if (!code) return
-  const done = await writeClipboard(code)
-  copied.value = done ? 'ok' : 'fail'
-  if (copiedTimer !== undefined) clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = null; copiedTimer = undefined }, 1600)
 }
 
 function openPasswordDialog() {
@@ -117,29 +112,28 @@ function openPasswordDialog() {
   showPassword.value = true
 }
 
-// 登录/会话恢复后发现密码被重置：自动弹出强制改密弹窗（双保险，正常路径已在 restore/login 里打开）
 watch(mustChange, value => { if (value && !showPassword.value) openPasswordDialog() })
 
 async function changePassword() {
   pwdError.value = ''
   pwdBusy.value = true
   try {
-    // 后端会撤销该账号全部旧会话并返回新会话，必须 signIn 接住，否则马上被登出；
-    // 校验顺序由服务端保证：原密码错误最优先，其次新密码格式，最后两次一致
     signIn(await api<Session>('/auth/password', 'PUT', {
       oldPassword: pwdOld.value, newPassword: pwdNew.value, confirmPassword: pwdConfirm.value,
     }))
     pwdDone.value = true
     if (pwdForced.value) {
-      // 强制改密完成：标志位已随新会话清除，关弹窗、清旧报错并重新载入班级
       pwdForced.value = false
       error.value = ''
       setTimeout(async () => { showPassword.value = false; await restore() }, 900)
     } else {
       setTimeout(() => { showPassword.value = false }, 1500)
     }
-  } catch (cause) { pwdError.value = message(cause) }
-  finally { pwdBusy.value = false }
+  } catch (cause) {
+    pwdError.value = message(cause)
+  } finally {
+    pwdBusy.value = false
+  }
 }
 
 onMounted(() => {
@@ -150,6 +144,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (idleTimer !== undefined) clearInterval(idleTimer)
+  if (noticeTimer !== undefined) clearTimeout(noticeTimer)
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const)
     window.removeEventListener(type, markActive)
 })
@@ -158,44 +153,38 @@ onUnmounted(() => {
 <template>
   <p v-if="loading" class="loading-screen" role="status">正在载入管理后台…</p>
   <div v-else class="shell">
-    <header class="topbar">
-      <div class="identity"><span class="mark">知</span><span>智识有方</span></div>
-      <div class="account">
-        <span>管理后台</span>
-        <span v-if="!session.user" class="role">教师 / 管理员</span>
-        <template v-else>
-          <span class="role">{{ session.user.displayName }}</span>
-          <select v-if="session.user.role === 'TEACHER' && session.classes.length" aria-label="当前班级" :value="session.classId" @change="changeClass">
-            <option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-          <button v-if="currentClass?.joinCode" class="join-code" type="button" :title="'点击复制入班码 '+currentClass.joinCode" @click="copyJoinCode">
-            <Hash :size="14" /><span>入班码</span><strong>{{ copied ? '已复制 ✓' : currentClass.joinCode }}</strong>
-          </button>
-          <button class="icon-button" title="修改密码" aria-label="修改密码" @click="openPasswordDialog"><KeyRound :size="18" /></button>
-          <button class="icon-button" title="退出登录" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
-          <a class="icon-button" :href="studentUrl" title="前往学生端" aria-label="前往学生端"><ExternalLink :size="18" /></a>
-        </template>
-      </div>
-    </header>
-    <main v-if="!session.user" class="login-page">
-      <form class="panel auth-form" @submit.prevent="login">
-        <div class="motion-icon"><GraduationCap :size="22" /></div>
-        <h1>管理后台登录</h1>
-        <label>账号<input v-model.trim="account" required maxlength="254" autocomplete="username" /></label>
-        <label>密码<span class="pwd-field"><input v-model="password" required :type="loginVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
-        <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
-        <button class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
-        <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
-      </form>
-    </main>
-    <Admin v-else-if="session.classId || ['ADMIN','TEACHER'].includes(session.user.role)" :key="session.classId" :error="error" />
-    <main v-else class="login-page">
-      <section class="panel">
-        <h1>选择班级</h1>
-        <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="restore">重新载入班级</button></p>
-        <p v-else>当前账号暂无可管理的班级。</p>
-      </section>
-    </main>
+    <template v-if="!session.user">
+      <header class="topbar">
+        <div class="identity"><span class="mark">知</span><span>智识有方</span></div>
+        <div class="account">
+          <span>管理后台</span>
+          <span class="role">教师 / 管理员</span>
+        </div>
+      </header>
+      <main class="login-page">
+        <form class="panel auth-form" @submit.prevent="login">
+          <div class="motion-icon"><GraduationCap :size="22" /></div>
+          <h1>管理后台登录</h1>
+          <label>账号<input v-model.trim="account" required maxlength="254" autocomplete="username" /></label>
+          <label>密码<span class="pwd-field"><input v-model="password" required :type="loginVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
+          <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
+          <button class="primary full-btn" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+          <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
+        </form>
+      </main>
+    </template>
+
+    <Admin
+      v-else
+      :key="session.classId || 'global'"
+      :error="error"
+      :session-notice="sessionNotice"
+      :student-url="studentUrl"
+      @open-password="openPasswordDialog"
+      @logout="logout"
+      @logout-others="logoutOtherSessions"
+    />
+
     <Dialog v-if="showPassword" :title="pwdForced ? '设置新密码' : '修改密码'" :locked="pwdForced" @close="!pwdForced && (showPassword = false)">
       <form @submit.prevent="changePassword">
         <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（或密码刚被管理员重置）：为保障账号安全，请先设置自己的新密码，完成后即可继续使用后台。</p>
