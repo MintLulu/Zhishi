@@ -252,8 +252,9 @@ function scheduleHeartbeat() {
 watch([running,cadence],scheduleHeartbeat)
 onMounted(()=>{
   void load()
-  void listMaterials(false).then(rows=>{
-    studyMaterials.value=rows.filter(r=>!r.archived)
+  const scopes = session.classId ? (['PERSONAL', 'CLASS'] as const) : (['PERSONAL'] as const)
+  void Promise.all(scopes.map(scope => listMaterials(false, scope))).then(groups=>{
+    studyMaterials.value=[...new Map(groups.flat().filter(r=>!r.archived).map(r=>[r.id,r])).values()]
     if(linkedMaterialId.value) applyMaterialTarget()
   }).catch(()=>{})
   try{
