@@ -33,11 +33,24 @@ public class ClassScope implements WebMvcConfigurer {
         return membership(user, id).isPresent();
     }
 
+    /** 管理详情可查看已禁用班级；不能用于写入或开始新的学习。 */
+    public void requireReadable(String id) {
+        if ("ADMIN".equals(current().role()) && id != null && !id.isBlank()
+                && db.find("SELECT id FROM school_class WHERE id=? AND status<>'DELETED'", id).isPresent()) return;
+        require(id);
+    }
+
     private Optional<String> membership(CurrentUser user, String id) {
         if (id == null || id.isBlank()) return Optional.empty();
         if ("ADMIN".equals(user.role())) {
             return db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE'", id)
                 .map(row -> (String) row.get("id"));
+        }
+        if ("TEACHER".equals(user.role())) {
+            return db.find("""
+                SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
+                WHERE c.id=? AND c.status='ACTIVE' AND m.user_id=? AND m.state='ACTIVE'
+                """, id, user.id()).map(row -> (String) row.get("id"));
         }
         return db.find("""
             SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
@@ -62,10 +75,22 @@ public class ClassScope implements WebMvcConfigurer {
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
                 var authentication = SecurityContextHolder.getContext().getAuthentication();
                 if (authentication == null || !(authentication.getPrincipal() instanceof CurrentUser user)) return true;
+                // 这些接口显式使用路径中的 classId，并在控制器内独立授权。
+                // 不用全局选择头阻止超管查看或恢复禁用班级；AI和学习接口仍需ACTIVE作用域。
+                String path = request.getRequestURI().substring(request.getContextPath().length());
+                boolean explicitManagement = switch (request.getMethod()) {
+                    case "GET" -> path.matches("/api/v1/admin/classes(?:/all|/[^/]+/(?:members|member-candidates|materials|knowledge-point-progress(?:/details)?))?");
+                    case "POST" -> path.equals("/api/v1/admin/classes") || path.matches("/api/v1/admin/classes/[^/]+/members/batch");
+                    case "PUT", "DELETE" -> path.matches("/api/v1/admin/classes/[^/]+");
+                    default -> false;
+                };
+                if (explicitManagement) return true;
                 String selected = request.getHeader(HEADER);
                 if (selected != null && !selected.isBlank()) {
                     selected = selected.strip();
-                    require(selected);
+                    boolean managementSnapshot = "ADMIN".equals(user.role()) && "GET".equals(request.getMethod())
+                        && path.matches("/api/v1/admin/(?:stats|activity|classroom|assignments|reports|announcements|settings|posts(?:/[^/]+)?)");
+                    if (managementSnapshot) requireReadable(selected); else require(selected);
                     request.setAttribute(SCOPE, selected);
                     return true;
                 }

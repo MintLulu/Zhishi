@@ -61,7 +61,7 @@ public class Materials {
     }
 
     private List<Map<String,Object>> classMaterials(String classId, String sourceType, boolean archived, String course, boolean management) {
-        var filter=new StringBuilder(" WHERE v.id=m.current_version_id ");
+        var filter=new StringBuilder(" WHERE v.id=m.current_version_id AND m.state<>'DELETED' ");
         var arguments=new ArrayList<Object>();
         if (classId == null) {
             filter.append(" AND m.owner_id=? ");
@@ -73,11 +73,11 @@ public class Materials {
         if (!management) {
             filter.append(" AND m.state=? ");
             arguments.add(archived ? "ARCHIVED" : "ACTIVE");
-            if ("STUDENT".equals(current().role())) {
-                filter.append(archived ? " AND m.created_by=? " : " AND (m.created_by=? OR m.visibility='CLASS' OR m.class_shared) ");
+            // Class lists contain only materials shared with that class; personal lists remain owner-scoped.
+            if (classId != null) filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
+            if ("STUDENT".equals(current().role()) && archived) {
+                filter.append(" AND m.created_by=? ");
                 arguments.add(current().id());
-            } else {
-                filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
             }
         }
         if (sourceType != null && !sourceType.isBlank()) {
@@ -360,7 +360,10 @@ public class Materials {
 
     private Map<String,Object> editable(String id) {
         var user=current();
-        var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type FROM material WHERE id=? FOR UPDATE",id);
+        var row=db.row("SELECT created_by AS uploader_id,COALESCE(class_id,context_class_id) AS class_id,source_type,state FROM material WHERE id=? FOR UPDATE",id);
+        //update-begin---author:codex ---date:20261208  for：【F2】禁止编辑已删除材料-----------
+        if ("DELETED".equals(row.get("state"))) throw missing();
+        //update-end---author:codex ---date:20261208  for：【F2】禁止编辑已删除材料-----------
         if ("STUDENT_PERSONAL".equals(row.get("source_type")) && user.id().equals(row.get("uploader_id"))) return row;
         if (!scope.permits(user,(String)row.get("class_id"))) throw missing();
         if ("TEACHER_CLASS".equals(row.get("source_type"))

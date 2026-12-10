@@ -20,12 +20,25 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
   await page.getByRole('link',{name:'学习圈子',exact:true}).click()
   await page.getByLabel('筛选课程').fill(course)
   await page.getByRole('button',{name:'搜索'}).click()
-  const card=page.locator('article').filter({hasText:'复习验收标准'})
+  const card=page.locator('article').filter({hasText:'复习验收标准'}).filter({hasText:course})
   await expect(card).toBeVisible()
   await card.getByRole('button',{name:'点赞 0'}).click()
   await expect(card.getByRole('button',{name:'已点赞 1'})).toBeVisible()
+  let releaseBookmark!:()=>void
+  let bookmarkStarted!:()=>void
+  const bookmarkGate=new Promise<void>(resolve=>{releaseBookmark=resolve})
+  const bookmarkRequested=new Promise<void>(resolve=>{bookmarkStarted=resolve})
+  await page.route('**/posts/'+post+'/bookmark',async route=>{
+    bookmarkStarted()
+    await bookmarkGate
+    await route.continue()
+  })
   await card.getByRole('button',{name:'收藏',exact:true}).click()
+  await bookmarkRequested
+  const bookmarksLoaded=page.waitForResponse(response=>response.url().includes('bookmarked=true') && response.request().method()==='GET')
   await page.getByRole('button',{name:'我的收藏'}).click()
+  await bookmarksLoaded
+  releaseBookmark()
   await expect(card).toBeVisible()
   await card.getByRole('button',{name:'0 条评论'}).click()
   const dialogue=page.getByRole('dialog',{name:'成果详情'})
@@ -49,7 +62,7 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
 
 test('管理端班级运营 · 公告可以发送及撤回', async ({page})=>{
   await adminLogin(page)
-  await page.getByRole('button',{name:'班级运营'}).click()
+  await page.getByRole('button',{name:'班级信息',exact:true}).click()
   await expect(page.getByRole('heading',{name:'圈子配置'})).toBeVisible()
   await page.getByRole('button',{name:'发布公告'}).click()
   const title='课本复习 '+crypto.randomUUID().slice(0,6)
@@ -67,7 +80,7 @@ test('管理端班级任务 · 发布、关联材料与撤回', async ({page,req
   const admin=await adminHeaders(request)
   await createMaterial(request,admin,{title:'班级任务验收材料',course:'验收',teacher:true})
   await adminLogin(page)
-  await page.getByRole('button',{name:'班级与任务'}).click()
+  await page.getByRole('button',{name:'班级信息',exact:true}).click()
   await expect(page.getByRole('heading',{name:'班级资料'})).toBeVisible()
   await page.getByRole('button',{name:'发布班级任务'}).click()
   const form=page.getByRole('dialog',{name:'发布班级任务'})

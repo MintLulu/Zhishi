@@ -5,7 +5,6 @@ import static org.mockito.Mockito.*;
 import cn.zhishi.account.CurrentUser;
 import java.util.List;
 import java.util.Map;
-import org.mockito.MockMakers;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,9 +14,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 class AiSettingsSecurityTest {
     @Test
     void oneAttemptBudgetStillAllowsBothStepsOfTheFirstHttpSave() {
-        var service = mock(AiProviderService.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-        var envelopes = mock(AiSettingsEnvelope.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-        var workflow = mock(DifyWorkflow.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+        var service = mock(AiProviderService.class);
+        var envelopes = mock(AiSettingsEnvelope.class);
+        var workflow = mock(DifyWorkflow.class);
         var endpoint = new AiSettings(service, new AiRequestLimit(1), new AiSettingsChannel(false, ""), envelopes, workflow);
         byte[] body = {42};
         var input = Map.<String,Object>of("model", "fixture-model");

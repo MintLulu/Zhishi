@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useId } from 'vue'
 import type { AiSettings } from '../../../packages/web-api'
-import { aiSettingsTransport, api, RequestError, saveClassAiSettings } from '../api/client'
+import { aiSettingsTransport, api, currentClassDisabled, RequestError, saveClassAiSettings } from '../api/client'
 
 type ClassAiSettings = AiSettings & { enabled: boolean; usable: boolean; canRetainKey: boolean; reconfigurationRequired?: boolean }
 const props = defineProps<{classId:string}>()
@@ -11,6 +11,7 @@ const studentAccess = ref<boolean>()
 const accessBusy = ref(false)
 const accessError = ref('')
 async function studentSharing(next?:boolean) {
+  if (next !== undefined && currentClassDisabled.value) return
   accessBusy.value = true
   accessError.value = ''
   try {
@@ -29,6 +30,7 @@ const usageError = ref('')
 const usageNotice = ref('')
 
 async function syncDailyUsage(save = false) {
+  if (save && currentClassDisabled.value) return
   if (usageBusy.value) return
   usageBusy.value = true
   usageError.value = ''
@@ -92,7 +94,7 @@ function choose() {
 }
 
 async function act(work: () => Promise<ClassAiSettings>, failure: string, success = '') {
-  if (busy.value || loading.value) return
+  if (busy.value || loading.value || currentClassDisabled.value) return
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -139,6 +141,7 @@ function disable() {
 }
 
 function remove() {
+  if (currentClassDisabled.value) return
   if (!window.confirm('删除本班保存的 AI 连接？')) return
   return act(() => api<ClassAiSettings>(path, 'DELETE'), '删除失败，请重试。', '班级连接已删除')
 }
@@ -155,9 +158,9 @@ onMounted(load)
       <p class="muted">{{ stateLabel }}<span v-if="status.configured" aria-hidden="true"> ••••••••</span></p>
       <p v-if="!readFailed && !status.storageReady" class="muted">服务端密钥存储未就绪，可以先在本页填写。服务恢复后请重新检查保存条件。</p>
       <p v-if="transport === 'unavailable'" class="muted">当前浏览器或 API 地址无法加密提交。请使用同源课程页面或 HTTPS。</p>
-      <p v-if="status.workflowReady === false" class="muted">复述 AI 还需团队配置 AI_DIFY_WORKFLOW_KEY。</p>
+      <p v-if="status.workflowReady === false" class="muted">复述 AI 尚未就绪，请联系管理员在服务端完成 AI 工作流配置。</p>
       <p v-if="hasSaved && !status.canRetainKey" class="muted">可以停用或删除现有连接。更换或重新启用须填写自己的密钥。</p>
-      <form autocomplete="off" @input="hasDraft = true" @change="hasDraft = true" @submit.prevent="save">
+      <form v-if="!currentClassDisabled" autocomplete="off" @input="hasDraft = true" @change="hasDraft = true" @submit.prevent="save">
         <fieldset class="class-ai-fields" :disabled="busy">
           <label>服务预设
             <select v-model="form.presetId" required @change="choose">
@@ -177,7 +180,7 @@ onMounted(load)
           <button type="submit" class="primary" :disabled="!canSave || !selected">保存班级配置</button>
         </fieldset>
       </form>
-      <div v-if="hasSaved" class="actions subhead">
+      <div v-if="hasSaved && !currentClassDisabled" class="actions subhead">
         <button v-if="status.enabled" type="button" class="secondary" :disabled="busy || loading" @click="disable">停用共享</button>
         <button type="button" class="link danger" :disabled="busy || loading" @click="remove">删除班级连接</button>
       </div>
@@ -186,18 +189,18 @@ onMounted(load)
       <p>今日班级调用 {{ dailyUsage.todayCalls }} 次</p>
       <label>每人每日调用上限
         <input v-model.number="limitInput" type="number" min="1" max="10000" step="1"
-          placeholder="留空表示无限制" :disabled="usageBusy" />
+          placeholder="留空表示无限制" :disabled="usageBusy || currentClassDisabled" />
       </label>
       <div class="actions">
-        <button type="submit" class="secondary" :disabled="usageBusy">保存调用上限</button>
-        <button type="button" class="link" :disabled="usageBusy" @click="syncDailyUsage()">刷新用量</button>
+        <button v-if="!currentClassDisabled" type="submit" class="secondary" :disabled="usageBusy">保存调用上限</button>
+        <button type="button" class="link" :disabled="usageBusy || currentClassDisabled" @click="syncDailyUsage()">刷新用量</button>
       </div>
     </form>
     <p v-if="usageNotice" role="status">{{ usageNotice }}</p>
     <p v-if="usageError" role="alert">{{ usageError }}
       <button v-if="!dailyUsage" type="button" class="link" @click="syncDailyUsage()">重新读取用量</button>
     </p>
-    <label v-if="studentAccess !== undefined" class="checkbox"><input type="checkbox" :checked="studentAccess" :disabled="accessBusy" @change="studentSharing(!studentAccess)" />允许本班学生使用班级额度</label>
+    <label v-if="studentAccess !== undefined" class="checkbox"><input type="checkbox" :checked="studentAccess" :disabled="accessBusy || currentClassDisabled" @change="studentSharing(!studentAccess)" />允许本班学生使用班级额度</label>
     <p v-if="accessError" role="alert">{{ accessError }} <button class="link" @click="studentSharing()">重新读取</button></p>
     <p v-if="loading" class="muted" role="status">正在读取班级 AI 配置…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>

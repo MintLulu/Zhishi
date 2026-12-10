@@ -29,6 +29,18 @@ input, textarea, select {
   display: block; width: 100%; min-width: 0; border: 1px solid #d5e0ee; border-radius: 10px; background: white;
   color: #1d2d44; padding: 11px 12px; transition: border-color .16s, box-shadow .16s;
 }
+select {
+  height: auto; min-height: 38px; line-height: 1.4; white-space: nowrap;
+  padding: 8px 32px 8px 12px;
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75l3.5-3.5' fill='none' stroke='%235a6c7d' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 12px 12px;
+}
+input[type="checkbox"], input[type="radio"] {
+  display: inline-block; width: 16px; height: 16px; padding: 0; margin: 0; flex: none;
+  accent-color: var(--primary); vertical-align: middle;
+}
 input:focus, textarea:focus, select:focus { outline: none; border-color: #5a89ed; box-shadow: 0 0 0 3px #e5efff }
 textarea { resize: vertical; min-height: 72px; line-height: 1.65 }
 label { display: grid; gap: 7px; margin: 15px 0; font-size: 13px; font-weight: 650 }
@@ -169,7 +181,8 @@ details p { margin-top: 10px }
 .segments { display: inline-flex; flex-wrap: wrap; gap: 3px; background: #edf2fa; padding: 4px; border-radius: 10px }
 .segments button { padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: #526682; font-size: 13px }
 .segments button.chosen { color: #1651b6; background: #fff; box-shadow: 0 1px 3px #0f2b4b23; opacity: 1 }
-.dialog { width: min(560px,calc(100% - 28px)); max-height: 85dvh; border: 1px solid var(--line); border-radius: 17px; padding: 19px 22px 22px; color: #162642; box-shadow: 0 22px 62px #081b3b55 }
+.dialog { width: min(560px,calc(100% - 28px)); max-height: 85dvh; border: 1px solid var(--line); border-radius: 17px; padding: 19px 22px 22px; color: #162642; box-shadow: 0 22px 62px #081b3b55; overflow-x: hidden }
+.dialog.wide { width: min(820px,calc(100% - 28px)) }
 .dialog::backdrop { background: #10213e91; backdrop-filter: blur(2px) }
 .dialog > p,.dialog form > p { margin-top: 11px; margin-bottom: 12px }
 .dialog .error { margin-bottom: 10px }

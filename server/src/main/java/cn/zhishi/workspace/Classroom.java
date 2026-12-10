@@ -1,6 +1,7 @@
 package cn.zhishi.workspace;
 
 import static cn.zhishi.account.Security.viewer;
+import static cn.zhishi.common.ApiSupport.forbidden;
 import static cn.zhishi.core.Api.*;
 import cn.zhishi.common.Store;
 import java.time.*;
@@ -28,6 +29,7 @@ public class Classroom {
     }
     @PutMapping("/admin/classroom") @Transactional
     public Object rename(@RequestBody Map<String,Object> input){
+        if(!"ADMIN".equals(viewer().role()))throw forbidden("仅超级管理员可修改班级名称");
         String name=str(input,"name",80,true);
         String cohort=viewer().cohort();
         var before=db.find("SELECT name AS display_name FROM school_class WHERE id=? FOR UPDATE",cohort);

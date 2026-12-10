@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockMakers;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import static cn.zhishi.ai.DifyWorkflow.Operation.*;
@@ -30,9 +29,9 @@ class AssessmentAssistantTest {
     private static final DifyWorkflow.BusinessAccess PERSONAL =
         new DifyWorkflow.BusinessAccess(OWNER, null, "test-generation", false, false);
     private final ObjectMapper json = new ObjectMapper();
-    private final Recitations recitations = mock(Recitations.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-    private final Materials materials = mock(Materials.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-    private final DifyWorkflow workflow = mock(DifyWorkflow.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final Recitations recitations = mock(Recitations.class);
+    private final Materials materials = mock(Materials.class);
+    private final DifyWorkflow workflow = mock(DifyWorkflow.class);
     private final AiRequestLimit limits = new AiRequestLimit(10);
     private final AssessmentAssistant assistant = new AssessmentAssistant(recitations, materials, workflow, limits);
     private final AtomicInteger revision = new AtomicInteger(7);

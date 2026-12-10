@@ -3722,7 +3722,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: GET /admin/audit
       operationId: getadmin_audit
-      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员。
+      description: 仅超级管理员（ADMIN）可读；支持按操作类型、操作人、班级、日期范围筛选。
       parameters:
       - name: X-Request-Id
         in: header
@@ -3731,11 +3731,341 @@ paths:
           type: string
           maxLength: 128
         description: 可选请求标识；响应回传，服务端校验格式。
-      - name: X-Class-Id
-        in: header
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: classId
+        in: query
         required: false
         schema: *id001
-        description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+  /admin/audit/export:
+    get:
+      tags:
+      - Admin
+      summary: GET /admin/audit/export
+      operationId: getadmin_audit_export
+      description: 仅超级管理员（ADMIN）；按当前筛选条件或全量导出操作审计 CSV（含 UTF-8 BOM 与公式注入防护）。
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: classId
+        in: query
+        required: false
+        schema: *id001
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: CSV 文件流
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/classes/{classId}/knowledge-point-progress/details:
+    get:
+      tags:
+      - Admin
+      summary: GET /admin/classes/{classId}/knowledge-point-progress/details
+      operationId: getadmin_classes_classId_knowledge_point_progress_details
+      description: TEACHER、ADMIN；返回指定版本的学生×知识点自评等级明细矩阵，绝不暴露学生私有复述正文与草稿。
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      - name: versionId
+        in: query
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: 学生掌握明细矩阵
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /admin/classes/{classId}/member-candidates:
+    get:
+      tags: [Admin]
+      summary: 搜索可加入班级的候选成员
+      operationId: getadmin_classes_classId_member_candidates
+      description: 仅启用班级。超级管理员可查询教师和学生，教师仅可在本人任教班级查询学生；排除已有有效成员，最多返回100项，可用q缩小范围。仅返回必要身份字段，不包含私人学习记录。
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 80}
+        description: 按昵称或账号搜索
+      responses:
+        '200':
+          description: 标准成功响应的data为候选数组，每项包含id、account、displayName、role和isMember（false）。移出操作使用members接口读取本班已有成员，不受候选100项限制。
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/classes/{classId}/members/batch:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/classes/{classId}/members/batch
+      operationId: postadmin_classes_classId_members_batch
+      description: 超级管理员可调整教师和学生；教师仅可调整本人所管启用班级的学生，不能修改教师任教关系。新增成员要求班级ACTIVE；禁用班级禁止新增或移出成员，超级管理员仅可查看和恢复。已删除班级拒绝操作。统一写入class_membership，不删除账号或学习记录。
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [ADD, REMOVE]
+                userIds:
+                  type: array
+                  items: *id001
+                reason:
+                  type: string
+                  maxLength: 500
+              required: [action, userIds]
+      responses:
+        '200':
+          description: 操作成功
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/admins/batch:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/admins/batch
+      operationId: postadmin_admins_batch
+      description: 仅超级管理员（ADMIN）；批量启用、停用、重置密码或逻辑删除教师账号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [ENABLE, DISABLE, RESET_PASSWORD, DELETE]
+                ids:
+                  type: array
+                  items: *id001
+                reason:
+                  type: string
+                  maxLength: 500
+              required: [action, ids]
+      responses:
+        '200':
+          description: 逐条操作结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/global/students:
+    get:
+      tags:
+      - Admin
+      summary: GET /admin/global/students
+      operationId: getadmin_global_students
+      description: 仅超级管理员（ADMIN）；全局学生列表（排除已逻辑删除），支持关键词、状态、班级筛选。
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [ACTIVE, DISABLED]
+      - name: classId
+        in: query
+        required: false
+        schema: *id001
+      responses:
+        '200':
+          description: 全局学生列表
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/global/students
+      operationId: postadmin_global_students
+      description: 仅超级管理员（ADMIN）；创建学生账号（初始密码 12345678，首次登录强制改密），支持同时分配初始班级。
+      responses:
+        '200':
+          description: 创建成功并返回初始密码
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /admin/global/students/{id}:
+    put:
+      tags:
+      - Admin
+      summary: PUT /admin/global/students/{id}
+      operationId: putadmin_global_students_id
+      description: 仅超级管理员（ADMIN）；修改学生昵称、启停状态或所属班级。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: 更新成功
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    delete:
+      tags:
+      - Admin
+      summary: DELETE /admin/global/students/{id}
+      operationId: deleteadmin_global_students_id
+      description: 仅超级管理员（ADMIN）；逻辑删除学生账号（置为 DELETED，吊销会话并移出班级）。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: 逻辑删除成功
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/global/students/{id}/password:
+    put:
+      tags:
+      - Admin
+      summary: PUT /admin/global/students/{id}/password
+      operationId: putadmin_global_students_id_password
+      description: 仅超级管理员（ADMIN）；重置学生密码为默认密码 12345678 并吊销旧会话。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: 重置成功
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/admins/import:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/admins/import
+      operationId: postadmin_admins_import
+      description: 仅超级管理员（ADMIN）；批量导入教师账号（角色固定 TEACHER，初始密码 12345678，首次登录须改密，逐行原子事务返回成败原因）。
+      responses:
+        '200':
+          description: 逐行导入结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/global/students/import:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/global/students/import
+      operationId: postadmin_global_students_import
+      description: 仅超级管理员（ADMIN）；批量导入学生账号（角色固定 STUDENT，初始密码 12345678，首次登录须改密，逐行原子事务返回成败原因）。
+      responses:
+        '200':
+          description: 逐行导入结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/global/students/batch:
+    post:
+      tags:
+      - Admin
+      summary: POST /admin/global/students/batch
+      operationId: postadmin_global_students_batch
+      description: 仅超级管理员（ADMIN）；批量启用、停用、重置密码或逻辑删除学生账号。
+      responses:
+        '200':
+          description: 逐条操作结果
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /admin/materials:
     get:
       tags:

@@ -13,7 +13,8 @@ import type { Material } from '../types'
 type Course = {id:string;title:string;description:string;archived:boolean}
 type Note = {id:string;title:string;body:string}
 type Card = {id:string;question:string;answer:string}
-type Chapter = {id:string;title:string;archived:boolean;notes:Note[];cards:Card[];materials:{id:string;title:string;version:number;source:string}[]}
+type ChapterMaterial = {id:string;available?:boolean;title?:string;version?:number;source?:string}
+type Chapter = {id:string;title:string;archived:boolean;notes:Note[];cards:Card[];materials:ChapterMaterial[]}
 type CourseDetail = Course & {chapters:Chapter[]}
 type Edit = {kind:'course'|'chapter'|'import'|'version'|'note'|'card'|'attach';id?:string}
 const props=defineProps<{route?:string}>()
@@ -40,6 +41,11 @@ function startCourseDrill() {
     title:selected.value.title+'（整门课）',
     cards:courseCards.value,
   }
+}
+async function listLibraryMaterials() {
+  const scopes = session.classId ? (['PERSONAL', 'CLASS'] as const) : (['PERSONAL'] as const)
+  const groups = await Promise.all(scopes.map(scope => listMaterials(false, scope)))
+  return [...new Map(groups.flat().map(item => [item.id, item])).values()]
 }
 const materials=ref<Material[]>([])
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
@@ -80,7 +86,7 @@ async function load(preferred?:string) {
   loading.value=true
   try {
     const [list,materialRows]=await Promise.all([
-      api<Course[]>('/library/courses?archived='+archiveView.value),listMaterials(),
+      api<Course[]>('/library/courses?archived='+archiveView.value),listLibraryMaterials(),
     ])
     if(revision!==selection)return
     courses.value=list
@@ -127,7 +133,7 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
   if(kind==='attach') {
     materials.value=[]
     busy.value=true
-    listMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
+    listLibraryMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
   }
 }
 async function readFile(event:Event) {
@@ -206,7 +212,7 @@ async function save() {
     }
     if(!['course','chapter'].includes(operation.kind) && courseId) {
       await openCourse(courseId)
-      materials.value=await listMaterials()
+      materials.value=await listLibraryMaterials()
     }
     edit.value=undefined
     notice.value=operation.kind==='import'?'材料已导入并加入复述材料列表。':operation.kind==='version'?'材料已更新为新版本，旧复述记录仍保留原版本。':'已保存。'
@@ -289,8 +295,15 @@ onMounted(()=>{
               </div>
               <p v-if="!chapter.materials.length" class="muted">章节里还没有材料。</p>
               <article v-for="item in chapter.materials" :key="item.id" class="material-row">
-                <FileText :size="18" /><a class="resource-title" :href="'#recite?material='+item.id"><strong>{{ item.title }}</strong><small>版本 {{ item.version }}{{ item.source?' · '+item.source:'' }}</small></a>
-                <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="materials.some(row=>row.id===item.id && row.ownerId===session.user?.id) && !chapter.archived && !selected.archived" class="link" @click="openVersion(item)">更新版本</button><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                <FileText :size="18" />
+                <template v-if="item.available!==false">
+                  <a class="resource-title" :href="'#recite?material='+item.id"><strong>{{ item.title }}</strong><small>版本 {{ item.version }}{{ item.source?' · '+item.source:'' }}</small></a>
+                  <div class="actions compact"><a :href="'#recite?material='+item.id" class="link">关键词与知识点</a><button v-if="materials.some(row=>row.id===item.id && row.ownerId===session.user?.id) && !chapter.archived && !selected.archived" class="link" @click="openVersion(item)">更新版本</button><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                </template>
+                <template v-else>
+                  <strong class="resource-title">材料不可用</strong>
+                  <div class="actions compact"><button v-if="!chapter.archived && !selected.archived" class="link" @click="remove('materials',item.id)">移除</button></div>
+                </template>
               </article>
             </section>
             <section v-else-if="category==='notes'" class="tab-panel">
