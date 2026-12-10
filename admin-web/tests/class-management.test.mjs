@@ -138,6 +138,7 @@ for (const file of ['pages/Admin.vue', 'components/AdminClassroom.vue']) {
 test('overview drops platform-wide class metric and disabled classes retain details entry', () => {
   const h = setup('pages/Admin.vue')
   assert.doesNotMatch(h.source, /本班教师 · 开放班级/)
+  assert.match(h.source, /不能自主入班/)
   assert.match(h.source, /<ElButton link type="primary" @click="enterClass\(row.id\)">详情/)
 })
 
