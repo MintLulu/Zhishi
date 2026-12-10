@@ -7,7 +7,7 @@ import {
   FolderKanban, GraduationCap, Hash, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
+import { api, currentClassDisabled, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
@@ -109,8 +109,16 @@ const auditFrom = ref('')
 const auditTo = ref('')
 
 // 班级批量成员管理弹窗（超管）
-const classMemberModal = ref<{ classId: string; className: string; action: 'ADD' | 'REMOVE'; roleFilter: 'ALL' | 'TEACHER' | 'STUDENT'; selectedIds: string[] } | null>(null)
+const classMemberModal = ref<{ classId: string; className: string; disabled: boolean; search: string; action: 'ADD' | 'REMOVE'; roleFilter: 'ALL' | 'TEACHER' | 'STUDENT'; selectedIds: string[] } | null>(null)
 const candidateUsers = ref<CandidateUser[]>([])
+const currentMemberIds = ref<string[]>([])
+const memberLoading = ref(false)
+let memberRequest = 0
+watch(() => [classMemberModal.value?.action, classMemberModal.value?.roleFilter, classMemberModal.value?.search], () => {
+  if (classMemberModal.value) classMemberModal.value.selectedIds = []
+}, { flush: 'sync' })
+const joinCodeDraft = ref<ClassRow | null>(null)
+const joinCodeInput = ref('')
 
 const courseFilter = ref('')
 const classFilter = ref('')
@@ -256,6 +264,7 @@ async function load(next = tab.value) {
 }
 
 function confirm(label: string, path: string, method = 'POST', data?: object) {
+  if (currentClassDisabled.value) return
   confirmation.value = { label, path, method, data }
   reason.value = ''
   modalError.value = ''
@@ -270,6 +279,7 @@ async function act(work: () => Promise<void>) {
 }
 
 async function perform() {
+  if (currentClassDisabled.value) return
   if (!confirmation.value) return
   const current = confirmation.value
   await act(async () => {
@@ -466,55 +476,93 @@ function deleteClass(row: ClassRow) {
   )
 }
 
+function isDisabledClass(id: string) {
+  return classRows.value.some(row => row.id === id && row.status === 'DISABLED') ||
+    session.classes.some(row => row.id === id && (row as { status?: string }).status === 'DISABLED')
+}
+
 function resetJoinCode(row: ClassRow) {
-  askAction(
-    '重置入班码',
-    `确认重置「${row.name}」的入班码？旧入班码立即失效，已在班级的同学不受影响。`,
-    async () => {
-      const result = await api<{ joinCode: string }>('/admin/classes/' + row.id, 'PUT', { resetJoinCode: true, reason: '重置入班码' })
-      resultDialog.value = {
-        title: '入班码已重置',
-        copyValue: result.joinCode,
-        lines: [
-          `班级：${row.name}`,
-          `新入班码：${result.joinCode}`,
-          '旧入班码已失效，请及时告知需要入班的学生。',
-        ],
-      }
-      await loadClasses(true)
-      await load(tab.value)
-    },
-  )
+  if (row.status !== 'ACTIVE' || isDisabledClass(row.id)) return
+  if (!isSuper.value || busy.value) return
+  modalError.value = ''
+  joinCodeInput.value = ''
+  joinCodeDraft.value = row
+}
+
+async function confirmResetJoinCode() {
+  if (!isSuper.value || !joinCodeDraft.value || joinCodeDraft.value.status !== 'ACTIVE' || isDisabledClass(joinCodeDraft.value.id) || busy.value) return
+  const row = joinCodeDraft.value
+  const code = joinCodeInput.value.trim().toUpperCase()
+  if (code.length > 32) { modalError.value = '入班码不能超过 32 个字符'; return }
+  await act(async () => {
+    const result = await api<{ joinCode: string }>('/admin/classes/' + row.id, 'PUT', {
+      ...(code ? { joinCode: code } : { resetJoinCode: true }), reason: '重置入班码',
+    })
+    joinCodeDraft.value = null
+    resultDialog.value = {
+      title: '入班码已重置', copyValue: result.joinCode,
+      lines: [`班级：${row.name}`, `新入班码：${result.joinCode}`, '旧入班码已失效，请及时告知需要入班的学生。'],
+    }
+    await loadClasses(true)
+    await load(tab.value)
+  })
 }
 
 async function openClassMembersModal(row: ClassRow) {
+  if (row.status !== 'ACTIVE' || isDisabledClass(row.id)) { modalError.value = '恢复班级后可调整成员'; return }
+  if (!isSuper.value) return
+  const request = ++memberRequest
   modalError.value = ''
+  candidateUsers.value = []
+  currentMemberIds.value = []
+  classMemberModal.value = {
+    classId: row.id, className: row.name, disabled: row.status !== 'ACTIVE', search: '',
+    action: row.status === 'ACTIVE' ? 'ADD' : 'REMOVE', roleFilter: 'ALL', selectedIds: [],
+  }
+  memberLoading.value = true
   try {
-    const [teacherList, studentList] = await Promise.all([
+    const [teacherList, studentList, members] = await Promise.all([
       api<AdminAccount[]>('/admin/admins'),
-      api<{ id: string; account: string; displayName: string }[]>('/admin/global/students'),
+      api<CandidateUser[]>('/admin/global/students'),
+      api<CandidateUser[] | Page<CandidateUser>>('/admin/classes/' + row.id + '/members'),
     ])
-    candidateUsers.value = [
-      ...teacherList.filter(t => t.role === 'TEACHER').map(t => ({ id: t.id, account: t.account, displayName: t.displayName, role: 'TEACHER' as const })),
-      ...studentList.map(s => ({ id: s.id, account: s.account, displayName: s.displayName, role: 'STUDENT' as const })),
+    if (request !== memberRequest || classMemberModal.value?.classId !== row.id) return
+    const memberRows = Array.isArray(members) ? members : members.items
+    currentMemberIds.value = memberRows.map(item => item.id)
+    const all = [
+      ...teacherList.filter(t => t.role === 'TEACHER').map(t => ({ ...t, role: 'TEACHER' as const })),
+      ...studentList.map(t => ({ ...t, role: 'STUDENT' as const })),
+      ...memberRows.filter(t => t.role === 'TEACHER' || t.role === 'STUDENT'),
     ]
-    classMemberModal.value = { classId: row.id, className: row.name, action: 'ADD', roleFilter: 'ALL', selectedIds: [] }
-  } catch (e) { fault.value = message(e) }
+    candidateUsers.value = [...new Map(all.map(item => [item.id, item])).values()]
+  } catch (e) {
+    if (request === memberRequest) modalError.value = message(e)
+  } finally {
+    if (request === memberRequest) memberLoading.value = false
+  }
 }
 
 const filteredCandidates = computed(() => {
-  if (!classMemberModal.value) return []
-  const rf = classMemberModal.value.roleFilter
-  return candidateUsers.value.filter(u => rf === 'ALL' || u.role === rf)
+  const m = classMemberModal.value
+  if (!m || m.disabled || isDisabledClass(m.classId)) return []
+  const ids = new Set(currentMemberIds.value)
+  const term = m.search.trim().toLowerCase()
+  return candidateUsers.value.filter(u =>
+    (m.action === 'REMOVE' ? ids.has(u.id) : !ids.has(u.id)) &&
+    (m.roleFilter === 'ALL' || u.role === m.roleFilter) &&
+    (!term || u.displayName.toLowerCase().includes(term) || u.account.toLowerCase().includes(term)),
+  )
 })
 
 async function submitClassMembersBatch() {
-  if (!classMemberModal.value || !classMemberModal.value.selectedIds.length) return
   const m = classMemberModal.value
+  if (!isSuper.value || !m || memberLoading.value || busy.value || m.disabled || isDisabledClass(m.classId)) return
+  const visible = new Set(filteredCandidates.value.map(item => item.id))
+  const userIds = m.selectedIds.filter(id => visible.has(id))
+  if (!userIds.length) return
   await act(async () => {
     const res = await api<{ affected: number }>('/admin/classes/' + m.classId + '/members/batch', 'POST', {
-      action: m.action,
-      userIds: m.selectedIds,
+      action: m.action, userIds,
     })
     classMemberModal.value = null
     flash(`已${m.action === 'ADD' ? '批量添加' : '批量移出'} ${res.affected} 位成员`)
@@ -574,6 +622,7 @@ function changeClass(event: Event) {
 
 // ===== 学习材料 =====
 function edit(material: Material | null) {
+  if (currentClassDisabled.value) return
   resetCourseware()
   editing.value = material
   modalError.value = ''
@@ -612,6 +661,7 @@ async function readCourseware(event: Event) {
 }
 
 async function saveMaterial() {
+  if (currentClassDisabled.value) return
   if (coursewareBusy.value) return
   await act(async () => {
     const current = editing.value
@@ -631,6 +681,7 @@ async function saveMaterial() {
 }
 
 async function openPoints(row: Material) {
+  if (currentClassDisabled.value) return
   const request = ++pointsRequest
   editingPoints.value = row
   modalError.value = ''
@@ -648,6 +699,7 @@ async function openPoints(row: Material) {
 }
 function closePoints() { ++pointsRequest; loadingPoints.value = false; editingPoints.value = undefined }
 async function savePoints(items: { id?: string; pointText: string }[]) {
+  if (currentClassDisabled.value) return
   if (!editingPoints.value) return
   const target = editingPoints.value
   await act(async () => {
@@ -675,6 +727,7 @@ async function versions(id: string) {
   catch (e) { fault.value = message(e) }
 }
 function archive(row: Material) {
+  if (currentClassDisabled.value) return
   askAction(
     row.archived ? '恢复班级材料' : '归档班级材料',
     row.archived ? `确认恢复「${row.title}」并重新向学生开放？` : `确认归档「${row.title}」？归档后学生端将不再展示该材料的新学习入口。`,
@@ -787,7 +840,7 @@ onMounted(() => void load())
           >
             <Hash :size="14" /><span>入班码</span><strong>{{ copied ? '已复制 ✓' : currentJoinCode }}</strong>
           </button>
-          <button v-if="tab === 'materials'" type="button" class="primary" @click="edit(null)">＋ 新增材料</button>
+          <button v-if="tab === 'materials'" type="button" class="primary" :disabled="currentClassDisabled" @click="edit(null)">＋ 新增材料</button>
           <a class="icon-button" :href="props.studentUrl" title="前往学生端" aria-label="前往学生端"><ExternalLink :size="17" /></a>
         </div>
       </header>
@@ -796,6 +849,7 @@ onMounted(() => void load())
         <div class="admin-content">
           <p v-if="props.error || fault" class="error" role="alert">{{ props.error || fault }} <button class="link" @click="load()">重试</button></p>
           <p v-if="props.sessionNotice || notice" class="notice" role="status">{{ props.sessionNotice || notice }}</p>
+          <p v-if="currentClassDisabled" class="notice" role="status">该班级已禁用，仅供超级管理员查看保留数据与状态。恢复班级后可调整成员或编辑班级内容。</p>
           <p v-if="loading" class="panel empty">正在加载…</p>
 
           <!-- ===== 班级空间：1. 数据概览（顶部 4 卡纯展示不可点击） ===== -->
@@ -812,7 +866,7 @@ onMounted(() => void load())
                 <span class="motion-icon blue"><UserCheck :size="20" /></span>
                 <div>
                   <strong>{{ stats.teachers ?? '—' }}</strong>
-                  <small>本班教师 · 开放班级 {{ stats.classes ?? '—' }}</small>
+                  <small>本班教师</small>
                 </div>
               </div>
               <div class="stat-card">
@@ -872,10 +926,10 @@ onMounted(() => void load())
               </ElTableColumn>
               <ElTableColumn label="操作" min-width="260" fixed="right">
                 <template #default="{ row }">
-                  <ElButton type="primary" link @click="edit(row)">编辑</ElButton>
-                  <ElButton type="primary" link @click="openPoints(row)">维护知识点</ElButton>
+                  <ElButton v-if="!currentClassDisabled" type="primary" link @click="edit(row)">编辑</ElButton>
+                  <ElButton v-if="!currentClassDisabled" type="primary" link @click="openPoints(row)">维护知识点</ElButton>
                   <ElButton type="primary" link @click="versions(row.id)">版本历史</ElButton>
-                  <ElButton type="warning" link @click="archive(row)">{{ row.archived ? '恢复' : '归档' }}</ElButton>
+                  <ElButton v-if="!currentClassDisabled" type="warning" link @click="archive(row)">{{ row.archived ? '恢复' : '归档' }}</ElButton>
                 </template>
               </ElTableColumn>
             </ElTable>
@@ -902,7 +956,7 @@ onMounted(() => void load())
               <ElTableColumn label="操作" min-width="140" fixed="right">
                 <template #default="{ row }">
                   <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
-                  <ElButton v-if="row.state === 'VISIBLE'" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
+                  <ElButton v-if="row.state === 'VISIBLE' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
                 </template>
               </ElTableColumn>
             </ElTable>
@@ -952,12 +1006,12 @@ onMounted(() => void load())
               </ElTableColumn>
               <ElTableColumn label="操作" min-width="320" fixed="right">
                 <template #default="{ row }">
-                  <ElButton v-if="row.status === 'ACTIVE'" link type="primary" @click="enterClass(row.id)">详情</ElButton>
-                  <ElButton link type="primary" @click="openClassMembersModal(row)">成员</ElButton>
-                  <ElButton link type="primary" @click="modalError = ''; renameDraft = { kind: 'class', id: row.id, value: row.name }">改名</ElButton>
-                  <ElButton link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
+                  <ElButton link type="primary" @click="enterClass(row.id)">详情</ElButton>
+                  <ElButton link type="primary" :disabled="row.status !== 'ACTIVE'" :title="row.status !== 'ACTIVE' ? '恢复班级后可调整成员' : '调整成员'" @click="openClassMembersModal(row)">成员</ElButton>
+                  <ElButton v-if="row.status === 'ACTIVE'" link type="primary" @click="modalError = ''; renameDraft = { kind: 'class', id: row.id, value: row.name }">改名</ElButton>
+                  <ElButton v-if="row.status === 'ACTIVE'" link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
                   <ElButton link :type="row.status === 'ACTIVE' ? 'warning' : 'primary'" @click="toggleClass(row)">{{ row.status === 'ACTIVE' ? '禁用' : '恢复' }}</ElButton>
-                  <ElButton link type="danger" @click="deleteClass(row)">删除</ElButton>
+                  <ElButton v-if="row.status === 'ACTIVE'" link type="danger" @click="deleteClass(row)">删除</ElButton>
                 </template>
               </ElTableColumn>
             </ElTable>
@@ -1182,9 +1236,9 @@ onMounted(() => void load())
       <p v-if="!assignClassRows.length" class="muted">暂无可分配的班级。</p>
       <div v-else class="assign-list">
         <label v-for="c in assignClassRows" :key="c.id" class="assign-row">
-          <input type="checkbox" :value="c.id" v-model="assignDraft.selected" />
+          <input type="checkbox" :value="c.id" v-model="assignDraft.selected" :disabled="c.status !== 'ACTIVE'" />
           <span>{{ c.name }}</span>
-          <ElTag v-if="c.status !== 'ACTIVE'" size="small" type="warning">已禁用</ElTag>
+          <ElTag v-if="c.status !== 'ACTIVE'" size="small" type="warning">已禁用，成员关系冻结</ElTag>
         </label>
       </div>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
@@ -1198,19 +1252,23 @@ onMounted(() => void load())
   <Dialog v-if="classMemberModal" :title="'批量调整成员 · ' + classMemberModal.className" @close="classMemberModal = null">
     <form @submit.prevent="submitClassMembersBatch">
       <div class="filters">
-        <select v-model="classMemberModal.action" aria-label="操作方向">
-          <option value="ADD">批量拉入本班</option>
+        <select v-model="classMemberModal.action" aria-label="操作方向" :disabled="classMemberModal.disabled || memberLoading || busy">
+          <option value="ADD" :disabled="classMemberModal.disabled">批量拉入本班</option>
           <option value="REMOVE">批量移出本班</option>
         </select>
-        <select v-model="classMemberModal.roleFilter" aria-label="筛选角色">
+        <select v-model="classMemberModal.roleFilter" aria-label="筛选角色" :disabled="classMemberModal.disabled || memberLoading || busy">
           <option value="ALL">全部师生</option>
           <option value="TEACHER">仅教师</option>
           <option value="STUDENT">仅学生</option>
         </select>
       </div>
-      <div class="assign-list">
+      <label>搜索成员<ElInput v-model="classMemberModal.search" placeholder="按昵称或账号搜索" clearable :disabled="classMemberModal.disabled || memberLoading || busy" /></label>
+      <p class="muted">{{ classMemberModal.action === 'ADD' ? '仅列出尚未加入本班的师生，已有成员已排除。' : '仅列出本班现有师生。' }}{{ classMemberModal.disabled ? '恢复班级后可调整成员。' : '' }}</p>
+      <p v-if="memberLoading" class="empty" role="status">正在加载成员…</p>
+      <p v-else-if="!filteredCandidates.length" class="empty">暂无符合条件的成员</p>
+      <div v-else class="assign-list">
         <label v-for="u in filteredCandidates" :key="u.id" class="assign-row">
-          <input type="checkbox" :value="u.id" v-model="classMemberModal.selectedIds" />
+          <input type="checkbox" :value="u.id" v-model="classMemberModal.selectedIds" :disabled="classMemberModal.disabled || busy" />
           <span>{{ u.displayName }}（{{ u.account }}）</span>
           <ElTag size="small" :type="u.role === 'TEACHER' ? 'primary' : 'info'">{{ u.role === 'TEACHER' ? '教师' : '学生' }}</ElTag>
         </label>
@@ -1218,9 +1276,22 @@ onMounted(() => void load())
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <div class="dialog-actions-row">
         <button type="button" class="link" @click="classMemberModal = null">取消</button>
-        <button class="primary" :disabled="busy || !classMemberModal.selectedIds.length">
+        <button class="primary" :disabled="busy || memberLoading || !classMemberModal.selectedIds.length || classMemberModal.disabled">
           确认{{ classMemberModal.action === 'ADD' ? '添加' : '移出' }}（{{ classMemberModal.selectedIds.length }} 人）
         </button>
+      </div>
+    </form>
+  </Dialog>
+
+  <Dialog v-if="joinCodeDraft && isSuper" title="重置入班码" @close="!busy && (joinCodeDraft = null)">
+    <form @submit.prevent="confirmResetJoinCode">
+      <p>重置「{{ joinCodeDraft.name }}」的入班码后旧码立即失效，已在班级的同学不受影响。</p>
+      <label>新入班码（可选）<input v-model="joinCodeInput" maxlength="32" :disabled="busy" placeholder="填写自定义入班码；留空随机生成" /></label>
+      <p class="muted">最多 32 个字符，字母自动转为大写；留空确认将生成随机入班码。</p>
+      <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
+      <div class="dialog-actions-row">
+        <button type="button" class="link" :disabled="busy" @click="joinCodeDraft = null">取消</button>
+        <button class="danger-button" :disabled="busy">{{ busy ? '正在重置…' : '确认重置' }}</button>
       </div>
     </form>
   </Dialog>

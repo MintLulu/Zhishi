@@ -48,7 +48,7 @@ public class Admin {
     public Object classes() {
         String role = viewer().role();
         if ("ADMIN".equals(role)) {
-            return db.list("SELECT id,name,class_code AS joinCode FROM school_class WHERE status='ACTIVE' ORDER BY name,id");
+            return db.list("SELECT id,name,class_code AS joinCode,status FROM school_class WHERE status<>'DELETED' ORDER BY name,id");
         }
         if ("TEACHER".equals(role)) {
             return db.list("""
@@ -88,7 +88,7 @@ public class Admin {
                           @RequestParam(defaultValue = "") String q,
                           @RequestParam(defaultValue = "") String role,
                           @RequestParam(defaultValue = "") String status) {
-        scope.require(classId);
+        scope.requireReadable(classId);
         String term = text(q, "搜索词", 80, false);
         String roleFilter = role == null ? "" : role.strip().toUpperCase();
         String statusFilter = status == null ? "" : status.strip().toUpperCase();
@@ -120,13 +120,13 @@ public class Admin {
 
     @GetMapping("/classes/{classId}/materials")
     public Object materials(@PathVariable String classId) {
-        scope.require(classId);
+        scope.requireReadable(classId);
         return materials.classroomMaterials(classId);
     }
 
     @GetMapping("/classes/{classId}/knowledge-point-progress")
     public Object progress(@PathVariable String classId, @RequestParam String versionId) {
-        scope.require(classId);
+        scope.requireReadable(classId);
         requireClassVersion(classId, versionId);
         return Map.of("items", db.list("""
             WITH recent AS (
@@ -150,7 +150,7 @@ public class Admin {
     /** 班级掌握情况明细矩阵：仅返回学生×知识点自评等级，严禁暴露复述正文与草稿 */
     @GetMapping("/classes/{classId}/knowledge-point-progress/details")
     public Object progressDetails(@PathVariable String classId, @RequestParam String versionId) {
-        scope.require(classId);
+        scope.requireReadable(classId);
         String validVersionId = requireClassVersion(classId, versionId);
         var points = db.list("""
             SELECT id AS knowledgePointId,point_text AS pointText,position_no AS positionNo
@@ -541,8 +541,12 @@ public class Admin {
         // 教师可重置所属班级的入班码，但班级改名、禁用、自定义入班码仅超管可执行
         boolean resetOnly = Boolean.TRUE.equals(input.get("resetJoinCode"))
             && input.keySet().stream().allMatch(key -> key.equals("resetJoinCode") || key.equals("reason"));
-        if (resetOnly) scope.require(classId); else requireSuper();
+        if (resetOnly && "TEACHER".equals(viewer().role())) scope.require(classId); else requireSuper();
         var target = db.row("SELECT id,name,status FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", classId);
+        if ("DISABLED".equals(target.get("status")) && !("ACTIVE".equals(input.get("status"))
+                && input.keySet().stream().allMatch(key -> key.equals("status") || key.equals("reason")))) {
+            throw forbidden("禁用班级的数据已冻结，请先恢复班级");
+        }
         String newCode = null;
         boolean changed = false;
         if (input.get("name") instanceof String name && !name.isBlank()) {
@@ -585,7 +589,8 @@ public class Admin {
     @Transactional
     public Object deleteClass(@PathVariable String classId, @RequestParam(defaultValue = "") String reason) {
         requireSuper();
-        var target = db.row("SELECT id,name FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", classId);
+        var target = db.row("SELECT id,name,status FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", classId);
+        if (!"ACTIVE".equals(target.get("status"))) throw forbidden("禁用班级的数据已冻结，请先恢复班级");
         String note = text(reason, "删除原因", 500, false);
         if (note.isEmpty()) note = "超管逻辑删除班级：" + target.get("name");
         db.run("UPDATE school_class SET status='DELETED',join_policy='CLOSED' WHERE id=?", classId);
@@ -595,12 +600,19 @@ public class Admin {
         return ok();
     }
 
-    /** 超管按班级批量添加或移出师生（统一写入 class_membership） */
+    /** 超管调整师生；教师仅调整所管启用班级中的学生。 */
     @PostMapping("/classes/{classId}/members/batch")
     @Transactional
     public Object batchClassMembers(@PathVariable String classId, @RequestBody Map<String, Object> input) {
-        requireSuper();
-        db.row("SELECT id FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", classId);
+        boolean teacher = "TEACHER".equals(viewer().role());
+        if (!teacher) requireSuper();
+        var classroom = db.row("SELECT id,status FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", classId);
+        if (!"ACTIVE".equals(classroom.get("status"))) throw forbidden("禁用班级的数据已冻结，不能调整成员");
+        if (teacher && db.find("""
+            SELECT m.id FROM class_membership m JOIN app_user a ON a.id=m.user_id
+            WHERE m.class_id=? AND m.user_id=? AND m.state='ACTIVE' AND a.role='TEACHER' AND a.status='ACTIVE'
+            FOR UPDATE
+            """, classId, viewer().id()).isEmpty()) throw forbidden("没有该班级的管理权限");
         String action = choice(input, "action", "ADD", "REMOVE");
         if (!(input.get("userIds") instanceof List<?> rawList) || rawList.isEmpty() || rawList.size() > 100) {
             throw bad("成员列表数量需在 1 至 100 之间");
@@ -610,7 +622,8 @@ public class Admin {
         if (reason.isBlank()) reason = ("ADD".equals(action) ? "批量添加班级成员" : "批量移出班级成员") + "（" + userIds.size() + " 人）";
         int affected = 0;
         for (String userId : userIds) {
-            var user = db.find("SELECT id FROM app_user WHERE id=? AND role IN ('TEACHER','STUDENT') AND status<>'DELETED'", userId);
+            var user = db.find("SELECT id,role FROM app_user WHERE id=? AND role IN ('TEACHER','STUDENT') AND status<>'DELETED'", userId);
+            if (teacher && (user.isEmpty() || !"STUDENT".equals(user.get().get("role")))) throw forbidden("教师仅可调整学生成员");
             if (user.isEmpty()) continue;
             if ("ADD".equals(action)) {
                 db.run("""
@@ -626,6 +639,23 @@ public class Admin {
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'CLASS',?,?,?,'SUCCESS')",
             viewer().id(), "CLASS_MEMBERS_UPDATE", classId, reason, classId);
         return Map.of("affected", affected);
+    }
+
+    /** 成员调整只提供必要候选信息，不开放全局账号管理记录。 */
+    @GetMapping("/classes/{classId}/member-candidates")
+    public Object memberCandidates(@PathVariable String classId, @RequestParam(defaultValue = "") String q) {
+        boolean teacher = "TEACHER".equals(viewer().role());
+        if (!teacher) requireSuper();
+        scope.require(classId);
+        String term = text(q, "搜索词", 80, false);
+        return db.list("""
+            SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,FALSE AS isMember
+            FROM app_user a WHERE a.status<>'DELETED'
+            """ + (teacher ? " AND a.role='STUDENT' " : " AND a.role IN ('TEACHER','STUDENT') ") + """
+            AND NOT EXISTS (SELECT 1 FROM class_membership m WHERE m.class_id=? AND m.user_id=a.id AND m.state='ACTIVE')
+            AND (LOCATE(?,a.account_norm)>0 OR LOCATE(?,a.display_name)>0)
+            ORDER BY a.display_name,a.account_norm,a.id LIMIT 100
+            """, classId, term, term).stream().map(row -> db.booleans(row, "isMember")).toList();
     }
 
     // ===== 超级管理员：操作审计（筛选 + CSV 导出） =====
@@ -728,11 +758,22 @@ public class Admin {
     }
 
     private void syncUserClasses(String userId, List<String> classIds) {
+        List<String> editableClassIds = new ArrayList<>();
         for (String classId : classIds) {
-            db.row("SELECT id FROM school_class WHERE id=? AND status<>'DELETED'", identifier(classId, "classId"));
+            var classroom = db.row("SELECT id,status FROM school_class WHERE id=? AND status<>'DELETED' FOR UPDATE", identifier(classId, "classId"));
+            if (!"ACTIVE".equals(classroom.get("status"))) {
+                if (db.find("SELECT id FROM class_membership WHERE class_id=? AND user_id=? AND state='ACTIVE' FOR UPDATE", classId, userId).isEmpty()) {
+                    throw forbidden("仅启用的班级可新增成员");
+                }
+                continue; // 已有禁用班关系按原样冻结，不能重新写入或恢复成员状态。
+            }
+            editableClassIds.add(classId);
         }
-        db.run("UPDATE class_membership SET state='REMOVED' WHERE user_id=? AND state='ACTIVE'", userId);
-        for (String classId : classIds) {
+        db.run("""
+            UPDATE class_membership SET state='REMOVED' WHERE user_id=? AND state='ACTIVE'
+            AND class_id IN (SELECT id FROM school_class WHERE status='ACTIVE')
+            """, userId);
+        for (String classId : editableClassIds) {
             db.run("""
                 INSERT INTO class_membership(id,class_id,user_id,state,join_source)
                 VALUES(?,?,?,'ACTIVE','ADMIN')

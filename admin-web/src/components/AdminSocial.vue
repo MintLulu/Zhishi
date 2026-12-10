@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { BellRing, Flag, Plus, SlidersHorizontal } from 'lucide-vue-next'
-import { api, dateLabel, message, newId } from '../api/client'
+import { api, currentClassDisabled, dateLabel, message, newId } from '../api/client'
 import type { CircleReport, CircleSettings, ClassAnnouncement } from '../circle-types'
 import Dialog from './Dialog.vue'
 
@@ -45,25 +45,30 @@ async function change(work:()=>Promise<void>,form=false) {
   finally{busy.value=false}
 }
 function compose(){
+  if(currentClassDisabled.value)return
   modalError.value=''
   draft.value={id:newId(),title:'',body:''}
 }
 async function publish(){
+  if(currentClassDisabled.value||busy.value)return
   await change(async()=>{
     await api('/admin/announcements','POST',draft.value)
     draft.value=undefined;notice.value='班级公告已发送';await load()
   })
 }
 async function remove(){
+  if(currentClassDisabled.value)return
   await change(async()=>{
     await api('/admin/announcements/'+withdraw.value?.id,'DELETE')
     withdraw.value=undefined;notice.value='公告已撤回';await load()
   })
 }
 function resolve(row:CircleReport,action:'HIDE'|'DISMISS'){
+  if(currentClassDisabled.value)return
   chosen.value={row,action};reason.value='';modalError.value=''
 }
 async function saveDecision(){
+  if(currentClassDisabled.value)return
   const target=chosen.value
   if(!target)return
   await change(async()=>{
@@ -72,6 +77,7 @@ async function saveDecision(){
   })
 }
 async function saveSettings(){
+  if(currentClassDisabled.value)return
   const before=settings.value
   if(!before)return
   await change(async()=>{
@@ -97,29 +103,29 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
       <p v-if="row.resolution" class="muted pre">{{ row.resolution }}</p>
       <div class="actions">
         <button v-if="row.postId" class="link" @click="emit('openPost',row.postId)">查看成果与讨论</button>
-        <template v-if="row.state==='OPEN'"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="danger-button" @click="resolve(row,'HIDE')">下架内容</button></template>
+        <template v-if="row.state==='OPEN' && !currentClassDisabled"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="danger-button" @click="resolve(row,'HIDE')">下架内容</button></template>
       </div>
     </article>
   </section>
   <div v-else class="governance-grid">
     <section class="panel">
-      <div class="section-head"><h2><BellRing :size="18" /> 班级公告</h2><button class="primary" @click="compose"><Plus :size="17" /> 发布公告</button></div>
+      <div class="section-head"><h2><BellRing :size="18" /> 班级公告</h2><button class="primary" :disabled="currentClassDisabled" @click="compose"><Plus :size="17" /> 发布公告</button></div>
       <p v-if="!announcements.length" class="empty">暂无公告</p>
       <article v-for="row in announcements" :key="row.id" class="governance-row">
         <div class="section-head"><strong>{{ row.title }}</strong><span class="pill">{{ row.visible?'已发布':'已撤回' }}</span></div>
         <p class="pre">{{ row.body }}</p>
-        <div class="section-head"><small class="muted">{{ dateLabel(row.created) }}</small><button v-if="row.visible" class="link danger" @click="withdraw=row;modalError=''">撤回公告</button></div>
+        <div class="section-head"><small class="muted">{{ dateLabel(row.created) }}</small><button v-if="row.visible && !currentClassDisabled" class="link danger" @click="withdraw=row;modalError=''">撤回公告</button></div>
       </article>
     </section>
     <section class="panel">
       <div class="section-head"><h2><SlidersHorizontal :size="18" /> 圈子配置</h2></div>
       <form v-if="settings" @submit.prevent="saveSettings">
-        <label class="setting-row"><input v-model="settings.publishEnabled" type="checkbox" /> 允许向本班公开成果和评论</label>
-        <label class="setting-row"><input v-model="settings.likesEnabled" type="checkbox" /> 允许新点赞</label>
-        <label class="setting-row"><input v-model="settings.commentsEnabled" type="checkbox" /> 允许评论及回复</label>
-        <label class="setting-row"><input v-model="settings.reportsEnabled" type="checkbox" /> 允许提交举报</label>
-        <label>变更原因<input v-model.trim="settingReason" maxlength="500" required /></label>
-        <button class="primary" :disabled="busy||!settingReason">保存圈子配置</button>
+        <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.publishEnabled" type="checkbox" /> 允许向本班公开成果和评论</label>
+        <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.likesEnabled" type="checkbox" /> 允许新点赞</label>
+        <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.commentsEnabled" type="checkbox" /> 允许评论及回复</label>
+        <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.reportsEnabled" type="checkbox" /> 允许提交举报</label>
+        <label v-if="!currentClassDisabled">变更原因<input v-model.trim="settingReason" maxlength="500" required /></label>
+        <button v-if="!currentClassDisabled" class="primary" :disabled="busy||!settingReason">保存圈子配置</button>
       </form>
     </section>
   </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { CalendarDays, ClipboardList, Copy, Plus, RefreshCw, School } from 'lucide-vue-next'
-import { api, loadClasses, message, newId, session } from '../api/client'
+import { api, currentClassDisabled, loadClasses, message, newId, session } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { Material } from '../types'
 import Dialog from './Dialog.vue'
@@ -28,6 +28,7 @@ const materials = ref<Material[]>([])
 const editing = ref<{ id: string; title: string; notes: string; due: string; materialId: string }>()
 const removing = ref<Assignment>()
 const resetDialog = ref(false)
+const joinCodeInput = ref('')
 const newCodeResult = ref('')
 const loading = ref(true)
 const busy = ref(false)
@@ -44,7 +45,7 @@ async function load() {
     const [classroom, rows, subjects] = await Promise.all([
       api<Classroom>('/admin/classroom'),
       api<Assignment[]>('/admin/assignments'),
-      api<Material[]>('/admin/materials'),
+      api<Material[]>('/admin/classes/' + session.classId + '/materials'),
     ])
     room.value = classroom
     name.value = classroom.name
@@ -72,7 +73,7 @@ async function perform(work: () => Promise<void>, modal = false) {
 }
 
 async function rename() {
-  if (!isSuper.value) return
+  if (!isSuper.value || currentClassDisabled.value) return
   await perform(async () => {
     room.value = await api<Classroom>('/admin/classroom', 'PUT', { name: name.value })
     name.value = room.value.name
@@ -87,11 +88,21 @@ async function copyJoinCode() {
   notice.value = ok ? `入班码 ${currentJoinCode.value} 已复制` : `请手动复制入班码：${currentJoinCode.value}`
 }
 
+function openResetJoinCode() {
+  if (busy.value || currentClassDisabled.value) return
+  joinCodeInput.value = ''
+  modalError.value = ''
+  resetDialog.value = true
+}
+
 async function confirmResetJoinCode() {
-  if (!session.classId) return
+  if (!session.classId || !resetDialog.value || busy.value || currentClassDisabled.value) return
+  const code = joinCodeInput.value.trim().toUpperCase()
+  if (code && !isSuper.value) { modalError.value = '仅超级管理员可自定义入班码'; return }
+  if (code.length > 32) { modalError.value = '入班码不能超过 32 个字符'; return }
   await perform(async () => {
     const res = await api<{ joinCode: string }>('/admin/classes/' + session.classId, 'PUT', {
-      resetJoinCode: true,
+      ...(code ? { joinCode: code } : { resetJoinCode: true }),
       reason: '重置班级入班码',
     })
     resetDialog.value = false
@@ -102,13 +113,14 @@ async function confirmResetJoinCode() {
 }
 
 function compose() {
+  if (currentClassDisabled.value) return
   modalError.value = ''
   editing.value = { id: newId(), title: '', notes: '', due: '', materialId: '' }
 }
 
 async function publish() {
   const draft = editing.value
-  if (!draft) return
+  if (!draft || currentClassDisabled.value || busy.value) return
   await perform(async () => {
     await api('/admin/assignments', 'POST', draft)
     editing.value = undefined
@@ -118,6 +130,7 @@ async function publish() {
 }
 
 async function withdraw() {
+  if (currentClassDisabled.value) return
   const target = removing.value
   if (!target) return
   await perform(async () => {
@@ -143,7 +156,7 @@ onMounted(load)
           <span class="pill blue">{{ room.students }} 位学生</span>
         </div>
         <p class="muted class-id-line">班级编号：<code>{{ room.cohort }}</code></p>
-        <form v-if="isSuper" @submit.prevent="rename">
+        <form v-if="isSuper && !currentClassDisabled" @submit.prevent="rename">
           <label>班级显示名称<input v-model.trim="name" maxlength="80" required /></label>
           <button class="primary" :disabled="busy || !name || name === room.name">保存班级名称</button>
         </form>
@@ -159,7 +172,7 @@ onMounted(load)
           </div>
           <div class="actions">
             <button v-if="currentJoinCode" type="button" class="secondary" @click="copyJoinCode"><Copy :size="14" /> 复制</button>
-            <button type="button" class="secondary" :disabled="busy" @click="modalError = ''; resetDialog = true"><RefreshCw :size="14" /> 重置入班码</button>
+            <button v-if="!currentClassDisabled" type="button" class="secondary" :disabled="busy" @click="openResetJoinCode"><RefreshCw :size="14" /> 重置入班码</button>
           </div>
         </div>
         <p class="muted" style="margin-top: 8px; font-size: 12.5px">重置后旧入班码立即失效，已在班同学不受影响。</p>
@@ -168,7 +181,7 @@ onMounted(load)
       <section class="panel">
         <div class="section-head">
           <h2><ClipboardList :size="18" /> 班级任务</h2>
-          <button class="primary" @click="compose"><Plus :size="17" /> 发布班级任务</button>
+          <button class="primary" :disabled="currentClassDisabled" @click="compose"><Plus :size="17" /> 发布班级任务</button>
         </div>
         <p v-if="!assignments.length" class="empty">暂无班级任务</p>
         <article v-for="row in assignments" :key="row.id" class="assignment-row">
@@ -179,14 +192,15 @@ onMounted(load)
               <span v-if="row.due" class="pill"><CalendarDays :size="14" /> {{ row.due }}</span>
               <span v-if="sourceName(row)" class="pill">{{ sourceName(row) }}</span>
             </div>
-            <button v-if="row.state === 'VISIBLE'" class="link danger" @click="removing = row; modalError = ''">撤回任务</button>
+            <button v-if="row.state === 'VISIBLE' && !currentClassDisabled" class="link danger" @click="removing = row; modalError = ''">撤回任务</button>
           </div>
         </article>
       </section>
     </div>
 
     <AdminSocial view="class" />
-    <ClassAiConnectionSettings :key="session.user?.id + ':' + session.classId" :class-id="session.classId" />
+    <ClassAiConnectionSettings v-if="!currentClassDisabled" :key="session.user?.id + ':' + session.classId" :class-id="session.classId" />
+    <p v-else class="panel muted">班级已禁用，恢复后可配置</p>
   </div>
 
   <Dialog v-if="editing" title="发布班级任务" @close="editing = undefined">
@@ -206,13 +220,17 @@ onMounted(load)
     <button class="danger-button" :disabled="busy" @click="withdraw">确认撤回任务</button>
   </Dialog>
 
-  <Dialog v-if="resetDialog" title="重置入班码" @close="resetDialog = false">
+  <Dialog v-if="resetDialog" title="重置入班码" @close="!busy && (resetDialog = false)">
+    <form @submit.prevent="confirmResetJoinCode">
     <p>确认重置「{{ room?.name }}」的入班码？旧入班码将立即失效，已在班级里的同学不受影响。</p>
+    <label v-if="isSuper">新入班码（可选）<input v-model="joinCodeInput" maxlength="32" :disabled="busy" placeholder="填写自定义入班码；留空随机生成" /></label>
+    <p class="muted">{{ isSuper ? '最多 32 个字符，字母自动转为大写；留空确认将生成随机入班码。' : '确认后将生成随机入班码。' }}</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
     <div class="dialog-actions-row">
-      <button type="button" class="link" @click="resetDialog = false">取消</button>
-      <button type="button" class="danger-button" :disabled="busy" @click="confirmResetJoinCode">确认重置</button>
+      <button type="button" class="link" :disabled="busy" @click="resetDialog = false">取消</button>
+      <button class="danger-button" :disabled="busy">{{ busy ? '正在重置…' : '确认重置' }}</button>
     </div>
+    </form>
   </Dialog>
 
   <Dialog v-if="newCodeResult" title="入班码已重置" @close="newCodeResult = ''">

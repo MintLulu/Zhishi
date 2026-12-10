@@ -2,8 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { Search } from 'lucide-vue-next'
-import { api, dateLabel, message, session, type Page } from '../api/client'
+import { api, currentClassDisabled, dateLabel, message, session, type Page } from '../api/client'
 import Dialog from './Dialog.vue'
+import ClassMemberAdjust from './ClassMemberAdjust.vue'
 
 type ClassMember = {
   id: string
@@ -25,6 +26,8 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const adjusting = ref(false)
+const className = computed(() => session.classes.find(row => row.id === session.classId)?.name || '当前班级')
 const modalError = ref('')
 const pendingAction = ref<{ title: string; detail: string; danger?: boolean; run: () => Promise<void> } | null>(null)
 const resultDialog = ref<{ title: string; lines: string[] } | null>(null)
@@ -58,6 +61,7 @@ async function load() {
 }
 
 function askToggleStudent(row: ClassMember) {
+  if (currentClassDisabled.value) return
   const isActive = row.status === 'ACTIVE'
   modalError.value = ''
   pendingAction.value = {
@@ -78,6 +82,7 @@ function askToggleStudent(row: ClassMember) {
 }
 
 function askResetStudentPwd(row: ClassMember) {
+  if (currentClassDisabled.value) return
   modalError.value = ''
   pendingAction.value = {
     title: '重置学生密码',
@@ -99,6 +104,7 @@ function askResetStudentPwd(row: ClassMember) {
 }
 
 async function confirmExecute() {
+  if (currentClassDisabled.value) return
   if (!pendingAction.value) return
   busy.value = true
   modalError.value = ''
@@ -119,8 +125,12 @@ onMounted(() => void load())
   <section class="panel table-panel">
     <div class="section-head">
       <h2>班级成员与账号管理</h2>
-      <span class="pill">共 {{ members.length }} 位成员</span>
+      <div class="actions">
+        <span class="pill">共 {{ members.length }} 位成员</span>
+        <ElButton v-if="isManager" type="primary" :disabled="currentClassDisabled" :title="currentClassDisabled ? '恢复班级后可调整成员' : '调整成员'" @click="adjusting = true">调整成员</ElButton>
+      </div>
     </div>
+    <p v-if="currentClassDisabled" class="muted">恢复班级后可调整成员</p>
     <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <form class="filters" @submit.prevent="load">
@@ -159,15 +169,17 @@ onMounted(() => void load())
       </ElTableColumn>
       <ElTableColumn label="操作" min-width="165" fixed="right">
         <template #default="{ row }">
-          <template v-if="isManager && row.role === 'STUDENT'">
+          <template v-if="isManager && row.role === 'STUDENT' && !currentClassDisabled">
             <ElButton link :type="row.status === 'ACTIVE' ? 'danger' : 'primary'" @click="askToggleStudent(row)">{{ row.status === 'ACTIVE' ? '停用' : '恢复' }}</ElButton>
             <ElButton link type="warning" :disabled="row.status !== 'ACTIVE'" @click="askResetStudentPwd(row)">重置密码</ElButton>
           </template>
-          <span v-else class="muted">本班教师</span>
+          <span v-else class="muted">{{ currentClassDisabled ? '只读' : '本班教师' }}</span>
         </template>
       </ElTableColumn>
     </ElTable>
   </section>
+
+  <ClassMemberAdjust v-if="adjusting" :class-id="session.classId" :class-name="className" :disabled="currentClassDisabled" @close="adjusting = false" @changed="text => { flash(text); void load() }" />
 
   <Dialog v-if="pendingAction" :title="pendingAction.title" @close="pendingAction = null">
     <p>{{ pendingAction.detail }}</p>

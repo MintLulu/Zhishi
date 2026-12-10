@@ -3834,13 +3834,35 @@ paths:
           $ref: '#/components/responses/Error403'
         '404':
           $ref: '#/components/responses/Error404'
+  /admin/classes/{classId}/member-candidates:
+    get:
+      tags: [Admin]
+      summary: 搜索可加入班级的候选成员
+      operationId: getadmin_classes_classId_member_candidates
+      description: 仅启用班级。超级管理员可查询教师和学生，教师仅可在本人任教班级查询学生；排除已有有效成员，最多返回100项，可用q缩小范围。仅返回必要身份字段，不包含私人学习记录。
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 80}
+        description: 按昵称或账号搜索
+      responses:
+        '200':
+          description: 标准成功响应的data为候选数组，每项包含id、account、displayName、role和isMember（false）。移出操作使用members接口读取本班已有成员，不受候选100项限制。
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /admin/classes/{classId}/members/batch:
     post:
       tags:
       - Admin
       summary: POST /admin/classes/{classId}/members/batch
       operationId: postadmin_classes_classId_members_batch
-      description: 仅超级管理员（ADMIN）；批量添加或移出班级师生（统一写入 class_membership）。
+      description: 超级管理员可调整教师和学生；教师仅可调整本人所管启用班级的学生，不能修改教师任教关系。新增成员要求班级ACTIVE；禁用班级禁止新增或移出成员，超级管理员仅可查看和恢复。已删除班级拒绝操作。统一写入class_membership，不删除账号或学习记录。
       parameters:
       - name: classId
         in: path

@@ -49,7 +49,7 @@ class AccountImportTest {
 
     @Test
     void importsValidRowsRejectsDuplicatesUnknownClassAndExistingAccounts() {
-        when(db.find(contains("FROM school_class"), eq("CLS01"))).thenReturn(Optional.of(Map.of("id", CLASS_ID)));
+        when(db.find(contains("FROM school_class"), eq("CLS01"))).thenReturn(Optional.of(Map.of("id", CLASS_ID, "status", "ACTIVE")));
         when(db.find(contains("FROM school_class"), eq("BADCODE"))).thenReturn(Optional.empty());
         when(db.run(contains("INSERT INTO app_user"), anyString(), eq("existing_stu"), anyString(), anyString(), eq("STUDENT")))
             .thenThrow(new DataIntegrityViolationException("duplicate"));

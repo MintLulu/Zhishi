@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { createClient, initialState } from '../../../packages/web-api'
 import { sealAiSettings } from '../../../packages/web-api/ai-envelope'
 export { RequestError, dateLabel, message, newId } from '../../../packages/web-api'
@@ -6,6 +6,9 @@ export type { Classroom, Membership, Page, Session, User, UserProfile } from '..
 
 const key = 'zhishi.admin'
 export const session = reactive(initialState(key))
+export const currentClassDisabled = computed(() =>
+  (session.classes.find(item => item.id === session.classId) as { status?: string } | undefined)?.status === 'DISABLED',
+)
 const client = createClient(session, key, import.meta.env.VITE_API_BASE_URL)
 export const { api, aiSettingsTransport, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass } =
   client

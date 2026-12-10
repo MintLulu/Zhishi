@@ -169,7 +169,7 @@ onUnmounted(() => {
           <label>密码<span class="pwd-field"><input v-model="password" required :type="loginVisible ? 'text' : 'password'" autocomplete="current-password" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
           <p v-if="error || session.authNotice" class="error" role="alert">{{ error || session.authNotice }}</p>
           <button class="primary full-btn" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
-          <a class="link auth-student-link" :href="studentUrl">学生 / 教师浏览学习内容？前往学生端</a>
+          <a class="link auth-student-link" :href="studentUrl">学生账号请前往学生端登录</a>
         </form>
       </main>
     </template>
