@@ -79,7 +79,7 @@ public class ClassScope implements WebMvcConfigurer {
                 // 不用全局选择头阻止超管查看或恢复禁用班级；AI和学习接口仍需ACTIVE作用域。
                 String path = request.getRequestURI().substring(request.getContextPath().length());
                 boolean explicitManagement = switch (request.getMethod()) {
-                    case "GET" -> path.matches("/api/v1/admin/classes(?:/all|/[^/]+/(?:members|materials|knowledge-point-progress(?:/details)?))?");
+                    case "GET" -> path.matches("/api/v1/admin/classes(?:/all|/[^/]+/(?:members|member-candidates|materials|knowledge-point-progress(?:/details)?))?");
                     case "POST" -> path.equals("/api/v1/admin/classes") || path.matches("/api/v1/admin/classes/[^/]+/members/batch");
                     case "PUT", "DELETE" -> path.matches("/api/v1/admin/classes/[^/]+");
                     default -> false;

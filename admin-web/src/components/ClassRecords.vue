@@ -316,7 +316,7 @@ onMounted(load)
     </form>
   </Dialog>
 
-  <Dialog v-if="detailOpen" title="学生知识点掌握明细" @close="detailOpen = false">
+  <Dialog v-if="detailOpen" title="学生知识点掌握明细" wide @close="detailOpen = false">
     <p class="muted" style="margin-bottom: 10px">仅展示各学生最近一次已完成复述的自评等级，不展示学生私有复述正文与草稿。</p>
     <p v-if="detailError" class="error" role="alert">{{ detailError }}</p>
     <p v-else-if="detailLoading" class="empty" role="status">正在加载学生掌握明细…</p>

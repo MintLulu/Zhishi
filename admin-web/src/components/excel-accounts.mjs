@@ -74,7 +74,7 @@ export function validateImportRows(rows) {
 export function buildAccountTemplateXlsx(kind, zipSync) {
   const isTeacher = kind === 'TEACHER'
   const rows = [
-    ['用户名', '昵称', '所属班级编号'],
+    ['用户名', '昵称', '入班码'],
     isTeacher ? ['teacher_demo01', '张老师', 'H3FVMAXU'] : ['student_demo01', '李同学', 'H3FVMAXU,PREVIEW-20261209'],
   ]
   const rowXml = rows

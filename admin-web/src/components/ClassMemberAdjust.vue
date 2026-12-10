@@ -78,9 +78,9 @@ onMounted(() => void loadCandidates())
         <option value="ALL">全部师生</option><option value="TEACHER">仅教师</option><option value="STUDENT">仅学生</option>
       </select>
     </div>
-    <form class="filters" @submit.prevent="loadCandidates">
+    <form class="member-search-form" @submit.prevent="loadCandidates">
       <label>搜索昵称或账号<input v-model="search" placeholder="输入名字或账号后搜索" :disabled="disabled || busy" /></label>
-      <button type="submit" class="secondary" :disabled="disabled || busy || loading">搜索</button>
+      <button type="submit" class="secondary search-submit" :disabled="disabled || busy || loading">搜索</button>
     </form>
     <p class="muted">{{ isSuper ? '可调整本班教师与学生。' : '仅可调整学生，教师任教关系由超级管理员维护。' }}{{ action === 'ADD' ? '已有成员已排除；最多显示 100 位候选，可搜索缩小范围。' : '仅列出本班已有成员。' }}</p>
     <p v-if="disabled" class="muted">恢复班级后可调整成员。</p>
@@ -89,7 +89,8 @@ onMounted(() => void loadCandidates())
     <div v-else class="assign-list">
       <label v-for="row in shownCandidates" :key="row.id" class="assign-row">
         <input v-model="selectedIds" type="checkbox" :value="row.id" :disabled="disabled || busy" />
-        <span>{{ row.displayName }}（{{ row.account }}） · {{ row.role === 'TEACHER' ? '教师' : '学生' }}</span>
+        <span class="candidate-name">{{ row.displayName }}（{{ row.account }}）</span>
+        <span class="candidate-role">{{ row.role === 'TEACHER' ? '教师' : '学生' }}</span>
       </label>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }} <button type="button" class="link" :disabled="disabled || busy" @click="loadCandidates">重新加载</button></p>
@@ -99,3 +100,11 @@ onMounted(() => void loadCandidates())
     </div>
   </Dialog>
 </template>
+
+<style scoped>
+.member-search-form { display: flex; align-items: end; gap: 10px; margin: 0 0 12px; }
+.member-search-form label { flex: 1; min-width: 0; margin: 0; }
+.search-submit { height: 42px; flex: none; }
+.candidate-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.candidate-role { flex: none; white-space: nowrap; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: #eef3f8; color: #3d5469; font-weight: 600; }
+</style>

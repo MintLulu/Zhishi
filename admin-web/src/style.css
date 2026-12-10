@@ -165,11 +165,13 @@ button { font: inherit; cursor: pointer; }
 .filters { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; flex-wrap: wrap; }
 .filters .el-input { flex: 1; min-width: 180px; max-width: 280px; }
 .filters select, .filters input[type="date"] {
-  height: 36px; min-height: 36px; padding: 0 26px 0 10px; width: auto; min-width: 116px; flex: none;
+  height: 36px; min-height: 36px; padding: 0 30px 0 10px; width: auto; min-width: 116px; flex: none;
   border: 1px solid rgba(18, 38, 56, 0.14); border-radius: 9px;
-  background: #ffffff; color: inherit; font-size: 13px; line-height: 1.4; white-space: nowrap;
+  background-color: #ffffff; color: inherit; font-size: 13px; line-height: 1.4; white-space: nowrap;
 }
 .filters input[type="date"] { padding: 0 10px; min-width: 140px; }
+.date-field { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.date-field input[type="date"] { margin: 0; }
 
 /* macOS 双视角左侧侧边栏布局 */
 .admin-layout {
@@ -258,6 +260,7 @@ button { font: inherit; cursor: pointer; }
   transition: background .14s ease, color .14s ease;
 }
 .sidebar-nav button:hover { background: rgba(18, 38, 56, 0.055); color: #132230; }
+.sidebar-nav button:focus:not(:focus-visible) { outline: none; }
 .sidebar-nav button.selected {
   background: rgba(11, 112, 106, 0.11);
   color: #095c57;
@@ -388,12 +391,36 @@ button { font: inherit; cursor: pointer; }
 .code-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .full-btn { width: 100%; }
 
-/* 提升禁用态按钮对比度 */
+/* 提升禁用态按钮对比度 + 禁用班级琥珀色只读提示条 + 表格操作不换行 */
 .el-button.is-disabled, .el-button.is-disabled:hover {
   color: #5b6d7e !important;
   border-color: #d2dce7 !important;
   background-color: #eef3f8 !important;
 }
+.el-button--danger.is-disabled, .el-button--danger.is-disabled:hover {
+  color: #9e5a65 !important;
+  border-color: #e6c9ce !important;
+  background-color: #f8ecee !important;
+}
+.warning-banner {
+  margin: 0 0 14px;
+  padding: 11px 14px;
+  border: 1px solid #f0cf8c;
+  border-radius: 12px;
+  background: #fff8eb;
+  color: #875100;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.55;
+}
+.table-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+.table-actions .el-button + .el-button { margin-left: 0; }
 
 @media (max-width: 960px) {
   .admin-layout { grid-template-columns: 1fr; }
@@ -423,24 +450,26 @@ button { font: inherit; cursor: pointer; }
 }
 .pwd-eye:hover { color: #0b706a; background: rgba(11, 112, 106, 0.08); }
 
-/* 分配管理班级弹窗：双列卡片，避免长列表挤成一条 */
+/* 分配管理班级弹窗：双列自适应，绝不撑破弹窗横向宽度 */
 .assign-list {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
-  max-height: 320px; overflow-y: auto;
-  min-width: 480px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px;
+  max-height: 300px; overflow-y: auto;
+  width: 100%; min-width: 0;
   margin: 10px 0 14px;
 }
 .assign-row {
-  display: flex; align-items: center; gap: 10px;
-  min-height: 42px;
-  padding: 8px 12px;
+  display: flex; align-items: center; gap: 8px;
+  min-width: 0; min-height: 40px;
+  padding: 8px 10px;
   border: 1px solid rgba(18, 38, 56, 0.16);
   border-radius: 10px;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
+  margin: 0;
 }
+.assign-row span { min-width: 0; overflow-wrap: anywhere; }
 .assign-row:hover { border-color: rgba(11, 112, 106, 0.5); background: rgba(11, 112, 106, 0.06); }
 .assign-row input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary); flex: none; }
 .assign-name { flex: 1; min-width: 0; }

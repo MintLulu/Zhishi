@@ -129,11 +129,11 @@ function retryFailedRows() {
 </script>
 
 <template>
-  <Dialog :title="roleTitle + '账号 Excel 批量导入'" @close="emit('close')">
+  <Dialog :title="roleTitle + '账号 Excel 批量导入'" wide @close="emit('close')">
     <div class="import-body">
       <p class="muted import-hint">
-        角色固定为<strong>{{ roleTitle }}</strong>（不支持导入超级管理员）；初始密码统一为 <code>12345678</code> 且首次登录须立即修改。
-        必填列：<code>用户名</code>、<code>昵称</code>；可选列：<code>所属班级编号</code>（多个编号用逗号分隔）。
+        角色固定为<strong>{{ roleTitle }}</strong><template v-if="props.kind === 'TEACHER'">（不支持导入超级管理员）</template>；初始密码统一为 <code>12345678</code> 且首次登录须立即修改。
+        必填列：<code>用户名</code>、<code>昵称</code>；可选列：<code>入班码</code>（兼容“所属班级编号”，多个用逗号分隔）。
       </p>
 
       <div class="import-toolbar">
@@ -187,7 +187,7 @@ function retryFailedRows() {
                 <th>行号</th>
                 <th>用户名 *</th>
                 <th>昵称 *</th>
-                <th>所属班级编号（可选）</th>
+                <th>入班码（可选）</th>
                 <th>预检状态</th>
                 <th>操作</th>
               </tr>
@@ -219,7 +219,7 @@ function retryFailedRows() {
 </template>
 
 <style scoped>
-.import-body { min-width: min(760px, 86vw); }
+.import-body { width: 100%; min-width: 0; }
 .import-hint { font-size: 13px; margin: 0 0 12px; line-height: 1.6; }
 .import-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .file-pick-btn {

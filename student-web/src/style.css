@@ -31,7 +31,11 @@ input, textarea, select {
 }
 select {
   height: auto; min-height: 38px; line-height: 1.4; white-space: nowrap;
-  padding: 8px 28px 8px 12px; appearance: auto;
+  padding: 8px 32px 8px 12px;
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75l3.5-3.5' fill='none' stroke='%235a6c7d' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 12px 12px;
 }
 .enrollment .panel .brand strong { color: #16232e }
 .enrollment .panel .brand small { color: #5a6c7d }

@@ -155,7 +155,7 @@ onMounted(load)
           <h2><School :size="18" /> 班级资料</h2>
           <span class="pill blue">{{ room.students }} 位学生</span>
         </div>
-        <p class="muted class-id-line">班级编号：<code>{{ room.cohort }}</code></p>
+        <p class="muted class-id-line">内部 ID：<code>{{ room.cohort }}</code></p>
         <form v-if="isSuper && !currentClassDisabled" @submit.prevent="rename">
           <label>班级显示名称<input v-model.trim="name" maxlength="80" required /></label>
           <button class="primary" :disabled="busy || !name || name === room.name">保存班级名称</button>
@@ -175,7 +175,7 @@ onMounted(load)
             <button v-if="!currentClassDisabled" type="button" class="secondary" :disabled="busy" @click="openResetJoinCode"><RefreshCw :size="14" /> 重置入班码</button>
           </div>
         </div>
-        <p class="muted" style="margin-top: 8px; font-size: 12.5px">重置后旧入班码立即失效，已在班同学不受影响。</p>
+        <p v-if="!currentClassDisabled" class="muted" style="margin-top: 8px; font-size: 12.5px">重置后旧入班码立即失效，已在班同学不受影响。</p>
       </section>
 
       <section class="panel">
