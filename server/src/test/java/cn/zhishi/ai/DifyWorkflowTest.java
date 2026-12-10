@@ -18,7 +18,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockMakers;
 import static cn.zhishi.ai.DifyWorkflow.Operation.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -36,10 +35,8 @@ class DifyWorkflowTest {
     private final List<JsonNode> received = new CopyOnWriteArrayList<>();
     private final List<String> headers = new CopyOnWriteArrayList<>();
     private final AtomicBoolean changed = new AtomicBoolean();
-    private final ClassAiProviderService classes = mock(ClassAiProviderService.class,
-        withSettings().mockMaker(MockMakers.SUBCLASS));
-    private final AiProviderService providers = mock(AiProviderService.class,
-        withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final ClassAiProviderService classes = mock(ClassAiProviderService.class);
+    private final AiProviderService providers = mock(AiProviderService.class);
 
     @Test
     void runsAllThreeWorkflowsAroundOneCurrentOwnerRequestEach() throws Exception {

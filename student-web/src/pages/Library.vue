@@ -42,6 +42,11 @@ function startCourseDrill() {
     cards:courseCards.value,
   }
 }
+async function listLibraryMaterials() {
+  const scopes = session.classId ? (['PERSONAL', 'CLASS'] as const) : (['PERSONAL'] as const)
+  const groups = await Promise.all(scopes.map(scope => listMaterials(false, scope)))
+  return [...new Map(groups.flat().map(item => [item.id, item])).values()]
+}
 const materials=ref<Material[]>([])
 const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
@@ -81,7 +86,7 @@ async function load(preferred?:string) {
   loading.value=true
   try {
     const [list,materialRows]=await Promise.all([
-      api<Course[]>('/library/courses?archived='+archiveView.value),listMaterials(),
+      api<Course[]>('/library/courses?archived='+archiveView.value),listLibraryMaterials(),
     ])
     if(revision!==selection)return
     courses.value=list
@@ -128,7 +133,7 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
   if(kind==='attach') {
     materials.value=[]
     busy.value=true
-    listMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
+    listLibraryMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
   }
 }
 async function readFile(event:Event) {
@@ -207,7 +212,7 @@ async function save() {
     }
     if(!['course','chapter'].includes(operation.kind) && courseId) {
       await openCourse(courseId)
-      materials.value=await listMaterials()
+      materials.value=await listLibraryMaterials()
     }
     edit.value=undefined
     notice.value=operation.kind==='import'?'材料已导入并加入复述材料列表。':operation.kind==='version'?'材料已更新为新版本，旧复述记录仍保留原版本。':'已保存。'

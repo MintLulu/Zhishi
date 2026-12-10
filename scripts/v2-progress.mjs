@@ -32,8 +32,8 @@ const initial = await call('/materials', {
   token, method: 'POST', body: { title: '集合', content: '元素互异且无序', course:'离散数学', points:['集合特征'] },
 })
 assert.equal(initial.course,'离散数学')
-assert.equal((await call('/materials?course=离散数学',{token})).length,1)
-assert.equal((await call('/materials?course=不存在',{token})).length,0)
+assert.equal((await call('/materials?scope=PERSONAL&course=离散数学',{token})).length,1)
+assert.equal((await call('/materials?scope=PERSONAL&course=不存在',{token})).length,0)
 const next = await call('/materials/' + initial.id, {
   token, method:'PUT', body:{ title:'集合与子集', content:'包含关系', course:'数学基础', points:['子集定义'], expectedVersionId:initial.versionId },
 })
@@ -59,8 +59,8 @@ const adminActivity = await call('/admin/activity',{token:admin})
 assert.equal(adminActivity.days.length,7)
 assert.equal(JSON.stringify(adminActivity).includes(draft.text),false)
 await call('/materials/'+initial.id+'/archive',{token,method:'PUT',body:{archived:true}})
-assert.equal((await call('/materials',{token})).some(item=>item.id===initial.id),false)
-assert.equal((await call('/materials?archived=true',{token})).some(item=>item.id===initial.id),true)
+assert.equal((await call('/materials?scope=PERSONAL',{token})).some(item=>item.id===initial.id),false)
+assert.equal((await call('/materials?scope=PERSONAL&archived=true',{token})).some(item=>item.id===initial.id),true)
 await call('/materials/'+initial.id+'/archive',{token,method:'PUT',body:{archived:false}})
-assert.equal((await call('/materials',{token})).some(item=>item.id===initial.id),true)
+assert.equal((await call('/materials?scope=PERSONAL',{token})).some(item=>item.id===initial.id),true)
 console.log('V2 course lifecycle, activity, privacy and versioning passed')

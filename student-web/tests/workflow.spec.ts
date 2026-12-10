@@ -117,6 +117,7 @@ test('移动端 · 断网草稿及计时重开恢复', async ({page,context})=>{
   const materialTitle = '断网恢复材料 ' + suffix()
   await createMaterial(page.request, student, { title: materialTitle, course: '数据结构' })
   await page.getByRole('link',{name:'知识复述',exact:true}).click()
+  await page.getByLabel('材料来源').selectOption('PERSONAL')
   await page.getByRole('button').filter({has:page.getByText(materialTitle,{exact:true})}).click()
   await page.getByRole('button',{name:'开始复述'}).click()
   await expect(page.getByLabel('我的复述')).toBeVisible()

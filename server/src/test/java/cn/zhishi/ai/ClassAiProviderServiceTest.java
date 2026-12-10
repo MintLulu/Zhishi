@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockMakers;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -23,8 +22,8 @@ class ClassAiProviderServiceTest {
     private static final String RECORD = "recitation-a";
     private static final String GENERATION = "class-config-a";
     private static final String KEY = "synthetic-key-opaque";
-    private final Store db = mock(Store.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-    private final ByokTransport transport = mock(ByokTransport.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+    private final Store db = mock(Store.class);
+    private final ByokTransport transport = mock(ByokTransport.class);
     private final ProviderKeyCipher cipher = new ProviderKeyCipher(Base64.getEncoder().encodeToString(new byte[32]));
     private final ClassAiProviderService classes = new ClassAiProviderService(db, cipher, transport, null,
         new ClassAiDailyUsage(db,"Asia/Shanghai"));
