@@ -63,6 +63,7 @@ const actions: Record<string, string> = {
   ADMIN_CREATE: '新增教师', ADMIN_UPDATE: '更新教师', ADMIN_PASSWORD_RESET: '重置教师密码',
   ADMIN_DELETE: '删除教师', ADMIN_CLASS_ASSIGN: '分配管理班级', ADMIN_IMPORT: 'Excel 导入教师',
   STUDENT_CREATE: '新增学生', STUDENT_UPDATE: '更新学生', STUDENT_DELETE: '删除学生', STUDENT_IMPORT: 'Excel 导入学生',
+  LOCAL_ACCOUNT_RENAME: '修改账号名称',
   CLASS_CREATE: '新增班级', CLASS_UPDATE: '更新班级', CLASS_DELETE: '删除班级', CLASS_MEMBERS_UPDATE: '调整班级成员',
   MATERIAL_CREATE: '新增材料', MATERIAL_VERSION: '发布材料版本', MATERIAL_VISIBILITY: '调整材料状态', MATERIAL_DELETE: '删除全局材料',
   POST_HIDE: '下架成果', COMMENT_HIDE: '下架评论', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
@@ -849,7 +850,7 @@ onMounted(() => void load())
         <div class="admin-content">
           <p v-if="props.error || fault" class="error" role="alert">{{ props.error || fault }} <button class="link" @click="load()">重试</button></p>
           <p v-if="props.sessionNotice || notice" class="notice" role="status">{{ props.sessionNotice || notice }}</p>
-          <p v-if="currentClassDisabled" class="notice" role="status">该班级已禁用，仅供超级管理员查看保留数据与状态。恢复班级后可调整成员或编辑班级内容。</p>
+          <p v-if="currentClassDisabled" class="warning-banner" role="status">该班级已禁用，仅供超级管理员查看保留数据与状态。恢复班级后可调整成员或编辑班级内容。</p>
           <p v-if="loading" class="panel empty">正在加载…</p>
 
           <!-- ===== 班级空间：1. 数据概览（顶部 4 卡纯展示不可点击） ===== -->
@@ -880,7 +881,7 @@ onMounted(() => void load())
                 <span class="motion-icon cyan"><MessageSquare :size="20" /></span>
                 <div>
                   <strong>{{ (stats.posts ?? 0) + (stats.comments ?? 0) }}</strong>
-                  <small>内容互动（成果 {{ stats.posts ?? 0 }} · 评论 {{ stats.comments ?? 0 }}）</small>
+                  <small>成果 {{ stats.posts ?? 0 }} · 评论 {{ stats.comments ?? 0 }}</small>
                 </div>
               </div>
             </div>
@@ -1004,14 +1005,16 @@ onMounted(() => void load())
               <ElTableColumn label="创建时间" min-width="135">
                 <template #default="{ row }">{{ dateLabel(row.createdAt) }}</template>
               </ElTableColumn>
-              <ElTableColumn label="操作" min-width="320" fixed="right">
+              <ElTableColumn label="操作" min-width="290">
                 <template #default="{ row }">
-                  <ElButton link type="primary" @click="enterClass(row.id)">详情</ElButton>
-                  <ElButton link type="primary" :disabled="row.status !== 'ACTIVE'" :title="row.status !== 'ACTIVE' ? '恢复班级后可调整成员' : '调整成员'" @click="openClassMembersModal(row)">成员</ElButton>
-                  <ElButton v-if="row.status === 'ACTIVE'" link type="primary" @click="modalError = ''; renameDraft = { kind: 'class', id: row.id, value: row.name }">改名</ElButton>
-                  <ElButton v-if="row.status === 'ACTIVE'" link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
-                  <ElButton link :type="row.status === 'ACTIVE' ? 'warning' : 'primary'" @click="toggleClass(row)">{{ row.status === 'ACTIVE' ? '禁用' : '恢复' }}</ElButton>
-                  <ElButton v-if="row.status === 'ACTIVE'" link type="danger" @click="deleteClass(row)">删除</ElButton>
+                  <div class="table-actions">
+                    <ElButton link type="primary" @click="enterClass(row.id)">详情</ElButton>
+                    <ElButton link type="primary" :disabled="row.status !== 'ACTIVE'" :title="row.status !== 'ACTIVE' ? '恢复班级后可调整成员' : '调整成员'" @click="openClassMembersModal(row)">成员</ElButton>
+                    <ElButton v-if="row.status === 'ACTIVE'" link type="primary" @click="modalError = ''; renameDraft = { kind: 'class', id: row.id, value: row.name }">改名</ElButton>
+                    <ElButton v-if="row.status === 'ACTIVE'" link type="warning" @click="resetJoinCode(row)">重置入班码</ElButton>
+                    <ElButton link :type="row.status === 'ACTIVE' ? 'warning' : 'primary'" @click="toggleClass(row)">{{ row.status === 'ACTIVE' ? '禁用' : '恢复' }}</ElButton>
+                    <ElButton v-if="row.status === 'ACTIVE'" link type="danger" @click="deleteClass(row)">删除</ElButton>
+                  </div>
                 </template>
               </ElTableColumn>
             </ElTable>
@@ -1072,15 +1075,15 @@ onMounted(() => void load())
               <ElTableColumn label="创建时间" min-width="135">
                 <template #default="{ row }">{{ dateLabel(row.createdAt) }}</template>
               </ElTableColumn>
-              <ElTableColumn label="操作" min-width="290" fixed="right">
+              <ElTableColumn label="操作" min-width="265">
                 <template #default="{ row }">
-                  <template v-if="row.role === 'TEACHER'">
+                  <div v-if="row.role === 'TEACHER'" class="table-actions">
                     <ElButton link type="primary" @click="modalError = ''; renameDraft = { kind: 'admin', id: row.id, value: row.displayName }">改名</ElButton>
                     <ElButton link type="primary" @click="openAssign(row)">分配班级</ElButton>
                     <ElButton link :type="row.enabled ? 'warning' : 'primary'" @click="toggleAdmin(row)">{{ row.enabled ? '停用' : '恢复' }}</ElButton>
                     <ElButton link type="warning" :disabled="!row.enabled" @click="resetAdminPwd(row)">重置密码</ElButton>
                     <ElButton link type="danger" @click="deleteAdmin(row)">删除</ElButton>
-                  </template>
+                  </div>
                   <span v-else class="muted">系统最高权限</span>
                 </template>
               </ElTableColumn>
@@ -1112,8 +1115,8 @@ onMounted(() => void load())
                 <option value="">全部班级</option>
                 <option v-for="c in classRows" :key="c.id" :value="c.id">{{ c.name }}</option>
               </select>
-              <input v-model="auditFrom" type="date" aria-label="开始日期" />
-              <input v-model="auditTo" type="date" aria-label="结束日期" />
+              <label class="date-field">起<input v-model="auditFrom" type="date" aria-label="开始日期" /></label>
+              <label class="date-field">止<input v-model="auditTo" type="date" aria-label="结束日期" /></label>
               <ElButton native-type="submit" type="primary">筛选</ElButton>
             </form>
             <ElTable :data="audit" empty-text="暂无审计记录" stripe>

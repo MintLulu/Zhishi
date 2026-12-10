@@ -158,7 +158,7 @@ onMounted(load)
       <p class="muted">{{ stateLabel }}<span v-if="status.configured" aria-hidden="true"> ••••••••</span></p>
       <p v-if="!readFailed && !status.storageReady" class="muted">服务端密钥存储未就绪，可以先在本页填写。服务恢复后请重新检查保存条件。</p>
       <p v-if="transport === 'unavailable'" class="muted">当前浏览器或 API 地址无法加密提交。请使用同源课程页面或 HTTPS。</p>
-      <p v-if="status.workflowReady === false" class="muted">复述 AI 还需团队配置 AI_DIFY_WORKFLOW_KEY。</p>
+      <p v-if="status.workflowReady === false" class="muted">复述 AI 尚未就绪，请联系管理员在服务端完成 AI 工作流配置。</p>
       <p v-if="hasSaved && !status.canRetainKey" class="muted">可以停用或删除现有连接。更换或重新启用须填写自己的密钥。</p>
       <form v-if="!currentClassDisabled" autocomplete="off" @input="hasDraft = true" @change="hasDraft = true" @submit.prevent="save">
         <fieldset class="class-ai-fields" :disabled="busy">

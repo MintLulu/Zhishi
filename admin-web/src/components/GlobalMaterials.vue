@@ -102,7 +102,7 @@ onMounted(() => void loadRows(true))
 <template>
   <section class="panel table-panel global-materials">
     <div class="section-head">
-      <div><h2>高级设置 · 全局材料管理</h2><p class="muted">管理所有班级的班级材料；当前班级选择不会缩小此列表。</p></div>
+      <div><h2>全局材料管理</h2><p class="muted">按全系统范围检索与批量清理各班级的开放材料。</p></div>
       <ElButton type="danger" :disabled="!selected.length" @click="confirmDeletion">批量删除（{{ selected.length }}）</ElButton>
     </div>
 
