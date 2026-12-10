@@ -12,7 +12,7 @@ import Brand from './components/Brand.vue'
 import JoinClass from './components/JoinClass.vue'
 import Plan from './pages/Plan.vue'
 import Report from './pages/Report.vue'
-import { avatarLabel,loadPreferences,preferences,resetPreferences } from './workspace'
+import { avatarLabel,loadPreferences,preferences,resetPreferences,studyFloater } from './workspace'
 import { invalidNewPassword, passwordHint } from './passwordRules'
 const Library = defineAsyncComponent(() => import('./pages/Library.vue'))
 // 线上同域部署在 /admin/，本地联调默认指向管理端 dev server；可用 VITE_ADMIN_WEB_URL 覆盖
@@ -246,10 +246,13 @@ function setAuthMode(toRegister: boolean) {
       </header>
       <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <component :is="active.page" :key="session.classId + path" :route="path" @minimal="minimal = $event" />
+        <keep-alive include="StudyFocus" :max="1">
+          <component :is="active.page" :key="session.classId + ':' + active.id + (active.id === 'focus' ? '' : ':' + path)" :route="path" @minimal="minimal = $event" />
+        </keep-alive>
       </main>
     </div>
   </div>
+  <a v-if="studyFloater.visible" class="study-floater" href="#focus">自习 {{ studyFloater.clock }}</a>
 </template>
 
 

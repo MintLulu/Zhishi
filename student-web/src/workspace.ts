@@ -29,6 +29,8 @@ export async function loadPreferences() {
 }
 export function resetPreferences(){applyPreferences(defaults)}
 matchDark.addEventListener('change',()=>applyPreferences())
+// 普通自习在站内其他页面继续计时时，由 App 渲染的悬浮时钟读取这份状态。
+export const studyFloater = reactive({ visible:false, clock:'00:00' })
 export function downloadJson(data:unknown,filename:string) {
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
   const link=document.createElement('a')

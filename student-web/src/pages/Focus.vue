@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { AlarmClock, BookOpen, CirclePause, Clock3, Focus, Maximize, Play, Square, Timer } from 'lucide-vue-next'
 import { api, keepalive, dateLabel, message, newId, session } from '../api'
 import type { Material, Study } from '../types'
 import { listMaterials } from '../materials'
 import Dialog from '../components/Dialog.vue'
-import { preferences } from '../workspace'
+import { preferences, studyFloater } from '../workspace'
+defineOptions({ name: 'StudyFocus' })
 const props = defineProps<{route:string}>()
 const emit = defineEmits<{minimal:[boolean]}>()
+// keep-alive 复用实例时 props.route 可能仍是缓存值，用 hashchange 维护当前页面。
+const hashPath = ref(location.hash.slice(1).split('?')[0] || 'home')
+function syncHash(){ hashPath.value=location.hash.slice(1).split('?')[0] || 'home' }
+const onFocusPage = computed(() => hashPath.value === 'focus')
 const stateNames:Record<string,string> = { RUNNING:'进行中', PAUSED:'已暂停', INTERRUPTED:'等待恢复', ENDED:'已结束' }
 const eventNames:Record<string,string> = { PAUSE:'主动暂停', RESUME:'继续自习', END:'结束自习', INTERRUPT:'自习中断', INTERRUPT_LEASE:'连接中断', GOAL:'达到目标', BREAK:'开始休息' }
 const item = ref<Study>()
@@ -353,23 +358,39 @@ onMounted(()=>{
   animation=setInterval(()=>{
     if(running.value && item.value) display.value=Math.min(target.value,item.value.confirmedMs+Math.min(cadence.value,performance.now()-latest))
     if(item.value?.onBreak)availableRest.value=Math.max(0,(item.value.breakMs||0)-(performance.now()-latest))
+    // keep-alive 缓存后 props.route 不再更新，改用地址栏判断是否已离开专注页。
+    const awayFromFocus=hashPath.value!=='focus'
+    studyFloater.visible=!!(item.value?.state==='RUNNING' && item.value?.mode==='NORMAL' && awayFromFocus)
+    if(studyFloater.visible) studyFloater.clock=clock.value
   },150)
+  window.addEventListener('hashchange',syncHash)
   document.addEventListener('visibilitychange',visibility)
   window.addEventListener('offline',offline)
   window.addEventListener('pagehide',pageHide)
 })
 onBeforeUnmount(()=>{
-  pageHide(); unmounted=true; emit('minimal',false)
+  pageHide(); unmounted=true; emit('minimal',false); studyFloater.visible=false
   if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
   clearTimeout(heartbeat); clearInterval(animation)
   document.removeEventListener('visibilitychange',visibility)
+  window.removeEventListener('hashchange',syncHash)
   window.removeEventListener('offline',offline); window.removeEventListener('pagehide',pageHide)
   stopNoise()
   if(audio)void audio.close().catch(()=>{})
 })
+onDeactivated(() => {
+  if (item.value?.mode==='FOCUS' && item.value?.state==='RUNNING') void interrupt('离开专注页')
+  emit('minimal',false)
+  if(item.value?.mode==='FOCUS') studyFloater.visible=false
+})
+onActivated(() => {
+  emit('minimal',!!stage.value)
+  studyFloater.visible=false
+})
 </script>
 
 <template>
+  <div class="study-focus-page" v-show="onFocusPage">
   <div class="page-title"><div><h1>自习专注</h1><p>设定学习时间，完成后记录这次收获。</p></div><span v-if="item" class="date-chip"><Timer :size="17" /> {{ item.mode==='FOCUS'?'专注模式':'普通模式' }}</span></div>
   <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!item" class="link" @click="load">重试</button></p>
   <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
@@ -454,4 +475,5 @@ onBeforeUnmount(()=>{
     <form @submit.prevent="control('END')"><label>本次收获<textarea v-model="summary" rows="5" maxlength="4000" placeholder="记录完成了什么、还想继续解决什么" @input="keepSummary"></textarea></label><p class="muted">可以先结束，再补写学习总结。</p><p v-if="error" class="error">{{ error }}</p><button class="primary" :disabled="busy">确认结束</button></form>
   </Dialog>
   <Dialog v-if="deleteDialog" title="删除自习记录？" @close="deleteDialog=false"><p>关联的成果分享会一并撤回。</p><button class="danger-button" :disabled="busy" @click="act(async()=>{await api('/studies/'+item?.id,'DELETE');deleteDialog=false;await reset()})">确认删除</button></Dialog>
+  </div>
 </template>
