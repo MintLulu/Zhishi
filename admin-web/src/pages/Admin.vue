@@ -191,7 +191,7 @@ const reason = ref('')
 
 // 统一替代 window.alert / window.confirm 的非阻塞弹窗
 const actionConfirm = ref<{ title: string; detail: string; danger?: boolean; run: () => Promise<void> } | null>(null)
-const resultDialog = ref<{ title: string; lines: string[]; copyValue?: string } | null>(null)
+const resultDialog = ref<{ title: string; lines: string[]; copyValue?: string; copyFeedback?: string; copyPending?: boolean; copyFailed?: boolean } | null>(null)
 
 const categories = computed(() => [...new Set(materials.value.map(row => row.course || '未分类'))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
 const shownMaterials = computed(() => materials.value.filter(row => !courseFilter.value || (row.course || '未分类') === courseFilter.value))
@@ -603,6 +603,21 @@ async function exportAuditCsv(all: boolean) {
 async function copyText(text: string) {
   const done = await writeClipboard(text)
   flash(done ? '已复制：' + text : '复制失败，请手动记录：' + text)
+}
+
+async function copyResult() {
+  const target = resultDialog.value
+  if (!target?.copyValue || target.copyPending) return
+  target.copyPending = true
+  target.copyFeedback = ''
+  try {
+    const done = await writeClipboard(target.copyValue)
+    if (resultDialog.value !== target) return
+    target.copyFailed = !done
+    target.copyFeedback = done ? '已复制：' + target.copyValue : '复制失败，请选中内容手动复制：' + target.copyValue
+  } finally {
+    target.copyPending = false
+  }
 }
 
 async function copyTopJoinCode() {
@@ -1310,8 +1325,9 @@ onMounted(() => void load())
 
   <Dialog v-if="resultDialog" :title="resultDialog.title" @close="resultDialog = null">
     <p v-for="(line, idx) in resultDialog.lines" :key="idx" style="margin: 6px 0">{{ line }}</p>
+    <p v-if="resultDialog.copyFeedback" :class="resultDialog.copyFailed ? 'error' : 'notice'" role="status" aria-live="polite">{{ resultDialog.copyFeedback }}</p>
     <div class="dialog-actions-row">
-      <button v-if="resultDialog.copyValue" type="button" class="secondary" @click="copyText(resultDialog.copyValue)">一键复制</button>
+      <button v-if="resultDialog.copyValue" type="button" class="secondary" :disabled="resultDialog.copyPending" @click="copyResult">{{ resultDialog.copyPending ? '正在复制…' : '一键复制' }}</button>
       <button type="button" class="primary" @click="resultDialog = null">我知道了</button>
     </div>
   </Dialog>
