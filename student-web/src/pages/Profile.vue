@@ -2,15 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, PenLine, Settings, Users } from 'lucide-vue-next'
 import { api, message, session, setUser, signIn, type Session, type UserProfile } from '../api'
-import type { Stats } from '../types'
+import type { LearningActivity, Stats } from '../types'
 import JoinClass from '../components/JoinClass.vue'
 import AiConnectionSettings from '../components/AiConnectionSettings.vue'
+import LearningTrend from '../components/LearningTrend.vue'
 import { applyPreferences, avatarLabel, downloadJson, preferences, type Preferences } from '../workspace'
 
 const name = ref(session.user?.name || '')
 const passwords = ref({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const pwdVisible = ref({ old: false, next: false, confirm: false })
 const stats = ref<Stats>()
+const activity = ref<LearningActivity>()
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -22,7 +24,12 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    stats.value = await api<Stats>('/overview')
+    const [overview, trend] = await Promise.all([
+      api<Stats>('/overview'),
+      api<LearningActivity>('/overview/activity'),
+    ])
+    stats.value = overview
+    activity.value = trend
   } catch (e) {
     error.value = message(e)
   } finally {
@@ -126,6 +133,12 @@ async function revoke() {
       <div class="quick-card"><Users :size="22" /><strong>{{ stats?.posts ?? '—' }}</strong><small>班级可见成果</small></div>
     </div>
 
+    <LearningTrend v-if="activity" class="profile-trend" :activity="activity" />
+
+    <section class="panel ai-panel">
+      <AiConnectionSettings :key="session.user?.id" />
+    </section>
+
     <section class="panel report-entry">
       <span class="motion-icon blue"><BarChart3 :size="20" /></span>
       <div>
@@ -181,11 +194,6 @@ async function revoke() {
         <label class="checkbox"><input v-model="settings.reminders" type="checkbox" /> 首页显示到期复习建议</label>
         <button class="primary" :disabled="busy">保存偏好</button>
       </form>
-    </details>
-
-    <details class="settings-more">
-      <summary><span><strong>AI 连接</strong><small>模型服务与 API Key</small></span></summary>
-      <AiConnectionSettings :key="session.user?.id" />
     </details>
 
     <details class="settings-more">

@@ -416,10 +416,10 @@ onActivated(() => {
         <label>计时类型<select v-model="timerKind"><option value="COUNTDOWN">倒计时</option><option value="STOPWATCH">正计时</option><option value="POMODORO">番茄钟</option></select></label>
         <div v-if="timerKind!=='STOPWATCH'" class="preset"><button v-for="n in [15,25,45,60]" :key="n" type="button" class="secondary" :class="{chosen:minutes===n}" @click="minutes=n">{{ n }} 分钟</button></div>
         <label v-if="timerKind!=='STOPWATCH'">自定义时长（分钟）<input v-model.number="minutes" type="number" required min="1" max="240" /></label>
+        <label v-if="studyMaterials.length">关联学习材料（可选）<select v-model="linkedMaterialId" @change="applyMaterialTarget"><option value="">自由专注（不绑定材料）</option><option v-for="mat in studyMaterials" :key="mat.id" :value="mat.id">{{ mat.title }}{{ mat.course&&mat.course!=='未分类'?' · '+mat.course:'' }}</option></select></label>
         <details class="timer-options">
           <summary>高级选项</summary>
           <div v-if="timerKind==='POMODORO'" class="field-pair"><label>休息分钟<input v-model.number="breaks" required type="number" min="1" max="60" /></label><label>循环轮次<input v-model.number="rounds" required type="number" min="1" max="8" /></label></div>
-          <label v-if="studyMaterials.length">关联学习材料（可选）<select v-model="linkedMaterialId" @change="applyMaterialTarget"><option value="">自由专注（不绑定材料）</option><option v-for="mat in studyMaterials" :key="mat.id" :value="mat.id">{{ mat.title }}{{ mat.course&&mat.course!=='未分类'?' · '+mat.course:'' }}</option></select></label>
           <div class="field-pair"><label>课程标签<input v-model.trim="course" maxlength="80" /></label><label>本次目标<input v-model.trim="objective" maxlength="160" /></label></div>
           <div class="field-pair"><label>计时主题<select v-model="ambient"><option value="OCEAN">潮汐</option><option value="FOREST">森林</option><option value="INK">夜色</option></select></label><label class="checkbox"><input v-model="bell" type="checkbox" @change="bell&&openAudio()" /> 阶段完成铃声</label></div>
           <button type="button" class="secondary" @click="toggleNoise">{{ playing?'关闭白噪声':'播放白噪声' }}</button>
