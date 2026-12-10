@@ -165,6 +165,7 @@ jobs:
       - run: node scripts/test-ai-settings.mjs
       - run: node scripts/test-ai-settings-transport.mjs
       - run: node scripts/test-class-ai-settings.mjs
+      - run: node --test scripts/test-fixture-scope.test.mjs
       - run: node scripts/test-regression.mjs
       - run: node scripts/test-image-lifecycle.mjs
       - run: npm --prefix student-web ci && npm --prefix admin-web ci
