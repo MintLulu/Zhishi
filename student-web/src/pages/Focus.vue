@@ -12,6 +12,7 @@ const stateNames:Record<string,string> = { RUNNING:'进行中', PAUSED:'已暂�
 const eventNames:Record<string,string> = { PAUSE:'主动暂停', RESUME:'继续自习', END:'结束自习', INTERRUPT:'自习中断', INTERRUPT_LEASE:'连接中断', GOAL:'达到目标', BREAK:'开始休息' }
 const item = ref<Study>()
 const history = ref<Study[]>([])
+const ended = ref<Study>()
 const mode = ref<'NORMAL'|'FOCUS'>('FOCUS')
 const minutes=ref(preferences.focusGoal)
 const timerKind=ref<NonNullable<Study['timerKind']>>('COUNTDOWN')
@@ -58,7 +59,12 @@ const running = computed(() => item.value?.state === 'RUNNING' && !localInterrup
 const visibleState = computed(() => localInterrupted.value && item.value?.state === 'RUNNING' ? 'INTERRUPTED' : item.value?.state || '')
 const kind=computed(()=>item.value?.timerKind||timerKind.value)
 const target=computed(()=>kind.value==='STOPWATCH'?24*60*60_000:(item.value?.goal||minutes.value)*60000*(item.value?.currentRound||1))
-const seconds=computed(()=>item.value?.onBreak?Math.ceil(availableRest.value/1000):kind.value==='STOPWATCH'?Math.floor(display.value/1000):Math.max(0,(target.value-Math.floor(display.value/1000)*1000)/1000))
+const seconds=computed(()=>{
+  if(!item.value) return timerKind.value==='STOPWATCH'?0:Math.max(0,Number(minutes.value)||0)*60
+  if(item.value.onBreak) return Math.ceil(availableRest.value/1000)
+  if(kind.value==='STOPWATCH') return Math.floor(display.value/1000)
+  return Math.max(0,(target.value-Math.floor(display.value/1000)*1000)/1000)
+})
 const clock = computed(() => [Math.floor(seconds.value/60),seconds.value%60].map(n=>String(n).padStart(2,'0')).join(':'))
 const progress = computed(()=>item.value && kind.value!=='STOPWATCH' ? Math.min(100,display.value / target.value * 100) : 0)
 const stage = computed(()=>item.value && item.value.mode==='FOCUS' && item.value.state!=='ENDED')
@@ -87,6 +93,10 @@ async function load() {
   } catch(e) { error.value=message(e) }
   finally { loading.value=false }
 }
+async function refreshHistory() {
+  try { history.value=await api<Study[]>('/studies') }
+  catch { /* keep the last known list; the next page load retries */ }
+}
 async function act(work:()=>Promise<void>) {
   busy.value=true; error.value=''
   try { await work() }
@@ -95,6 +105,8 @@ async function act(work:()=>Promise<void>) {
 }
 async function start() {
   await act(async()=>{
+    ended.value=undefined
+    feedback.value=''
     const request={mode:mode.value,goal:minutes.value,timerKind:timerKind.value,courseLabel:course.value,
       objective:objective.value,breakMinutes:breaks.value,rounds:rounds.value,taskId:query.get('task')||''}
     if(creation && Object.entries(request).some(([key,value])=>creation?.[key as keyof typeof request]!==value)) {
@@ -142,8 +154,14 @@ async function send(action:string,reason='') {
           endDialog.value=false
           localStorage.removeItem(storageKey+'.'+id)
           feedback.value='自习记录已保存'
+          ended.value=next
+          history.value=[next,...history.value.filter(row=>row.id!==next.id)]
           stopNoise()
           if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+          item.value=undefined
+          display.value=0
+          emit('minimal',false)
+          void refreshHistory()
         }
       }
     } catch(e) {
@@ -238,9 +256,79 @@ async function saveSummary() {
   })
 }
 async function reset() {
-  item.value=undefined; localInterrupted.value=false; feedback.value=''; summary.value=''; emit('minimal',false)
+  item.value=undefined
+  ended.value=undefined
+  display.value=0
+  availableRest.value=0
+  localInterrupted.value=false
+  feedback.value=''
+  summary.value=''
+  creation=undefined
+  emit('minimal',false)
   history.value=await api<Study[]>('/studies').catch(()=>history.value)
 }
+function reviewEnded() {
+  const record=ended.value
+  if(!record) return
+  set(record)
+  summary.value=record.summary||''
+  ended.value=undefined
+}
+async function openRecord(entry:Study) {
+  await act(async()=>{
+    ended.value=undefined
+    set(await api<Study>('/studies/'+entry.id))
+    summary.value=item.value?.summary||''
+  })
+}
+watch([minutes,timerKind],()=>{ if(!item.value) display.value=0 })
+function shanghaiDay(iso:string) {
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))
+}
+function dayTitle(key:string) {
+  const today=shanghaiDay(new Date().toISOString())
+  const y=new Date(); y.setDate(y.getDate()-1)
+  if(key===today) return '今天'
+  if(key===shanghaiDay(y.toISOString())) return '昨天'
+  const parts=key.split('-')
+  return Number(parts[1])+'月'+Number(parts[2])+'日'
+}
+function formatFocus(ms:number) {
+  const mins=Math.floor(ms/60000)
+  const secs=Math.floor(ms%60000/1000)
+  if(mins>=60) return Math.floor(mins/60)+' 小时 '+(mins%60)+' 分钟'
+  if(mins>0) return mins+' 分钟'
+  return secs+' 秒'
+}
+const openDays=ref<Record<string,boolean>>({})
+function toggleDay(key:string) {
+  openDays.value={...openDays.value,[key]:!openDays.value[key]}
+}
+const groupedHistory=computed(()=>{
+  const groups:{key:string;label:string;totalMs:number;items:Study[]}[]=[]
+  const index=new Map<string,number>()
+  const rows=[...history.value].sort((a,b)=>
+    new Date(b.endedAt||b.updated).getTime()-new Date(a.endedAt||a.updated).getTime())
+  for(const row of rows){
+    const key=shanghaiDay(row.endedAt||row.updated)
+    let slot=index.get(key)
+    if(slot===undefined){
+      slot=groups.length
+      index.set(key,slot)
+      groups.push({key,label:dayTitle(key),totalMs:0,items:[]})
+    }
+    groups[slot].items.push(row)
+    groups[slot].totalMs+=row.confirmedMs||0
+  }
+  groups.sort((a,b)=>b.key.localeCompare(a.key))
+  const max=Math.max(1,...groups.map(group=>group.totalMs))
+  return groups.map(group=>({...group,bar:Math.round(group.totalMs/max*100)}))
+})
+const todaySummary=computed(()=>{
+  const key=shanghaiDay(new Date().toISOString())
+  const rows=history.value.filter(row=>shanghaiDay(row.endedAt||row.updated)===key)
+  return {count:rows.length,totalMs:rows.reduce((sum,row)=>sum+(row.confirmedMs||0),0)}
+})
 function scheduleHeartbeat() {
   clearTimeout(heartbeat)
   if (unmounted || !running.value) return
@@ -291,15 +379,31 @@ onBeforeUnmount(()=>{
       <div class="section-head"><h2>{{ item?.state==='ENDED'?'本次自习':stage?'专注计时':'学习计时' }}</h2><span class="pill" :class="running?'cyan':'blue'">{{ item?.onBreak ? '休息阶段' : stateNames[visibleState] || '待开始' }}</span></div>
       <p v-if="item?.objective||item?.courseLabel" class="muted">{{ [item.courseLabel,item.objective].filter(Boolean).join(' · ') }}</p>
       <div class="timer-stage"><div class="timer-ring" :style="{'--progress':progress+'%'}"><div><Clock3 :size="22" /><strong>{{ clock }}</strong><small>{{ item ? '已确认 '+Math.floor(item.confirmedMs/1000)+' 秒' : '学习目标' }}</small><small v-if="item?.timerKind==='POMODORO'">第 {{ item.currentRound }} / {{ item.rounds }} 轮</small></div></div></div>
-      <form v-if="!item" @submit.prevent="start">
+      <section v-if="!item && ended" class="ended-banner" role="status">
+        <div><strong>本次自习已保存</strong><small>{{ ended.mode==='FOCUS'?'专注':'普通' }} · {{ formatFocus(ended.confirmedMs) }}</small></div>
+        <div class="actions">
+          <button class="secondary" type="button" @click="reviewEnded">查看 / 补写总结</button>
+          <a v-if="ended.eligible" class="secondary" :href="'#circle?study='+ended.id">发布学习成果</a>
+        </div>
+      </section>
+      <form v-if="!item" class="focus-setup" @submit.prevent="start">
+        <div class="mode-tabs" role="tablist" aria-label="自习模式">
+          <button type="button" role="tab" :aria-selected="mode==='NORMAL'" :class="{chosen:mode==='NORMAL'}" @click="mode='NORMAL'"><Timer :size="18" /> 普通模式</button>
+          <button type="button" role="tab" :aria-selected="mode==='FOCUS'" :class="{chosen:mode==='FOCUS'}" @click="mode='FOCUS'"><Focus :size="18" /> 专注模式</button>
+        </div>
+        <p class="muted">{{ mode==='FOCUS'?'专注模式会收起圈子与评论入口，离开标签页需确认后才继续计时。':'普通模式保留学习导航，适合不打断站内浏览。' }}</p>
         <label>计时类型<select v-model="timerKind"><option value="COUNTDOWN">倒计时</option><option value="STOPWATCH">正计时</option><option value="POMODORO">番茄钟</option></select></label>
         <div v-if="timerKind!=='STOPWATCH'" class="preset"><button v-for="n in [15,25,45,60]" :key="n" type="button" class="secondary" :class="{chosen:minutes===n}" @click="minutes=n">{{ n }} 分钟</button></div>
         <label v-if="timerKind!=='STOPWATCH'">自定义时长（分钟）<input v-model.number="minutes" type="number" required min="1" max="240" /></label>
-        <div v-if="timerKind==='POMODORO'" class="field-pair"><label>休息分钟<input v-model.number="breaks" required type="number" min="1" max="60" /></label><label>循环轮次<input v-model.number="rounds" required type="number" min="1" max="8" /></label></div>
-        <label v-if="studyMaterials.length">关联学习材料（可选）<select v-model="linkedMaterialId" @change="applyMaterialTarget"><option value="">自由专注（不绑定材料）</option><option v-for="mat in studyMaterials" :key="mat.id" :value="mat.id">{{ mat.title }}{{ mat.course&&mat.course!=='未分类'?' · '+mat.course:'' }}</option></select></label>
-        <div class="field-pair"><label>课程标签<input v-model.trim="course" maxlength="80" /></label><label>本次目标<input v-model.trim="objective" maxlength="160" /></label></div>
-        <div class="option-grid"><button type="button" class="option" :class="{chosen:mode==='NORMAL'}" @click="mode='NORMAL'"><Timer :size="20" /><strong>普通模式</strong><small>保留学习导航</small></button><button type="button" class="option" :class="{chosen:mode==='FOCUS'}" @click="mode='FOCUS'"><Focus :size="20" /><strong>专注模式</strong><small>收起圈子与评论入口</small></button></div>
-        <button class="primary block" :disabled="busy"><Play :size="17" /> 开始自习</button>
+        <details class="timer-options">
+          <summary>高级选项</summary>
+          <div v-if="timerKind==='POMODORO'" class="field-pair"><label>休息分钟<input v-model.number="breaks" required type="number" min="1" max="60" /></label><label>循环轮次<input v-model.number="rounds" required type="number" min="1" max="8" /></label></div>
+          <label v-if="studyMaterials.length">关联学习材料（可选）<select v-model="linkedMaterialId" @change="applyMaterialTarget"><option value="">自由专注（不绑定材料）</option><option v-for="mat in studyMaterials" :key="mat.id" :value="mat.id">{{ mat.title }}{{ mat.course&&mat.course!=='未分类'?' · '+mat.course:'' }}</option></select></label>
+          <div class="field-pair"><label>课程标签<input v-model.trim="course" maxlength="80" /></label><label>本次目标<input v-model.trim="objective" maxlength="160" /></label></div>
+          <div class="field-pair"><label>计时主题<select v-model="ambient"><option value="OCEAN">潮汐</option><option value="FOREST">森林</option><option value="INK">夜色</option></select></label><label class="checkbox"><input v-model="bell" type="checkbox" @change="bell&&openAudio()" /> 阶段完成铃声</label></div>
+          <button type="button" class="secondary" @click="toggleNoise">{{ playing?'关闭白噪声':'播放白噪声' }}</button>
+        </details>
+        <button class="primary block start-sticky" :disabled="busy"><Play :size="17" /> 开始自习</button>
       </form>
       <template v-else-if="item.state!=='ENDED'">
         <p v-if="visibleState==='INTERRUPTED'" class="muted center">自习已中断，确认继续后重新开始累计。</p>
@@ -323,7 +427,7 @@ onBeforeUnmount(()=>{
         </div>
         <p v-if="!item.eligible" class="muted">{{ item.eligibilityReason || '满足有效时长规则并填写总结后，才能发布成果。' }}</p>
       </template>
-      <details class="timer-options"><summary>声音与沉浸主题</summary><div class="field-pair"><label>计时主题<select v-model="ambient"><option value="OCEAN">潮汐</option><option value="FOREST">森林</option><option value="INK">夜色</option></select></label><label class="checkbox"><input v-model="bell" type="checkbox" @change="bell&&openAudio()" /> 阶段完成铃声</label></div><button class="secondary" @click="toggleNoise">{{ playing?'关闭白噪声':'播放白噪声' }}</button></details>
+      <details v-if="item" class="timer-options"><summary>声音与沉浸主题</summary><div class="field-pair"><label>计时主题<select v-model="ambient"><option value="OCEAN">潮汐</option><option value="FOREST">森林</option><option value="INK">夜色</option></select></label><label class="checkbox"><input v-model="bell" type="checkbox" @change="bell&&openAudio()" /> 阶段完成铃声</label></div><button class="secondary" @click="toggleNoise">{{ playing?'关闭白噪声':'播放白噪声' }}</button></details>
     </section>
     <section v-if="!stage || item?.events?.length" class="panel">
       <div class="section-head"><h2>{{ item ? '本次自习事件' : '近期自习' }}</h2></div>
@@ -331,7 +435,18 @@ onBeforeUnmount(()=>{
       <div v-for="evt in item?.events" :key="evt.seq" class="material-row"><span class="motion-icon cyan"><AlarmClock :size="18" /></span><div><strong>{{ eventNames[evt.action] || evt.action }}</strong><small>{{ dateLabel(evt.created) }} {{ evt.reason }}</small></div></div>
       <template v-if="!item">
         <p v-if="!history.length" class="empty">还没有自习记录。</p>
-        <button v-for="entry in history" :key="entry.id" class="material-row selectable" @click="act(async()=>{set(await api('/studies/'+entry.id));summary=item?.summary||''})"><span class="motion-icon blue"><Timer :size="18" /></span><span><strong>{{ entry.mode==='FOCUS'?'专注自习':'普通自习' }}</strong><small>{{ dateLabel(entry.updated) }} · {{ stateNames[entry.state] }}</small></span></button>
+        <div v-else class="today-summary">
+          <span>今天累计专注</span><strong>{{ formatFocus(todaySummary.totalMs) }}</strong><small>{{ todaySummary.count }} 场</small>
+        </div>
+        <div v-for="group in groupedHistory" :key="group.key" class="day-group">
+          <button type="button" class="day-head" :aria-expanded="!!openDays[group.key]" @click="toggleDay(group.key)">
+            <span><strong>{{ group.label }}</strong><small>当日专注 {{ formatFocus(group.totalMs) }} · {{ group.items.length }} 场</small></span>
+            <span class="day-bar" aria-hidden="true"><i :style="{width:group.bar+'%'}"></i></span>
+          </button>
+          <div v-if="openDays[group.key]" class="day-list">
+            <button v-for="entry in group.items" :key="entry.id" class="material-row selectable" @click="openRecord(entry)"><span class="motion-icon blue"><Timer :size="18" /></span><span><strong>{{ entry.mode==='FOCUS'?'专注自习':'普通自习' }}</strong><small>{{ dateLabel(entry.updated) }} · {{ formatFocus(entry.confirmedMs) }} · {{ stateNames[entry.state] }}</small></span></button>
+          </div>
+        </div>
       </template>
     </section>
   </div>

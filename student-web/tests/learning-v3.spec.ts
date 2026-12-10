@@ -1,14 +1,10 @@
 import { expect,test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, registerAndLogin } from './fixtures'
 
 test('移动端 · V3 知识库到复述和复习',async ({page})=>{
   const unique=Math.random().toString(36).slice(2,9)
   await page.goto('/#home')
-  await page.getByRole('button',{name:'创建账号'}).click()
-  await page.getByLabel('昵称').fill('课程学习者')
-  await page.getByLabel('账号',{exact:true}).fill('library_'+unique)
-  await page.getByLabel('密码',{exact:true}).fill('Learning-v3-2026')
-  await page.getByRole('button',{name:'注册并登录'}).click()
+  await registerAndLogin(page,'library_'+unique,'Learning-v3-2026','课程学习者')
   await joinClass(page)
   await page.getByRole('link',{name:'知识库',exact:true}).click()
   await page.getByRole('button',{name:'新建课程'}).click()
