@@ -1,15 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { joinClass, openLibraryMaterialImport } from './fixtures'
+import { joinClass, openLibraryMaterialImport, registerAndLogin } from './fixtures'
 
 test('第一期工作台 · 可视化知识点确认、双栏自评、薄弱点转闪卡与3D闪卡刷题', async ({ page }) => {
   const run = Math.random().toString(36).slice(2, 9)
   const title = '费曼工作台 ' + run
   await page.goto('/#home')
-  await page.getByRole('button', { name: '创建账号' }).click()
-  await page.getByLabel('昵称').fill('工作台体验者')
-  await page.getByLabel('账号', { exact: true }).fill('bench_' + run)
-  await page.getByLabel('密码', { exact: true }).fill('Workbench-test-2026')
-  await page.getByRole('button', { name: '注册并登录' }).click()
+  await registerAndLogin(page,'bench_' + run,'Workbench-test-2026','工作台体验者')
   await joinClass(page)
 
   const modal = await openLibraryMaterialImport(page, '工作台课程 '+run, '知识点练习')

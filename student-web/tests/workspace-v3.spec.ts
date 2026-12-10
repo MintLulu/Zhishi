@@ -1,12 +1,8 @@
 import { expect,test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, registerAndLogin } from './fixtures'
 test('移动端 · V3 学习计划、报告和主题保存',async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'创建账号'}).click()
-  await page.getByLabel('昵称').fill('学习计划验收')
-  await page.getByLabel('账号',{exact:true}).fill('planner_'+Date.now())
-  await page.getByLabel('密码',{exact:true}).fill('Workspace-ui-2026')
-  await page.getByRole('button',{name:'注册并登录'}).click()
+  await registerAndLogin(page,'planner_'+Date.now(),'Workspace-ui-2026','学习计划验收')
   await joinClass(page)
   const nav=page.getByRole('navigation',{name:'学习导航'})
   await nav.getByRole('link',{name:'学习计划',exact:true}).click()
@@ -22,6 +18,8 @@ test('移动端 · V3 学习计划、报告和主题保存',async({page})=>{
   await page.getByRole('button',{name:'完成 整理概念',exact:true}).click()
   await page.getByRole('button',{name:'完成 周末复述练习',exact:true}).click()
   await nav.getByRole('link',{name:'个人中心',exact:true}).click()
+  await page.getByRole('button',{name:'账号设置',exact:true}).click()
+  await page.locator('details.settings-more').filter({hasText:'学习偏好'}).locator('summary').click()
   await page.getByLabel('主题',{exact:true}).selectOption('DARK')
   await page.getByRole('button',{name:'保存偏好'}).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')

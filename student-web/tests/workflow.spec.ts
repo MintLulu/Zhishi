@@ -1,15 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, joinClass, studentHeaders } from './fixtures'
+import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, joinClass, registerAndLogin, studentHeaders } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
 async function register(page:Page, user:string) {
   await page.goto('/#home')
-  await page.getByRole('button',{name:'创建账号'}).click()
-  await page.getByLabel('昵称').fill('验收学习者')
-  await page.getByLabel('账号',{exact:true}).fill(user)
-  await page.getByLabel('密码',{exact:true}).fill(password)
-  await page.getByRole('button',{name:'注册并登录'}).click()
+  await registerAndLogin(page, user, password)
   const classroom=await joinClass(page)
   await expect(page.getByRole('heading',{name:'验收学习者，开始学习吧'})).toBeVisible()
   return classroom
@@ -141,7 +137,13 @@ test('移动端 · 断网草稿及计时重开恢复', async ({page,context})=>{
   await page.getByRole('button',{name:'确认结束'}).click()
   await expect(page.getByText('自习记录已保存')).toBeVisible()
   await expect(page.getByRole('link',{name:'发布学习成果'})).toBeVisible()
+  // 结束后直接回到设置页，选择时长应立即反映到表盘，而不是停在 00:00。
+  await expect(page.getByRole('button',{name:'开始自习'})).toBeVisible()
+  await page.getByLabel('自定义时长（分钟）').fill('5')
+  await expect(page.locator('.timer-ring strong')).toHaveText('05:00')
+  await expect(page.getByText('今天累计专注')).toBeVisible()
   await page.getByRole('link',{name:'个人中心',exact:true}).click()
+  await page.getByRole('button',{name:'账号设置',exact:true}).click()
   await page.getByRole('textbox',{name:'昵称',exact:true}).fill('新昵称')
   await page.getByRole('button',{name:'保存信息'}).click()
   await expect(page.getByRole('status')).toContainText('个人信息已保存')
