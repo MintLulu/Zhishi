@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, CalendarCheck, Clock3, NotebookPen } from 'lucide-vue-next'
+import { ArrowRight, CalendarCheck, ChevronRight, Clock3, NotebookPen } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api'
 import type { Review } from '../types'
 import PointRecall from '../components/PointRecall.vue'
@@ -8,6 +8,7 @@ import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
 import type { Trajectory } from '../learning/types'
+import type { Plan } from '../workspace'
 import { classifyReviewUrgency } from '../../../packages/web-api/analytics'
 const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
@@ -15,6 +16,7 @@ type Priority='LOW'|'NORMAL'|'HIGH'
 type ArchiveReview = Review & {classId?:string;note?:string;priority?:Priority;intervals?:number[]}
 type WeakPoint = { version:number; pointIndex:number; reviewId?:string; knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
 const items = ref<ArchiveReview[]>([])
+const plan=ref<Plan>()
 type RecallTarget=Pick<Review,'id'|'version'|'title'|'pointIndex'>
 const recalling=ref<RecallTarget>()
 const recallNotice=ref('')
@@ -90,6 +92,11 @@ const dueCount = computed(()=>items.value.filter(item=>item.dueNow).length)
 const pendingCount = computed(()=>items.value.filter(item=>item.state==='PENDING').length)
 const masteredCount = computed(()=>items.value.filter(item=>item.state==='MASTERED').length)
 const todayIso = new Date().toISOString().slice(0, 10)
+const planToday=computed(()=>plan.value?.today||todayIso)
+const planTasks=computed(()=>plan.value?.tasks
+  .filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=planToday.value)
+  .sort((a,b)=>(a.due||'').localeCompare(b.due||'')||(a.priority==='HIGH'?0:1)-(b.priority==='HIGH'?0:1))||[])
+const planTaskRows=computed(()=>planTasks.value.map(task=>({...task,due:task.due||''})))
 const urgency = computed(()=>classifyReviewUrgency(items.value, todayIso))
 const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述',RECALL:'单点复习' }
 const ratingName:Record<string,string> = { UNSURE:'存疑',MISSED:'遗漏',MASTERED:'掌握' }
@@ -104,6 +111,7 @@ async function load() {
   try {
     const reviews=await api<ArchiveReview[]>('/reviews')
     items.value=reviews.filter(item=>!item.classId || item.classId===session.classId)
+    plan.value=await api<Plan>('/learning-plan').catch(()=>undefined)
   }
   catch(e){error.value=message(e)}
   finally {loading.value=false}
@@ -239,6 +247,15 @@ onMounted(async()=>{
     <div><CalendarCheck :size="18" /><strong>{{ masteredCount }}</strong><span>已巩固（{{ urgency.masteryRate }}%）</span></div>
     <div v-if="urgency.total" class="overview-bar" aria-hidden="true"><i :style="{ width: urgency.masteryRate + '%' }"></i></div>
   </section>
+  <section v-if="plan" class="panel plan-due" aria-label="学习计划到期">
+    <div class="section-head"><h2>学习计划到期</h2><a href="#plan" class="link">打开学习计划 <ArrowRight :size="16" /></a></div>
+    <a v-for="task in planTaskRows" :key="task.id" class="material-row" :href="'#plan?task='+task.id">
+      <span class="motion-icon" :class="task.due<planToday?'amber':'blue'"><CalendarCheck :size="17" /></span>
+      <span><strong>{{ task.title }}</strong><small>{{ task.due<planToday?'已逾期':'今天截止' }} · {{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span>
+      <ChevronRight :size="16" />
+    </a>
+    <p v-if="!planTasks.length" class="muted">目前没有到期或逾期的学习计划。</p>
+  </section>
   <section class="panel">
     <div class="section-head"><h2>复习计划</h2></div>
     <div class="segments"><button :class="{chosen:tab==='PENDING'&&!calendarDate}" @click="viewTab('PENDING')">待复习</button><button :class="{chosen:tab==='DUE'&&!calendarDate}" @click="viewTab('DUE')">已到期</button><button :class="{chosen:tab==='MASTERED'&&!calendarDate}" @click="viewTab('MASTERED')">已巩固</button><button :class="{chosen:tab==='EXAM'&&!calendarDate}" @click="viewTab('EXAM')">考前复习</button></div>
@@ -333,6 +350,8 @@ onMounted(async()=>{
 
 <style scoped>
 .weak-points{margin-bottom:1rem}
+.plan-due{margin-bottom:1rem}
+.plan-due .material-row{margin-top:.35rem}
 .weak-points li{overflow-wrap:anywhere}
 .review-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;padding:.75rem;background:linear-gradient(125deg,#123346,#184c56);color:#f1fbff;border-radius:15px;margin-bottom:1rem}
 .review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.48rem .62rem;border-radius:10px;background:#ffffff14}

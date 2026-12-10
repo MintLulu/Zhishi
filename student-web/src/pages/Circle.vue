@@ -20,6 +20,10 @@ const detail=ref<CirclePost>()
 const editing=ref<CirclePost | null>()
 const recordId=ref('')
 const records=ref<{key:string;label:string;suggestedCard:string;suggestedCourse:string}[]>([])
+const publishClassId=ref('')
+const publishClasses=ref<{id:string;name:string}[]>([])
+const classLoading=ref(false)
+const classError=ref('')
 const caption=ref('')
 const sharedCourse=ref('')
 const resultCard=ref('')
@@ -90,12 +94,15 @@ async function compose(post?:CirclePost) {
     requestId=newId()
     recordId.value=records.value.some(row=>row.key===link)?link:''
     const picked=records.value.find(row=>row.key===recordId.value)
+    publishClasses.value=session.classId?[{id:session.classId,name:session.classes.find(item=>item.id===session.classId)?.name||'当前班级'}]:[]
+    publishClassId.value=session.classId||session.classes[0]?.id||''
     caption.value=post?.text||''
     sharedCourse.value=post?.course==='未分类'?'':post?.course||picked?.suggestedCourse||''
     resultCard.value=post?.resultCard||picked?.suggestedCard||''
     tags.value=post?.tags.join('、')||''
     images.value=post?[...post.images]:[]
     editing.value=post||null
+    if(!post&&recordId.value) await loadPublishClasses()
   } catch(e) {error.value=message(e)}
 }
 function applySuggestedCard(force=false) {
@@ -103,6 +110,27 @@ function applySuggestedCard(force=false) {
   if(!picked) return
   if(force || !resultCard.value.trim()) resultCard.value=picked.suggestedCard
   if(!sharedCourse.value.trim() && picked.suggestedCourse) sharedCourse.value=picked.suggestedCourse
+}
+async function loadPublishClasses() {
+  const [kind,id]=recordId.value.split(':')
+  classError.value=''
+  if(!kind||!id){publishClasses.value=[];return}
+  classLoading.value=true
+  try {
+    const targets=kind==='RECITATION'
+      ? await api<{id:string;name:string}[]>('/recitations/'+id+'/share-targets')
+      : session.classId ? [{id:session.classId,name:session.classes.find(item=>item.id===session.classId)?.name||'当前班级'}] : []
+    publishClasses.value=targets
+    if(!targets.some(item=>item.id===publishClassId.value)) publishClassId.value=targets[0]?.id||''
+  } catch(e) {
+    classError.value=message(e)
+    publishClasses.value=[]
+    publishClassId.value=''
+  } finally { classLoading.value=false }
+}
+async function selectRecord() {
+  applySuggestedCard(false)
+  await loadPublishClasses()
 }
 async function act(work:()=>Promise<void>) {
   busy.value=true;modalError.value=''
@@ -113,7 +141,7 @@ async function act(work:()=>Promise<void>) {
 async function save() {
   await act(async()=>{
     const [kind,id]=recordId.value.split(':')
-    const body={id:requestId,kind,recordId:id,classId:session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
+    const body={id:requestId,kind,recordId:id,classId:publishClassId.value||session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
       tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
     const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
     notice.value=editing.value?'成果已更新':'成果已发布'
@@ -233,7 +261,9 @@ onMounted(async()=>{
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
-      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="selectRecord"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">发布到班级<select v-model="publishClassId" required :disabled="classLoading||!recordId"><option value="" disabled>{{ classLoading?'正在读取可发布班级…':'请选择发布班级' }}</option><option v-for="item in publishClasses" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <p v-if="classError" class="error" role="alert">{{ classError }}</p>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
       <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
@@ -242,7 +272,7 @@ onMounted(async()=>{
       <div v-if="images.length" class="upload-grid"><div v-for="id in images" :key="id"><Media :id="id" /><button type="button" class="icon-button" aria-label="移除图片" @click="images=images.filter(image=>image!==id)"><X :size="16" /></button></div></div>
       <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
       <p v-if="modalError" class="error">{{ modalError }}</p>
-      <button class="primary" :disabled="busy||uploading">{{ editing?'保存修改':'确认发布' }}</button>
+      <button class="primary" :disabled="busy||uploading||(!editing&&(!publishClassId||classLoading))">{{ editing?'保存修改':'确认发布' }}</button>
     </form>
     <div v-else class="empty"><BookOpen :size="30" /><p>完成一次复述及自评，或保存一条有效自习记录后即可发布。</p><a class="link" href="#recite">开始复述</a></div>
   </Dialog>

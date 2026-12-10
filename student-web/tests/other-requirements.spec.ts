@@ -1,0 +1,54 @@
+import { expect, test } from '@playwright/test'
+
+test('首页入口、复习到期与圈子发布班级', async ({ page }) => {
+  const user = { id: 'u1', account: 'demo', username: 'demo', displayName: '测试同学', name: '测试同学', role: 'STUDENT', status: 'ACTIVE' }
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: '2026-12-' + String(4 + i).padStart(2, '0'), focusMs: 25 * 60000, reviews: 2 }))
+  const plan = { today: '2026-12-10', tasks: [
+    { id: 't1', title: '今天整理错题', notes: '', kind: 'TASK', priority: 'HIGH', due: '2026-12-10', done: false, completedAt: null, parentId: null, courseId: null, course: null, sourceKind: null, sourceId: null, sourcePost: null, revision: 1, recitationId: null, studyId: null },
+    { id: 't2', title: '补交复述', notes: '', kind: 'TASK', priority: 'NORMAL', due: '2026-12-09', done: false, completedAt: null, parentId: null, courseId: null, course: null, sourceKind: null, sourceId: null, sourcePost: null, revision: 1, recitationId: null, studyId: null },
+  ] }
+  const reviews = [{ id: 'r1', title: '数据结构', version: 1, point: '栈与队列', pointIndex: 0, state: 'PENDING', due: '2026-12-10', dueNow: true, rating: 'UNSURE', classId: 'c1' }]
+  const recitation = { id: 'rec1', title: '本周复述', version: 1, state: 'COMPLETE', updated: '2026-12-10T08:00:00Z', classId: 'c1' }
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('zhishi.student.access', 'test-token')
+    sessionStorage.setItem('zhishi.student.refresh', 'test-refresh')
+    sessionStorage.setItem('zhishi.student.class', 'c1')
+  })
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '')
+    let data: unknown
+    if (path === '/users/me') data = user
+    else if (path === '/classes/mine') data = [{ membershipId: 'm1', class: { id: 'c1', name: '软件工程 1 班' }, memberRole: 'STUDENT', state: 'ACTIVE', joinedAt: '2026-09-01T00:00:00Z' }]
+    else if (path === '/settings') data = { theme: 'SYSTEM', fontSize: 'NORMAL', avatar: 'INITIAL', focusGoal: 25, reviewGoal: 3, reminders: true }
+    else if (path === '/overview') data = { today: '2026-12-10', mastered: 7, pending: 3, recitations: 12 }
+    else if (path === '/overview/activity') data = { mastered: 7, pending: 3, days }
+    else if (path === '/reviews') data = reviews
+    else if (path === '/learning-plan') data = plan
+    else if (path === '/materials') data = { items: [], page: 1, size: 20, total: 0 }
+    else if (path === '/library/courses' || path === '/posts/courses' || path === '/studies' || path === '/posts' || path === '/notices') data = []
+    else if (path === '/recitations') data = [recitation]
+    else if (path === '/recitations/rec1/share-targets') data = [{ id: 'c1', name: '软件工程 1 班' }]
+    else if (path === '/weak-points') data = { items: [], page: 1, size: 20, total: 0 }
+    else if (path === '/circle/settings') data = { likesEnabled: true, commentsEnabled: true, reportsEnabled: true }
+    else data = []
+    await route.fulfill({ json: { code: 'OK', message: 'ok', data } })
+  })
+
+  await page.goto('/#home')
+  await expect(page.getByRole('heading', { name: /测试同学/ })).toBeVisible()
+  await expect(page.locator('a.hero-progress')).toHaveAttribute('href', '#report')
+  await expect(page.locator('.home-tools .quick-card')).toHaveCount(6)
+  await expect(page.getByText('今天截止').first()).toBeVisible()
+
+  await page.locator('.main-nav a[href="#review"]').click()
+  await expect(page.getByRole('heading', { name: '复习中心', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '学习计划到期' })).toBeVisible()
+  await expect(page.locator('.plan-due a[href="#plan?task=t1"]')).toHaveCount(1)
+
+  await page.locator('.main-nav a[href="#circle"]').click()
+  await page.getByRole('button', { name: '发布成果' }).click()
+  await page.getByLabel('关联有效记录').selectOption('RECITATION:rec1')
+  await expect(page.getByLabel('发布到班级')).toHaveValue('c1')
+  await expect(page.locator('option[value="c1"]').last()).toHaveText('软件工程 1 班')
+})
