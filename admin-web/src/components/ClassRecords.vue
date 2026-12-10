@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, dateLabel, message, newId, session, type Page } from '../api/client'
+import { api, currentClassDisabled, dateLabel, message, newId, session, type Page } from '../api/client'
 import Dialog from './Dialog.vue'
 import type { Material } from '../types'
 
@@ -74,6 +74,7 @@ const cockpitStats = computed(() => {
 })
 
 function prepareRemedy() {
+  if (currentClassDisabled.value) return
   if (!weakLeaders.value.length || !materialId.value || archivedMaterial.value) return
   const title =
     versions.value.find(item => item.versionId === versionId.value)?.title ||
@@ -110,6 +111,7 @@ function prepareRemedy() {
 }
 
 async function publishRemedy() {
+  if (currentClassDisabled.value) return
   if (!remedy.value || publishing.value) return
   publishing.value = true
   publishError.value = ''
@@ -267,7 +269,7 @@ onMounted(load)
         </div>
       </section>
       <section v-if="weakLeaders.length" class="panel weak-leaders-box" aria-label="全班高频卡壳 Top 3">
-        <div class="section-head"><h2>全班高频卡壳 Top 3</h2><button class="primary" :disabled="archivedMaterial" @click="prepareRemedy">一键发布定向巩固任务</button></div>
+        <div class="section-head"><h2>全班高频卡壳 Top 3</h2><button v-if="!currentClassDisabled" class="primary" :disabled="archivedMaterial" @click="prepareRemedy">一键发布定向巩固任务</button></div>
         <p v-if="archivedMaterial" class="muted">此材料已归档，恢复材料后可发布定向巩固任务。</p>
         <div v-for="point in weakLeaders" :key="point.knowledgePointId" class="progress-row">
           <span>{{ point.pointText }}</span><strong>{{ weakRate(point) }}%</strong>

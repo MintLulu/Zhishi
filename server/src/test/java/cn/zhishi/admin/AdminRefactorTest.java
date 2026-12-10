@@ -51,7 +51,7 @@ class AdminRefactorTest {
     @Test
     void teacherClassesAndAssignmentsUseClassMembershipAsSingleSource() {
         when(db.row(contains("role='TEACHER'"), eq(TEACHER_ID))).thenReturn(Map.of("id", TEACHER_ID));
-        when(db.row(contains("FROM school_class"), eq(CLASS_ID))).thenReturn(Map.of("id", CLASS_ID));
+        when(db.row(contains("FROM school_class"), eq(CLASS_ID))).thenReturn(Map.of("id", CLASS_ID, "status", "ACTIVE"));
 
         admin.assignClasses(TEACHER_ID, Map.of("classIds", List.of(CLASS_ID)));
 
@@ -103,7 +103,7 @@ class AdminRefactorTest {
         verify(db).run("UPDATE class_membership SET state='REMOVED' WHERE user_id=? AND state='ACTIVE'", STUDENT_ID);
 
         when(db.row(contains("FROM school_class"), eq(CLASS_ID)))
-            .thenReturn(Map.of("id", CLASS_ID, "name", "旧班级"));
+            .thenReturn(Map.of("id", CLASS_ID, "name", "旧班级", "status", "ACTIVE"));
         admin.deleteClass(CLASS_ID, "结课归档");
         verify(db).run("UPDATE school_class SET status='DELETED',join_policy='CLOSED' WHERE id=?", CLASS_ID);
         verify(db).run("UPDATE class_membership SET state='REMOVED' WHERE class_id=? AND state='ACTIVE'", CLASS_ID);

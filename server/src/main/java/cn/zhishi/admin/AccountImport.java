@@ -114,10 +114,14 @@ public class AccountImport {
             return transactions.execute(status -> {
                 List<String> resolvedClassIds = new ArrayList<>();
                 for (String code : classCodes) {
-                    var found = db.find("SELECT id FROM school_class WHERE class_code=? AND status<>'DELETED'", code);
+                    var found = db.find("SELECT id,status FROM school_class WHERE class_code=? AND status<>'DELETED' FOR UPDATE", code);
                     if (found.isEmpty()) {
                         status.setRollbackOnly();
                         return itemResult(rowNo, account, displayName, classCodes, false, "班级编号不存在：" + code);
+                    }
+                    if (!"ACTIVE".equals(found.get().get("status"))) {
+                        status.setRollbackOnly();
+                        return itemResult(rowNo, account, displayName, classCodes, false, "班级已禁用，不能新增成员：" + code);
                     }
                     String cid = "" + found.get().get("id");
                     if (!resolvedClassIds.contains(cid)) resolvedClassIds.add(cid);
