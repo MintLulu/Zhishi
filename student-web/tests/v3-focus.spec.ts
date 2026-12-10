@@ -1,13 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { joinClass } from './fixtures'
+import { joinClass, registerAndLogin } from './fixtures'
 
 test('专注计时在退出全屏和缩放后持续确认', async ({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'创建账号'}).click()
-  await page.getByLabel('昵称').fill('全屏验收')
-  await page.getByLabel('账号',{exact:true}).fill('full_'+Date.now())
-  await page.getByLabel('密码',{exact:true}).fill('Fullscreen-test-2026')
-  await page.getByRole('button',{name:'注册并登录'}).click()
+  await registerAndLogin(page,'full_'+Date.now(),'Fullscreen-test-2026','全屏验收')
   await joinClass(page)
   await page.getByRole('navigation').getByRole('link',{name:'自习专注',exact:true}).click()
   await page.getByRole('button',{name:'开始自习',exact:true}).click()

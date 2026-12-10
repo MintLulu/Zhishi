@@ -61,7 +61,7 @@ Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/health'
 
 `DEMO_JOIN_CODE`、`DEMO_ADMIN_ACCOUNT`、`DEMO_ADMIN_PASSWORD` 默认均为空。显式设置班级码才创建开放的“软件工程演示班”；显式设置管理员账号与密码才创建 ADMIN。已有同名账号不会被升级或重置密码。此初始化不创建教师账号、教师班级关系或第二个测试班级。
 
-公开注册仅创建 STUDENT，提交 `account`、`displayName`、`password` 到 `/api/v1/auth/register`；不能通过注册指定角色。登录使用 `/api/v1/auth/login`，后续请求携带 `Authorization: Bearer <accessToken>`。学生通过 `/api/v1/classes/join` 提交 `joinCode` 入班，班级业务请求显式携带 `X-Class-Id: <班级ID>`；未指定时服务尝试使用第一个可访问班级。管理端允许 TEACHER/ADMIN；教师还需要有效的班级成员关系。个人资料与改密分别见 `/profile` 与 `/auth/password`。
+公开注册仅创建 STUDENT，提交 `account`、`displayName`、`password` 到 `/api/v1/auth/register`；不能通过注册指定角色。注册响应仍返回 TokenPair 以兼容既有 API 客户端，但学生 Web 注册后不自动登录，会撤销本次会话并回到登录页。登录使用 `/api/v1/auth/login`，后续请求携带 `Authorization: Bearer <accessToken>`。学生通过 `/api/v1/classes/join` 提交 `joinCode` 入班，班级业务请求显式携带 `X-Class-Id: <班级ID>`；未指定时服务尝试使用第一个可访问班级。管理端允许 TEACHER/ADMIN；教师还需要有效的班级成员关系。个人资料与改密分别见 `/profile` 与 `/auth/password`。
 
 材料与版本、知识点、复述、自评、薄弱点、复习是主要学习链路。AUTO 使用本地规则提取知识点，成功后进入待人工确认状态；确认非空知识点到 READY 后才能开始复述。提取失败可人工修订，AUTO 无需开启 AI。认知 Diff 对比表达结构和关键词变化，追问围绕复述及自评生成并保存回答；外部 AI 只是可选建议，见[学生个人 AI、班级共享与 Dify 部署](学生个人AI与Dify.md)。
 

@@ -106,7 +106,9 @@ paths:
                 password:
                   type: string
                   minLength: 8
-                  maxLength: 128
+                  maxLength: 72
+                  pattern: '^[0-9A-Za-z!?+\-*/.^]+$'
+                  description: 至少 8 个字符、UTF-8 编码最多 72 字节，只能包含数字、大小写字母和 ! ? - + * / . ^；不得等于默认密码 12345678。
                   format: password
       responses:
         '201':
@@ -228,7 +230,7 @@ paths:
         '500':
           $ref: '#/components/responses/Error500'
       operationId: postauth_login
-      description: 公开接口。注册固定创建 STUDENT；认证相关接口受服务端限流。
+      description: 公开接口。账号或密码错误统一返回 401 INVALID_CREDENTIALS；账号停用且密码正确时返回 401 ACCOUNT_DISABLED。认证相关接口受服务端限流。
       parameters:
       - name: X-Request-Id
         in: header

@@ -27,6 +27,17 @@ export async function joinClass(page: Page) {
   await expect(page.getByRole('navigation', {name: '学习导航'})).toBeVisible()
   return data.class
 }
+/** 学生 Web 注册后不自动登录：先断言回登录页提示，再用同一密码登录。 */
+export async function registerAndLogin(page: Page, account: string, password: string, nickname = '验收学习者') {
+  await page.getByRole('button', {name: '创建账号'}).click()
+  await page.getByLabel('昵称').fill(nickname)
+  await page.getByLabel('账号', {exact: true}).fill(account)
+  await page.getByLabel('密码', {exact: true}).fill(password)
+  await page.getByRole('button', {name: '注册', exact: true}).click()
+  await expect(page.getByText('注册成功，请登录')).toBeVisible()
+  await page.getByLabel('密码', {exact: true}).fill(password)
+  await page.getByRole('button', {name: '登录', exact: true}).click()
+}
 export async function openLibraryMaterialImport(page: Page, courseTitle: string, chapterTitle: string) {
   await page.getByRole('link', {name:'知识库', exact:true}).click()
   await page.getByRole('button', {name:'新建课程'}).click()

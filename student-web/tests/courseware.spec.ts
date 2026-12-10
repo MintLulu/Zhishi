@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { zipSync, strToU8 } from 'fflate'
-import { adminLogin, joinClass, openLibraryMaterialImport } from './fixtures'
+import { adminLogin, joinClass, openLibraryMaterialImport, registerAndLogin } from './fixtures'
 
 function docx() {
   return Buffer.from(zipSync({
@@ -34,11 +34,7 @@ function pdf(pages = 1, blank = false) {
 
 test('课件导入 · 学生 DOCX 直通 AUTO 并确认，TXT 重选与异步隔离', async ({page}) => {
   await page.goto('/#home')
-  await page.getByRole('button',{name:'创建账号'}).click()
-  await page.getByLabel('昵称',{exact:true}).fill('课件验收')
-  await page.getByLabel('账号',{exact:true}).fill('courseware_'+Math.random().toString(36).slice(2,10))
-  await page.getByLabel('密码',{exact:true}).fill('Courseware-test-2026')
-  await page.getByRole('button',{name:'注册并登录'}).click()
+  await registerAndLogin(page,'courseware_'+Math.random().toString(36).slice(2,10),'Courseware-test-2026','课件验收')
   await joinClass(page)
   const modal=await openLibraryMaterialImport(page,'课件验收课程','课件导入')
   const upload=modal.locator('input[type=file]')
