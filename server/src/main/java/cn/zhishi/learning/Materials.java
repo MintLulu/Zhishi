@@ -73,11 +73,11 @@ public class Materials {
         if (!management) {
             filter.append(" AND m.state=? ");
             arguments.add(archived ? "ARCHIVED" : "ACTIVE");
-            if ("STUDENT".equals(current().role())) {
-                filter.append(archived ? " AND m.created_by=? " : " AND (m.created_by=? OR m.visibility='CLASS' OR m.class_shared) ");
+            // Class lists contain only materials shared with that class; personal lists remain owner-scoped.
+            if (classId != null) filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
+            if ("STUDENT".equals(current().role()) && archived) {
+                filter.append(" AND m.created_by=? ");
                 arguments.add(current().id());
-            } else {
-                filter.append(" AND (m.visibility='CLASS' OR m.class_shared) ");
             }
         }
         if (sourceType != null && !sourceType.isBlank()) {
