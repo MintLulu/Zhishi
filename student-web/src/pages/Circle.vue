@@ -295,7 +295,7 @@ onMounted(async()=>{
       <template v-if="detail.mine">
         <span v-if="detail.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
         <button v-else class="link" @click="setVisibility(detail.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ detail.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
-        <button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button>
+        <button v-if="detail.state!=='HIDDEN'" class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button>
       </template>
       <button v-else-if="publishingOpen && settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
     </div>
