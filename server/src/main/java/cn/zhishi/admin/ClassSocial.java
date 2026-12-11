@@ -80,7 +80,7 @@ public class ClassSocial {
             state,reason,viewer().id(),id);
         audit("REPORT_"+state,id,reason);
         notices.report((String)report.get("reporter_id"),id,reason);
-        if (!Objects.equals(report.get("publisher_id"),report.get("reporter_id")))
+        if (!"HIDDEN".equals(state) && !Objects.equals(report.get("publisher_id"),report.get("reporter_id")))
             notices.report((String)report.get("publisher_id"),id,reason);
         return ok();
     }

@@ -14,9 +14,12 @@ public class Notices {
     private static final String VISIBLE = """
         SELECT n.id,n.kind,
           CASE n.kind WHEN 'COMMENT' THEN '你的成果收到评论'
-            WHEN 'REPLY' THEN '你的评论收到回复' ELSE '举报已处理' END AS title,
+            WHEN 'REPLY' THEN '你的评论收到回复'
+            WHEN 'MODERATION' THEN CASE WHEN n.comment_id IS NULL THEN '你的成果已被下架' ELSE '你的评论已被下架' END
+            ELSE '举报已处理' END AS title,
           CASE n.kind WHEN 'REPORT_RESULT' THEN
             COALESCE(NULLIF(n.body,''), CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' WHEN 'DELETED' THEN '相关内容已删除' ELSE '老师已处理该举报' END)
+            WHEN 'MODERATION' THEN NULLIF(n.body,'')
           ELSE NULL END AS body,
           n.created_at AS created,n.post_id AS postId,n.comment_id AS commentId
         FROM notices n
@@ -25,6 +28,7 @@ public class Notices {
         LEFT JOIN post_reports r ON r.id=n.report_id
         WHERE n.recipient_id=? AND (
           (n.kind='REPORT_RESULT' AND (r.reporter_id=n.recipient_id OR r.publisher_id=n.recipient_id) AND r.state<>'PENDING')
+          OR (n.kind='MODERATION' AND p.class_id=?)
           OR (p.class_id=? AND %s AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked)
         )
         UNION ALL
@@ -39,7 +43,7 @@ public class Notices {
         var rows=db.list("SELECT v.*,r.notice_id IS NOT NULL AS readFlag FROM ("+VISIBLE+"""
             ) v LEFT JOIN notice_reads r ON r.notice_id=v.id AND r.user_id=?
             ORDER BY v.created DESC,v.id DESC LIMIT 100
-            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().id());
+            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),viewer().id());
         for (var row : rows) {
             Object flag=row.remove("readFlag");
             row.put("read",flag instanceof Number number ? number.intValue()!=0 : Boolean.TRUE.equals(flag));
@@ -50,7 +54,7 @@ public class Notices {
     @PutMapping("/{id}/read") @Transactional
     public Object read(@PathVariable String id) {
         db.row("SELECT v.id FROM ("+VISIBLE+") v WHERE v.id=?",
-            viewer().id(),viewer().cohort(),viewer().cohort(),id);
+            viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),id);
         String account=viewer().id();
         db.run("""
             INSERT INTO notice_reads(user_id,notice_id) VALUES(?,?)
@@ -71,5 +75,12 @@ public class Notices {
             INSERT INTO notices(id,recipient_id,kind,report_id,title,body) VALUES(?,?,'REPORT_RESULT',?,'举报处理结果',?)
             ON DUPLICATE KEY UPDATE body=VALUES(body),title=VALUES(title)
             """,uuid(),recipient,report,reason);
+    }
+
+    public void moderation(String recipient,String post,String comment,String reason) {
+        if (recipient == null || recipient.isBlank() || viewer().id().equals(recipient)) return;
+        String title = comment == null ? "你的成果已被下架" : "你的评论已被下架";
+        db.run("INSERT INTO notices(id,recipient_id,kind,post_id,comment_id,title,body) VALUES(?,?,'MODERATION',?,?,?,?)",
+            uuid(),recipient,post,comment,title,reason == null ? "" : reason);
     }
 }

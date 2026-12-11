@@ -440,12 +440,13 @@ public class Circle {
     public Object hidePost(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String reason=str(input,"reason",500,true);
         var row=db.row("""
-            SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
+            SELECT owner_id AS ownerId,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
             FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' AND (visibility='PUBLIC' OR visibility_locked) FOR UPDATE
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("POST_HIDE",id,reason);
+        notices.moderation((String)row.get("ownerId"),id,null,reason);
         return ok();
     }
     @PostMapping("/admin/posts/{id}/restore") @Transactional
@@ -471,13 +472,14 @@ public class Circle {
         var post=db.row("SELECT post_id FROM comments WHERE id=?",id).get("post_id");
         db.row("SELECT id FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' FOR UPDATE",post,viewer().cohort());
         var row=db.row("""
-            SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
+            SELECT owner_id AS ownerId,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
             FROM comments WHERE id=? AND post_id=? AND (visibility='PUBLIC' OR visibility_locked) FOR UPDATE
             """,id,post);
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("COMMENT_HIDE",id,reason);
+        notices.moderation((String)row.get("ownerId"),(String)post,id,reason);
         return ok();
     }
     @PostMapping("/admin/comments/{id}/restore") @Transactional

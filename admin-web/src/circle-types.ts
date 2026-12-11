@@ -18,7 +18,7 @@ export type CirclePost = Omit<Post,'comments'> & {
 export type CircleSettings = { likesEnabled:boolean; commentsEnabled:boolean; reportsEnabled:boolean; publishEnabled:boolean }
 export type CircleNotice = {
   id:string
-  kind:'ANNOUNCEMENT'|'COMMENT'|'REPLY'|'REPORT_RESULT'
+  kind:'ANNOUNCEMENT'|'COMMENT'|'REPLY'|'REPORT_RESULT'|'MODERATION'
   title:string
   body:string|null
   created:string
