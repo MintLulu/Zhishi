@@ -27,13 +27,14 @@ public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/auth/login","/api/v1/auth/register","/api/v1/classes/join","/api/v1/images");
+        registry.addInterceptor(this).addPathPatterns(
+            "/api/v1/auth/login","/api/v1/auth/register","/api/v1/auth/password-setup","/api/v1/classes/join","/api/v1/images");
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) {
         if (!"POST".equals(request.getMethod())) return true;
-        if (allow(clientAddress(request)+":"+request.getRequestURI())) return true;
+        if (allow(clientAddress(request)+":"+RequestPaths.withinContext(request))) return true;
         response.setHeader("Retry-After","60");
         throw new ApiSupport.ApiProblem(429,"TOO_MANY_REQUESTS","请求次数过多，请稍后再试");
     }

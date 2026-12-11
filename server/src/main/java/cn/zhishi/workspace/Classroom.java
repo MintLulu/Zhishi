@@ -77,6 +77,6 @@ public class Classroom {
         return ok();
     }
     private void audit(String action,String subject,String reason){
-        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",viewer().id(),action,subject,reason,viewer().cohort());
+        db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,?,?,?,?,'SUCCESS')",viewer().id(),action,"ASSIGNMENT",subject,reason,viewer().cohort());
     }
 }

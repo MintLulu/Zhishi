@@ -1,5 +1,6 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.CredentialsIssuer;
 import cn.zhishi.account.CurrentUser;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.ApiSupport.ApiProblem;
@@ -13,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -28,14 +28,14 @@ class AdminRefactorTest {
     private final Store db = mock(Store.class);
     private final ClassScope scope = mock(ClassScope.class);
     private final Materials materials = mock(Materials.class);
-    private final PasswordEncoder passwords = mock(PasswordEncoder.class);
-    private final Admin admin = new Admin(db, scope, materials, passwords);
+    private final CredentialsIssuer credentials = mock(CredentialsIssuer.class);
+    private final Admin admin = new Admin(db, scope, materials, credentials);
     private final Classroom classroom = new Classroom(db);
 
     @BeforeEach
     void asAdmin() {
         auth("admin-1", "ADMIN");
-        when(passwords.encode(anyString())).thenReturn("encoded");
+        when(credentials.issue()).thenReturn(new CredentialsIssuer.Issued("setup-token", "hash", "digest"));
     }
 
     @AfterEach

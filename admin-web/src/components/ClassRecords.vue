@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, currentClassDisabled, dateLabel, message, newId, session, type Page } from '../api/client'
+import { api, dateLabel, message, session, type Page } from '../api/client'
 import Dialog from './Dialog.vue'
 import type { Material } from '../types'
 
 type Member = { id: string; account: string; displayName: string; role: string; status: string; joinedAt: string }
-type Progress = { knowledgePointId: string; pointText: string; mastered: number; missed: number; unsure: number; assessed: number }
+type Progress = { knowledgePointId: string; pointText: string; studentCount: number; mastered: number; missed: number; unsure: number; assessed: number; unassessed: number; lastAssessedAt?: string }
 type MaterialVersion = { versionId: string; version: number; title: string }
 type MatrixPoint = { knowledgePointId: string; pointText: string; positionNo: number }
 type MatrixStudent = {
@@ -16,7 +16,9 @@ type MatrixStudent = {
   unsure: number
   missed: number
   assessed: number
+  unassessed: number
   ratings: Record<string, 'MASTERED' | 'UNSURE' | 'MISSED' | undefined>
+  assessmentTimes: Record<string, string | null | undefined>
 }
 const roleNames: Record<string, string> = { STUDENT: '学生', TEACHER: '教师', ADMIN: '管理员' }
 const ratingLabels: Record<string, string> = { MASTERED: '已掌握', UNSURE: '存疑', MISSED: '遗漏' }
@@ -58,73 +60,16 @@ const weakLeaders = computed(() =>
     )
     .slice(0, 3),
 )
-const archivedMaterial = computed(() => !!materials.value.find(item => item.id === materialId.value)?.archived)
-const remedy = ref<{ id: string; title: string; notes: string; due: string; materialId: string }>()
-const publishing = ref(false)
-const publishError = ref('')
-const publishNotice = ref('')
-const weakRate = (point: Progress) => Math.round(((point.missed + point.unsure) / point.assessed) * 100)
-const masteryRate = (point: Progress) => (point.assessed ? Math.round((point.mastered / point.assessed) * 100) : 0)
+const weakRate = (point: Progress) => Math.round(((point.missed + point.unsure) / Math.max(1, point.studentCount)) * 100)
+const masteryRate = (point: Progress) => (point.studentCount ? Math.round((point.mastered / point.studentCount) * 100) : 0)
 const cockpitStats = computed(() => {
   const totalAssessed = progress.value.reduce((s, p) => s + p.assessed, 0)
   const totalMastered = progress.value.reduce((s, p) => s + p.mastered, 0)
-  const weakPointsCount = progress.value.filter(p => p.assessed > 0 && p.missed + p.unsure > 0).length
-  const avgMastery = totalAssessed ? Math.round((totalMastered / totalAssessed) * 100) : 0
-  return { totalAssessed, totalMastered, weakPointsCount, avgMastery }
+  const totalStudents = progress.value[0]?.studentCount || 0
+  const weakPointsCount = progress.value.filter(p => p.missed + p.unsure > 0).length
+  const avgMastery = totalStudents && progress.value.length ? Math.round((totalMastered / (totalStudents * progress.value.length)) * 100) : 0
+  return { totalAssessed, totalMastered, totalStudents, weakPointsCount, avgMastery }
 })
-
-function prepareRemedy() {
-  if (currentClassDisabled.value) return
-  if (!weakLeaders.value.length || !materialId.value || archivedMaterial.value) return
-  const title =
-    versions.value.find(item => item.versionId === versionId.value)?.title ||
-    materials.value.find(item => item.id === materialId.value)?.title ||
-    '班级材料'
-  const due = new Date()
-  due.setDate(due.getDate() + 3)
-  const date = [due.getFullYear(), String(due.getMonth() + 1).padStart(2, '0'), String(due.getDate()).padStart(2, '0')].join('-')
-  remedy.value = {
-    id: newId(),
-    title: ('定向巩固 · ' + title).slice(0, 140),
-    notes: weakLeaders.value
-      .map(
-        (point, index) =>
-          index +
-          1 +
-          '. ' +
-          point.pointText.slice(0, 220) +
-          '（薄弱 ' +
-          (point.missed + point.unsure) +
-          ' 人 / 已评 ' +
-          point.assessed +
-          ' 人，薄弱率 ' +
-          weakRate(point) +
-          '%）',
-      )
-      .join('\n')
-      .slice(0, 1000),
-    due: date,
-    materialId: materialId.value,
-  }
-  publishError.value = ''
-  publishNotice.value = ''
-}
-
-async function publishRemedy() {
-  if (currentClassDisabled.value) return
-  if (!remedy.value || publishing.value) return
-  publishing.value = true
-  publishError.value = ''
-  try {
-    await api('/admin/assignments', 'POST', remedy.value)
-    remedy.value = undefined
-    publishNotice.value = '定向巩固任务已发布，学生可在学习计划中加入任务。'
-  } catch (cause) {
-    publishError.value = message(cause)
-  } finally {
-    publishing.value = false
-  }
-}
 
 async function openDetails() {
   if (!versionId.value) return
@@ -161,7 +106,6 @@ async function run(work: (request: number) => Promise<void>) {
 
 function selectVersion() {
   progress.value = []
-  publishNotice.value = ''
   if (!versionId.value) {
     requestVersion++
     loading.value = false
@@ -177,7 +121,6 @@ function selectMaterial() {
   versions.value = []
   versionId.value = ''
   progress.value = []
-  publishNotice.value = ''
   if (!materialId.value) {
     requestVersion++
     loading.value = false
@@ -269,11 +212,10 @@ onMounted(load)
         </div>
       </section>
       <section v-if="weakLeaders.length" class="panel weak-leaders-box" aria-label="全班高频卡壳 Top 3">
-        <div class="section-head"><h2>全班高频卡壳 Top 3</h2><button v-if="!currentClassDisabled" class="primary" :disabled="archivedMaterial" @click="prepareRemedy">一键发布定向巩固任务</button></div>
-        <p v-if="archivedMaterial" class="muted">此材料已归档，恢复材料后可发布定向巩固任务。</p>
+        <div class="section-head"><h2>全班高频卡壳 Top 3</h2><span class="muted">只读分析</span></div>
         <div v-for="point in weakLeaders" :key="point.knowledgePointId" class="progress-row">
           <span>{{ point.pointText }}</span><strong>{{ weakRate(point) }}%</strong>
-          <small class="muted">薄弱 {{ point.missed + point.unsure }} 人 / 已评 {{ point.assessed }} 人</small>
+          <small class="muted">薄弱 {{ point.missed + point.unsure }} 人 / 全班 {{ point.studentCount }} 人</small>
         </div>
       </section>
       <section v-if="progress.length" class="cockpit-bars" aria-label="知识点掌握度堆叠分布">
@@ -288,39 +230,28 @@ onMounted(load)
         <div v-for="point in progress" :key="'bar-' + point.knowledgePointId" class="stacked-item">
           <div class="stacked-head">
             <span class="stacked-name">{{ point.pointText }}</span>
-            <small class="muted">{{ point.assessed ? masteryRate(point) + '% 掌握 · ' + point.assessed + ' 人已评' : '暂无自评' }}</small>
+            <small class="muted">{{ point.studentCount ? masteryRate(point) + '% 掌握 · 未评 ' + point.unassessed + ' 人' : '暂无学生' }}</small>
           </div>
           <div class="stacked-track" aria-hidden="true">
-            <i class="seg-m" :style="{ width: (point.assessed ? (point.mastered / point.assessed) * 100 : 0) + '%' }"></i>
+            <i class="seg-m" :style="{ width: (point.studentCount ? (point.mastered / point.studentCount) * 100 : 0) + '%' }"></i>
             <i class="seg-u" :style="{ width: (point.assessed ? (point.unsure / point.assessed) * 100 : 0) + '%' }"></i>
             <i class="seg-x" :style="{ width: (point.assessed ? (point.missed / point.assessed) * 100 : 0) + '%' }"></i>
           </div>
         </div>
       </section>
-      <p v-if="publishNotice" class="notice" role="status">{{ publishNotice }}</p>
       <p v-if="!progress.length" class="empty">{{ versionId ? '该版本暂无知识点自评数据' : '请选择要查看的材料版本' }}</p>
       <table v-else>
-        <thead><tr><th scope="col">知识点</th><th scope="col">已掌握</th><th scope="col">遗漏</th><th scope="col">存疑</th><th scope="col">已评人数</th></tr></thead>
-        <tbody><tr v-for="point in progress" :key="point.knowledgePointId"><th scope="row">{{ point.pointText }}</th><td>{{ point.mastered }}</td><td>{{ point.missed }}</td><td>{{ point.unsure }}</td><td>{{ point.assessed }}</td></tr></tbody>
+        <thead><tr><th scope="col">知识点</th><th scope="col">已掌握</th><th scope="col">遗漏</th><th scope="col">存疑</th><th scope="col">未评估</th><th scope="col">全班人数</th></tr></thead>
+        <tbody><tr v-for="point in progress" :key="point.knowledgePointId"><th scope="row">{{ point.pointText }}</th><td>{{ point.mastered }}</td><td>{{ point.missed }}</td><td>{{ point.unsure }}</td><td>{{ point.unassessed }}</td><td>{{ point.studentCount }}</td></tr></tbody>
       </table>
     </template>
   </section>
-
-  <Dialog v-if="remedy" title="发布定向巩固任务" @close="!publishing && (remedy = undefined)">
-    <form @submit.prevent="publishRemedy">
-      <label>任务标题<input v-model.trim="remedy.title" maxlength="140" required :disabled="publishing" /></label>
-      <label>巩固说明<textarea v-model.trim="remedy.notes" maxlength="1000" rows="5" :disabled="publishing"></textarea></label>
-      <label>截止日期<input v-model="remedy.due" type="date" required min="2000-01-01" max="2100-12-31" :disabled="publishing" /></label>
-      <p v-if="publishError" class="error" role="alert">{{ publishError }}</p>
-      <button class="primary" :disabled="publishing">{{ publishing ? '发布中…' : '确认发布任务' }}</button>
-    </form>
-  </Dialog>
 
   <Dialog v-if="detailOpen" title="学生知识点掌握明细" wide @close="detailOpen = false">
     <p class="muted" style="margin-bottom: 10px">仅展示各学生最近一次已完成复述的自评等级，不展示学生私有复述正文与草稿。</p>
     <p v-if="detailError" class="error" role="alert">{{ detailError }}</p>
     <p v-else-if="detailLoading" class="empty" role="status">正在加载学生掌握明细…</p>
-    <p v-else-if="!detailStudents.length" class="empty">本班暂无活跃学生。</p>
+    <p v-else-if="!detailStudents.length" class="empty">本班暂无有效学生成员。</p>
     <div v-else class="matrix-wrap">
       <table class="matrix-table">
         <thead>
@@ -335,9 +266,9 @@ onMounted(load)
             <th scope="row">{{ stu.displayName }}<small class="muted">（{{ stu.account }}）</small></th>
             <td>{{ stu.mastered }} / {{ stu.unsure }} / {{ stu.missed }}</td>
             <td v-for="pt in detailPoints" :key="pt.knowledgePointId">
-              <span class="rating-chip" :class="(stu.ratings[pt.knowledgePointId] || 'NONE').toLowerCase()">
+              <span class="rating-chip" :class="(stu.ratings[pt.knowledgePointId] || 'NONE').toLowerCase()" :title="stu.assessmentTimes[pt.knowledgePointId] ? dateLabel(stu.assessmentTimes[pt.knowledgePointId]!) : '暂无评估时间'">
                 {{ stu.ratings[pt.knowledgePointId] ? ratingLabels[stu.ratings[pt.knowledgePointId]!] : '未评' }}
-              </span>
+              </span><small v-if="stu.assessmentTimes[pt.knowledgePointId]" class="muted matrix-time">{{ dateLabel(stu.assessmentTimes[pt.knowledgePointId]!) }}</small>
             </td>
           </tr>
         </tbody>

@@ -1,13 +1,15 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.CredentialsIssuer;
+import cn.zhishi.account.DisplayNames;
 import cn.zhishi.account.PasswordResetAuth;
 import cn.zhishi.account.Tokens;
 import cn.zhishi.classes.ClassScope;
+import cn.zhishi.classes.JoinCodes;
 import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.common.Store;
 import cn.zhishi.learning.Materials;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -17,7 +19,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import static cn.zhishi.account.Security.viewer;
@@ -31,17 +32,24 @@ public class Admin {
         FROM class_membership m JOIN app_user a ON a.id=m.user_id
         WHERE m.class_id=? AND m.state='ACTIVE' AND a.status<>'DELETED'
         """;
-    private static final String RESET_PASSWORD = "12345678";
     private final Store db;
     private final ClassScope scope;
     private final Materials materials;
-    private final PasswordEncoder passwords;
+    private final CredentialsIssuer credentials;
 
-    public Admin(Store db, ClassScope scope, Materials materials, PasswordEncoder passwords) {
+    public Admin(Store db, ClassScope scope, Materials materials, CredentialsIssuer credentials) {
         this.db = db;
         this.scope = scope;
         this.materials = materials;
-        this.passwords = passwords;
+        this.credentials = credentials;
+    }
+
+    private CredentialsIssuer.Issued rotateCredentials(String userId) {
+        var issued = credentials.issue();
+        db.run("UPDATE app_user SET password_hash=?,password_setup_digest=?,must_change_password=TRUE WHERE id=?",
+            issued.passwordHash(), issued.setupDigest(), userId);
+        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", userId);
+        return issued;
     }
 
     @GetMapping("/classes")
@@ -128,23 +136,31 @@ public class Admin {
     public Object progress(@PathVariable String classId, @RequestParam String versionId) {
         scope.requireReadable(classId);
         requireClassVersion(classId, versionId);
-        return Map.of("items", db.list("""
-            WITH recent AS (
-                SELECT r.id,
+        var items=db.list("""
+            WITH roster AS (
+                SELECT cm.user_id
+                FROM class_membership cm JOIN app_user learner ON learner.id=cm.user_id
+                WHERE cm.class_id=? AND cm.state='ACTIVE' AND learner.role='STUDENT' AND learner.status IN ('ACTIVE','DISABLED')
+            ), recent AS (
+                SELECT r.id,r.user_id,
                        ROW_NUMBER() OVER(PARTITION BY r.user_id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
-                FROM recitation r
-                JOIN class_membership cm ON cm.user_id=r.user_id AND cm.class_id=?
-                 AND EXISTS (SELECT 1 FROM app_user learner WHERE learner.id=cm.user_id AND learner.role='STUDENT' AND learner.status='ACTIVE') AND cm.state='ACTIVE'
+                FROM recitation r JOIN roster ro ON ro.user_id=r.user_id
                 WHERE r.version_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
             )
             SELECT p.id AS knowledgePointId,p.point_text AS pointText,
+                (SELECT COUNT(*) FROM roster) AS studentCount,
                 COUNT(CASE WHEN a.rating='MASTERED' THEN 1 END) AS mastered,
                 COUNT(CASE WHEN a.rating='MISSED' THEN 1 END) AS missed,
-                COUNT(CASE WHEN a.rating='UNSURE' THEN 1 END) AS unsure,COUNT(a.rating) AS assessed
+                COUNT(CASE WHEN a.rating='UNSURE' THEN 1 END) AS unsure,
+                COUNT(a.rating) AS assessed,
+                (SELECT COUNT(*) FROM roster)-COUNT(a.rating) AS unassessed,
+                MAX(a.assessed_at) AS lastAssessedAt
             FROM knowledge_point p LEFT JOIN self_assessment a ON a.knowledge_point_id=p.id
               AND a.recitation_id IN (SELECT id FROM recent WHERE rank_no=1)
             WHERE p.version_id=? GROUP BY p.id,p.point_text,p.position_no ORDER BY p.position_no
-            """, classId, versionId, versionId));
+            """, classId, versionId, versionId);
+        items.forEach(Admin::formatTimestamps);
+        return Map.of("items", items);
     }
 
     /** 班级掌握情况明细矩阵：仅返回学生×知识点自评等级，严禁暴露复述正文与草稿 */
@@ -159,7 +175,7 @@ public class Admin {
         var learners = db.list("""
             SELECT a.id AS studentId,a.account_norm AS account,a.display_name AS displayName
             FROM class_membership cm JOIN app_user a ON a.id=cm.user_id
-            WHERE cm.class_id=? AND cm.state='ACTIVE' AND a.role='STUDENT' AND a.status='ACTIVE'
+            WHERE cm.class_id=? AND cm.state='ACTIVE' AND a.role='STUDENT' AND a.status IN ('ACTIVE','DISABLED')
             ORDER BY a.display_name,a.account_norm,a.id
             """, classId);
         var assessments = db.list("""
@@ -169,17 +185,22 @@ public class Admin {
                 FROM recitation r
                 JOIN class_membership cm ON cm.user_id=r.user_id AND cm.class_id=?
                   AND cm.state='ACTIVE'
-                JOIN app_user learner ON learner.id=cm.user_id AND learner.role='STUDENT' AND learner.status='ACTIVE'
+                JOIN app_user learner ON learner.id=cm.user_id AND learner.role='STUDENT' AND learner.status IN ('ACTIVE','DISABLED')
                 WHERE r.version_id=? AND r.state='COMPLETED' AND r.deleted=FALSE
             )
-            SELECT rc.user_id AS studentId,a.knowledge_point_id AS knowledgePointId,a.rating
+            SELECT rc.user_id AS studentId,a.knowledge_point_id AS knowledgePointId,a.rating,a.assessed_at AS assessedAt
             FROM recent rc JOIN self_assessment a ON a.recitation_id=rc.id
             WHERE rc.rank_no=1
             """, classId, validVersionId);
         Map<String, Map<String, String>> byStudent = new HashMap<>();
+        Map<String, Map<String, String>> timesByStudent = new HashMap<>();
         for (var row : assessments) {
-            byStudent.computeIfAbsent("" + row.get("studentId"), key -> new LinkedHashMap<>())
-                .put("" + row.get("knowledgePointId"), "" + row.get("rating"));
+            String studentId=""+row.get("studentId");
+            String pointId=""+row.get("knowledgePointId");
+            byStudent.computeIfAbsent(studentId, key -> new LinkedHashMap<>()).put(pointId, "" + row.get("rating"));
+            Object assessedAt=row.get("assessedAt");
+            timesByStudent.computeIfAbsent(studentId, key -> new LinkedHashMap<>()).put(pointId,
+                assessedAt instanceof Timestamp timestamp ? timestamp.toInstant().toString() : Objects.toString(assessedAt,null));
         }
         List<Map<String, Object>> studentRows = new ArrayList<>();
         for (var learner : learners) {
@@ -199,7 +220,9 @@ public class Admin {
             item.put("unsure", unsure);
             item.put("missed", missed);
             item.put("assessed", mastered + unsure + missed);
+            item.put("unassessed", Math.max(0, points.size() - ratings.size()));
             item.put("ratings", ratings);
+            item.put("assessmentTimes", timesByStudent.getOrDefault(studentId, Map.of()));
             studentRows.add(item);
         }
         return Map.of("points", points, "students", studentRows);
@@ -219,7 +242,7 @@ public class Admin {
     @PutMapping("/users/{id}")
     @Transactional
     public Object toggle(@PathVariable String id, @RequestBody Map<String, Object> input) {
-        if (!PasswordResetAuth.canResetClassStudent(viewer().role())) throw forbidden("无权停用该学生账号");
+        if (!PasswordResetAuth.canToggleClassStudent(viewer().role())) throw forbidden("无权停用该学生账号");
         if (!(input.get("enabled") instanceof Boolean enabled)) throw bad("请指定账号状态");
         String reason = str(input, "reason", 500, true);
         var row = db.row("SELECT a.status " + MEMBERS + " AND a.id=? AND a.role='STUDENT' FOR UPDATE",
@@ -243,12 +266,10 @@ public class Admin {
             db.row("SELECT a.id " + MEMBERS + " AND a.id=? AND a.role='STUDENT' AND a.status='ACTIVE' FOR UPDATE",
                 viewer().cohort(), id);
         }
-        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
-            passwords.encode(RESET_PASSWORD), id);
-        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", id);
+        var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,?,'SUCCESS')",
-            viewer().id(), "USER_PASSWORD_RESET", id, "重置为默认密码，学生下次登录须立即修改", viewer().cohort());
-        return ok();
+            viewer().id(), "USER_PASSWORD_RESET", id, "已签发一次性设置口令", viewer().cohort());
+        return issued.payload(id);
     }
 
     private void requireSuper() {
@@ -282,11 +303,12 @@ public class Admin {
     public Object createAdmin(@RequestBody Map<String, Object> input) {
         requireSuper();
         String account = str(input, "account", 254, true);
-        String displayName = str(input, "displayName", 80, true);
+        String displayName = DisplayNames.require(str(input, "displayName", 80, true), "TEACHER");
         String id = UUID.randomUUID().toString();
+        var issued = credentials.issue();
         try {
-            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'TEACHER','ACTIVE',TRUE)",
-                id, Tokens.accountNorm(account), displayName, passwords.encode(RESET_PASSWORD));
+            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,password_setup_digest,role,status,must_change_password) VALUES(?,?,?,?,?,'TEACHER','ACTIVE',TRUE)",
+                id, Tokens.requireAccount(account), displayName, issued.passwordHash(), issued.setupDigest());
         } catch (DataIntegrityViolationException e) {
             throw conflict("账号已存在，请换一个账号名");
         }
@@ -294,8 +316,8 @@ public class Admin {
             syncUserClasses(id, cleanIds(rawList));
         }
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "ADMIN_CREATE", id, "超管新增普通管理员，初始密码为默认密码 12345678");
-        return Map.of("id", id, "initialPassword", RESET_PASSWORD);
+            viewer().id(), "ADMIN_CREATE", id, "已签发一次性设置口令");
+        return issued.payload(id);
     }
 
     @PutMapping("/admins/{id}")
@@ -306,7 +328,7 @@ public class Admin {
         boolean changed = false;
         if (input.get("displayName") instanceof String name && !name.isBlank()) {
             if ("ADMIN".equals(target.get("role"))) throw forbidden("不能修改超级管理员名称");
-            db.run("UPDATE app_user SET display_name=? WHERE id=?", str(input, "displayName", 80, true), id);
+            db.run("UPDATE app_user SET display_name=? WHERE id=?", DisplayNames.require(str(input, "displayName", 80, true), "TEACHER"), id);
             changed = true;
         }
         if (input.get("enabled") instanceof Boolean enabled) {
@@ -333,12 +355,10 @@ public class Admin {
     public Object resetAdminPassword(@PathVariable String id) {
         requireSuper();
         db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status='ACTIVE' FOR UPDATE", id);
-        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
-            passwords.encode(RESET_PASSWORD), id);
-        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", id);
+        var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "ADMIN_PASSWORD_RESET", id, "重置为默认密码，管理员下次登录须立即修改");
-        return ok();
+            viewer().id(), "ADMIN_PASSWORD_RESET", id, "已签发一次性设置口令");
+        return issued.payload(id);
     }
 
     /** 超管逻辑删除教师账号：吊销全部会话、移出全部班级、默认列表隐藏 */
@@ -426,11 +446,12 @@ public class Admin {
     public Object createGlobalStudent(@RequestBody Map<String, Object> input) {
         requireSuper();
         String account = str(input, "account", 254, true);
-        String displayName = str(input, "displayName", 80, true);
+        String displayName = DisplayNames.require(str(input, "displayName", 80, true), "STUDENT");
         String id = UUID.randomUUID().toString();
+        var issued = credentials.issue();
         try {
-            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,'STUDENT','ACTIVE',TRUE)",
-                id, Tokens.accountNorm(account), displayName, passwords.encode(RESET_PASSWORD));
+            db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,password_setup_digest,role,status,must_change_password) VALUES(?,?,?,?,?,'STUDENT','ACTIVE',TRUE)",
+                id, Tokens.requireAccount(account), displayName, issued.passwordHash(), issued.setupDigest());
         } catch (DataIntegrityViolationException e) {
             throw conflict("账号已存在，请换一个账号名");
         }
@@ -438,8 +459,8 @@ public class Admin {
             syncUserClasses(id, cleanIds(rawList));
         }
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "STUDENT_CREATE", id, "超管新增学生账号，初始密码为默认密码 12345678");
-        return Map.of("id", id, "initialPassword", RESET_PASSWORD);
+            viewer().id(), "STUDENT_CREATE", id, "已签发一次性设置口令");
+        return issued.payload(id);
     }
 
     @PutMapping("/global/students/{id}")
@@ -449,7 +470,7 @@ public class Admin {
         var target = db.row("SELECT id,status FROM app_user WHERE id=? AND role='STUDENT' AND status<>'DELETED' FOR UPDATE", id);
         boolean changed = false;
         if (input.get("displayName") instanceof String name && !name.isBlank()) {
-            db.run("UPDATE app_user SET display_name=? WHERE id=?", str(input, "displayName", 80, true), id);
+            db.run("UPDATE app_user SET display_name=? WHERE id=?", DisplayNames.require(str(input, "displayName", 80, true), "STUDENT"), id);
             changed = true;
         }
         if (input.get("enabled") instanceof Boolean enabled) {
@@ -478,12 +499,10 @@ public class Admin {
     public Object resetGlobalStudentPassword(@PathVariable String id) {
         requireSuper();
         db.row("SELECT id FROM app_user WHERE id=? AND role='STUDENT' AND status='ACTIVE' FOR UPDATE", id);
-        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
-            passwords.encode(RESET_PASSWORD), id);
-        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", id);
+        var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "USER_PASSWORD_RESET", id, "超管重置学生为默认密码，下次登录须立即修改");
-        return ok();
+            viewer().id(), "USER_PASSWORD_RESET", id, "已签发一次性设置口令");
+        return issued.payload(id);
     }
 
     @DeleteMapping("/global/students/{id}")
@@ -506,13 +525,8 @@ public class Admin {
 
     // ===== 超级管理员：班级管理 =====
 
-    /** 生成 8 位入班码：大写字母+数字，去掉易混淆字符（0/O、1/I/L） */
     private static String joinCode() {
-        String alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-        var random = new SecureRandom();
-        var code = new StringBuilder(8);
-        for (int i = 0; i < 8; i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        return code.toString();
+        return JoinCodes.generate();
     }
 
     @PostMapping("/classes")
@@ -521,7 +535,7 @@ public class Admin {
         requireSuper();
         String name = str(input, "name", 120, true);
         String code = input.get("joinCode") instanceof String custom && !custom.isBlank()
-            ? custom.strip().toUpperCase() : joinCode();
+            ? JoinCodes.custom(custom) : joinCode();
         String id = UUID.randomUUID().toString();
         try {
             db.run("INSERT INTO school_class(id,name,class_code,join_policy,status) VALUES(?,?,?,'OPEN','ACTIVE')",
@@ -554,7 +568,7 @@ public class Admin {
             changed = true;
         }
         if (input.get("joinCode") instanceof String custom && !custom.isBlank()) {
-            newCode = custom.strip().toUpperCase();
+            newCode = JoinCodes.custom(custom);
             try {
                 db.run("UPDATE school_class SET class_code=? WHERE id=?", newCode, classId);
             } catch (DataIntegrityViolationException e) {
@@ -617,28 +631,59 @@ public class Admin {
         if (!(input.get("userIds") instanceof List<?> rawList) || rawList.isEmpty() || rawList.size() > 100) {
             throw bad("成员列表数量需在 1 至 100 之间");
         }
-        List<String> userIds = cleanIds(rawList);
         String reason = str(input, "reason", 500, false);
-        if (reason.isBlank()) reason = ("ADD".equals(action) ? "批量添加班级成员" : "批量移出班级成员") + "（" + userIds.size() + " 人）";
+        List<Map<String,Object>> items = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         int affected = 0;
-        for (String userId : userIds) {
+        for (Object raw : rawList) {
+            String submitted = raw instanceof String value ? value.strip() : "";
+            if (!(raw instanceof String) || submitted.isEmpty()) {
+                items.add(Map.of("id", submitted, "success", false, "message", "成员 ID 必须为非空 UUID"));
+                continue;
+            }
+            if (!seen.add(submitted)) {
+                items.add(Map.of("id", submitted, "success", false, "message", "成员 ID 重复"));
+                continue;
+            }
+            String userId;
+            try { userId = identifier(submitted, "id"); }
+            catch (ApiProblem problem) {
+                items.add(Map.of("id", submitted, "success", false, "message", problem.getMessage()));
+                continue;
+            }
             var user = db.find("SELECT id,role FROM app_user WHERE id=? AND role IN ('TEACHER','STUDENT') AND status<>'DELETED'", userId);
-            if (teacher && (user.isEmpty() || !"STUDENT".equals(user.get().get("role")))) throw forbidden("教师仅可调整学生成员");
-            if (user.isEmpty()) continue;
+            if (user.isEmpty()) {
+                items.add(Map.of("id", userId, "success", false, "message", "账号不存在或已删除"));
+                continue;
+            }
+            if (teacher && !"STUDENT".equals(user.get().get("role"))) {
+                throw forbidden("教师仅可调整学生成员");
+            }
+            boolean member=db.find("SELECT id FROM class_membership WHERE class_id=? AND user_id=? AND state='ACTIVE'",classId,userId).isPresent();
             if ("ADD".equals(action)) {
+                if (member) {
+                    items.add(Map.of("id", userId, "success", false, "message", "账号已是当前班级成员"));
+                    continue;
+                }
                 db.run("""
                     INSERT INTO class_membership(id,class_id,user_id,state,join_source)
                     VALUES(?,?,?,'ACTIVE','ADMIN')
                     ON DUPLICATE KEY UPDATE state='ACTIVE',join_source='ADMIN'
                     """, UUID.randomUUID().toString(), classId, userId);
             } else {
+                if (!member) {
+                    items.add(Map.of("id", userId, "success", false, "message", "账号不是当前班级成员"));
+                    continue;
+                }
                 db.run("UPDATE class_membership SET state='REMOVED' WHERE class_id=? AND user_id=? AND state='ACTIVE'", classId, userId);
             }
             affected++;
+            items.add(Map.of("id", userId, "success", true, "message", "操作成功"));
         }
+        if (reason.isBlank()) reason = ("ADD".equals(action) ? "批量添加班级成员" : "批量移出班级成员") + "（成功 " + affected + " 项）";
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'CLASS',?,?,?,'SUCCESS')",
             viewer().id(), "CLASS_MEMBERS_UPDATE", classId, reason, classId);
-        return Map.of("affected", affected);
+        return Map.of("affected", affected, "items", items);
     }
 
     /** 成员调整只提供必要候选信息，不开放全局账号管理记录。 */
@@ -647,7 +692,8 @@ public class Admin {
         boolean teacher = "TEACHER".equals(viewer().role());
         if (!teacher) requireSuper();
         scope.require(classId);
-        String term = text(q, "搜索词", 80, false);
+        String term = text(q, "搜索词", 80, false).strip();
+        if (term.isEmpty() || (term.length() == 1 && term.codePointAt(0) < 128)) return List.of();
         return db.list("""
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,FALSE AS isMember
             FROM app_user a WHERE a.status<>'DELETED'
@@ -669,7 +715,7 @@ public class Admin {
                         @RequestParam(defaultValue = "200") int limit) {
         requireSuper();
         int bounded = Math.max(1, Math.min(limit, 1000));
-        return queryAudit(action, actor, classId, from, to, bounded);
+        return queryAudit(action, actor, classId, from, to, bounded, 0);
     }
 
     @GetMapping(value = "/audit/export", produces = "text/csv; charset=UTF-8")
@@ -679,7 +725,14 @@ public class Admin {
                                               @RequestParam(defaultValue = "") String from,
                                               @RequestParam(defaultValue = "") String to) {
         requireSuper();
-        var rows = queryAudit(action, actor, classId, from, to, 5000);
+        var rows = new ArrayList<Map<String,Object>>();
+        int offset = 0;
+        for (;;) {
+            var page = queryAudit(action, actor, classId, from, to, 1000, offset);
+            rows.addAll(page);
+            if (page.size() < 1000) break;
+            offset += page.size();
+        }
         var csv = new StringBuilder("\uFEFF");
         csv.append("时间,操作人,操作类型,目标类型,目标ID,班级,结果,原因\n");
         for (var row : rows) {
@@ -798,8 +851,12 @@ public class Admin {
         String reason = str(input, "reason", 500, false);
         if (reason.isBlank()) reason = "超管批量操作：" + action;
         List<Map<String, Object>> results = new ArrayList<>();
-        for (String id : cleanIds(rawList)) {
+        Set<String> seen = new HashSet<>();
+        for (Object raw : rawList) {
+            String id = raw instanceof String value ? value.strip() : "";
             try {
+                if (!(raw instanceof String) || id.isEmpty()) throw bad("账号 ID 必须为非空 UUID");
+                if (!seen.add(id)) throw conflict("账号 ID 重复");
                 identifier(id, "id");
                 var row = db.find("SELECT id,status FROM app_user WHERE id=? AND role=? AND status<>'DELETED' FOR UPDATE", id, role);
                 if (row.isEmpty()) {
@@ -823,11 +880,11 @@ public class Admin {
                             results.add(Map.of("id", id, "success", false, "message", "已停用账号不可重置密码"));
                             continue;
                         }
-                        db.run("UPDATE app_user SET password_hash=?,must_change_password=TRUE WHERE id=?",
-                            passwords.encode(RESET_PASSWORD), id);
-                        db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", id);
+                        var issued = rotateCredentials(id);
                         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
                             viewer().id(), "TEACHER".equals(role) ? "ADMIN_PASSWORD_RESET" : "USER_PASSWORD_RESET", id, reason);
+                        results.add(Map.of("id", id, "success", true, "message", "操作成功", "setupToken", issued.setupToken()));
+                        continue;
                     }
                     case "DELETE" -> logicalDeleteUser(id, "TEACHER".equals(role) ? "ADMIN_DELETE" : "STUDENT_DELETE", reason);
                 }
@@ -839,7 +896,7 @@ public class Admin {
         return Map.of("items", results);
     }
 
-    private List<Map<String, Object>> queryAudit(String action, String actor, String classId, String from, String to, int limit) {
+    private List<Map<String, Object>> queryAudit(String action, String actor, String classId, String from, String to, int limit, int offset) {
         var sql = new StringBuilder("""
             SELECT s.id,s.action,s.target_type AS targetType,s.target_id AS target,s.reason,
                 s.result,s.created_at AS created,s.class_id AS classId,c.name AS className,
@@ -873,7 +930,9 @@ public class Admin {
             sql.append(" AND s.created_at<?");
             args.add(parseDateNextDay(to.strip()));
         }
-        sql.append(" ORDER BY s.id DESC LIMIT ").append(limit);
+        sql.append(" ORDER BY s.id DESC LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
         return db.list(sql.toString(), args.toArray()).stream().map(Admin::formatTimestamps).toList();
     }
 

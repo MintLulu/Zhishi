@@ -7,7 +7,7 @@ import {
   FolderKanban, GraduationCap, Hash, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, currentClassDisabled, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
+import { api, blob, currentClassDisabled, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
@@ -85,8 +85,24 @@ type Audit = {
 }
 type CandidateUser = { id: string; account: string; displayName: string; role: 'TEACHER' | 'STUDENT' }
 
-const tab = ref(session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'classes' : ''))
+const navIds = computed(() => new Set(navItems.value.map(item => item.id)))
+function hashTab() {
+  const hash = typeof location === 'undefined' ? '' : location.hash
+  const value = hash.replace(/^#admin\/?/, '').split('?')[0]
+  return value && navItems.value.some(item => item.id === value) ? value : ''
+}
+const tab = ref(hashTab() || (session.classId ? 'stats' : (session.user?.role === 'ADMIN' ? 'classes' : '')))
 const activeNav = computed(() => navItems.value.find(item => item.id === tab.value))
+function navigate(next: string) {
+  if (!navIds.value.has(next)) return
+  const hash = '#admin/' + next
+  if (typeof location !== 'undefined' && typeof history !== 'undefined' && location.hash !== hash) history.pushState(null, '', hash)
+  void load(next)
+}
+function handleHashChange() {
+  const next = hashTab()
+  if (next && next !== tab.value) void load(next)
+}
 
 const stats = ref<Record<string, number>>({})
 const activity = ref<ClassActivity>()
@@ -99,6 +115,7 @@ const classRows = ref<ClassRow[]>([])
 const classDraft = ref<{ name: string; joinCode: string } | null>(null)
 const renameDraft = ref<{ kind: 'admin' | 'class'; id: string; value: string } | null>(null)
 const materials = ref<Material[]>([])
+const courseOptions = ref<Array<{ id: string; name: string; courseNo: string }>>([])
 const posts = ref<Post[]>([])
 const audit = ref<Audit[]>([])
 
@@ -176,6 +193,7 @@ function resetCourseware() {
 watch(editing, resetCourseware, { flush: 'sync' })
 onBeforeUnmount(() => {
   resetCourseware()
+  if (typeof window !== 'undefined') window.removeEventListener('hashchange', handleHashChange)
   if (noticeTimer !== undefined) clearTimeout(noticeTimer)
   if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
@@ -184,7 +202,7 @@ const editingPoints = ref<Material>()
 const editingPointItems = ref<EditablePoint[]>([])
 const loadingPoints = ref(false)
 let pointsRequest = 0
-const draft = ref({ title: '', course: '', content: '', points: '', parseMode: 'MANUAL' })
+const draft = ref({ title: '', course: '', courseId: '', courseName: '', content: '', points: '', parseMode: 'MANUAL' })
 const post = ref<Post>()
 const confirmation = ref<{ label: string; path: string; method: string; data?: object }>()
 const reason = ref('')
@@ -224,8 +242,11 @@ async function load(next = tab.value) {
         break
       }
       case 'materials': {
-        const result = await classMaterials()
-        if (version === loadVersion) materials.value = result
+        const [result, courses] = await Promise.all([
+          classMaterials(),
+          api<Array<{ id: string; name: string; courseNo: string }>>('/courses'),
+        ])
+        if (version === loadVersion) { materials.value = result; courseOptions.value = courses }
         break
       }
       case 'circle': {
@@ -311,15 +332,15 @@ async function createAdmin() {
   if (!adminDraft.value) return
   const d = adminDraft.value
   await act(async () => {
-    const result = await api<{ initialPassword: string }>('/admin/admins', 'POST', { account: d.account, displayName: d.displayName })
+    const result = await api<{ setupToken: string }>('/admin/admins', 'POST', { account: d.account, displayName: d.displayName })
     adminDraft.value = null
     resultDialog.value = {
       title: '教师账号创建成功',
-      copyValue: result.initialPassword,
+      copyValue: result.setupToken,
       lines: [
         `账号：${d.account}（${d.displayName}）`,
-        `初始密码：${result.initialPassword}`,
-        '请通知对方使用初始密码登录，并按页面提示立即修改密码。',
+        `一次性设置口令：${result.setupToken}`,
+        '请通知对方在登录页使用「设置初始密码」，输入该口令后自行设置登录密码。口令仅显示一次。',
       ],
     }
     await load('admins')
@@ -344,16 +365,16 @@ function toggleAdmin(row: AdminAccount) {
 function resetAdminPwd(row: AdminAccount) {
   askAction(
     '重置教师密码',
-    `确认将教师「${row.displayName}（${row.account}）」的密码重置为默认密码 12345678？重置后对方当前登录会话将全部失效。`,
+    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，对方当前登录会话全部失效。`,
     async () => {
-      await api('/admin/admins/' + row.id + '/password', 'PUT')
+      const result = await api<{ setupToken: string }>('/admin/admins/' + row.id + '/password', 'PUT')
       resultDialog.value = {
         title: '教师密码已重置',
-        copyValue: '12345678',
+        copyValue: result.setupToken,
         lines: [
           `教师账号：${row.account}（${row.displayName}）`,
-          '默认密码：12345678',
-          '请通知对方使用默认密码重新登录并设置新密码。',
+          `一次性设置口令：${result.setupToken}`,
+          '请通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
         ],
       }
       await load('admins')
@@ -382,10 +403,21 @@ function batchAdmins(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE')
     `${labels[action]}（已选 ${selectableTeacherIds.value.length} 位教师）`,
     `确认对选中的 ${selectableTeacherIds.value.length} 位教师执行「${labels[action]}」？超级管理员账号不会受影响。`,
     async () => {
-      const res = await api<{ items: { id: string; success: boolean }[] }>('/admin/admins/batch', 'POST', {
+      const res = await api<{ items: { id: string; success: boolean; setupToken?: string }[] }>('/admin/admins/batch', 'POST', {
         action, ids: selectableTeacherIds.value, reason: `超管${labels[action]}教师账号`,
       })
       const ok = res.items.filter(item => item.success).length
+      const tokens = res.items.filter(item => item.success && item.setupToken)
+      if (action === 'RESET_PASSWORD' && tokens.length) {
+        resultDialog.value = {
+          title: '已签发一次性设置口令',
+          copyValue: tokens.map(item => `${item.id}: ${item.setupToken}`).join('\n'),
+          lines: [
+            ...tokens.map(item => `${item.id}：${item.setupToken}`),
+            '请分别通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+          ],
+        }
+      }
       flash(`${labels[action]}完成：成功 ${ok} 位${res.items.length - ok ? `，失败 ${res.items.length - ok} 位` : ''}`)
       await load('admins')
     },
@@ -562,11 +594,12 @@ async function submitClassMembersBatch() {
   const userIds = m.selectedIds.filter(id => visible.has(id))
   if (!userIds.length) return
   await act(async () => {
-    const res = await api<{ affected: number }>('/admin/classes/' + m.classId + '/members/batch', 'POST', {
+    const res = await api<{ affected: number; items?: Array<{ success: boolean; message: string }> }>('/admin/classes/' + m.classId + '/members/batch', 'POST', {
       action: m.action, userIds,
     })
     classMemberModal.value = null
-    flash(`已${m.action === 'ADD' ? '批量添加' : '批量移出'} ${res.affected} 位成员`)
+    const failed = res.items?.filter(item => !item.success).length || 0
+    flash(`已${m.action === 'ADD' ? '批量添加' : '批量移出'} ${res.affected} 位成员${failed ? `，${failed} 项失败` : ''}`)
     await load('classes')
   })
 }
@@ -582,18 +615,16 @@ async function exportAuditCsv(all: boolean) {
       if (auditFrom.value) params.set('from', auditFrom.value)
       if (auditTo.value) params.set('to', auditTo.value)
     }
-    const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
-    const url = `${base}/admin/audit/export${params.toString() ? '?' + params.toString() : ''}`
-    const response = await fetch(url, { headers: { Authorization: 'Bearer ' + session.token } })
-    if (!response.ok) throw new Error('导出审计失败（HTTP ' + response.status + '）')
-    const blobData = await response.blob()
+    const query = params.toString()
+    const blobData = await blob('/admin/audit/export' + (query ? '?' + query : ''))
+    const objectUrl = URL.createObjectURL(blobData)
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(blobData)
+    link.href = objectUrl
     link.download = all ? 'audit-log-all.csv' : 'audit-log-filtered.csv'
     document.body.appendChild(link)
     link.click()
     link.remove()
-    URL.revokeObjectURL(link.href)
+    URL.revokeObjectURL(objectUrl)
     flash(all ? '已导出全部审计记录 CSV' : '已导出当前筛选审计记录 CSV')
   } catch (e) {
     fault.value = message(e)
@@ -630,6 +661,8 @@ function edit(material: Material | null) {
   draft.value = {
     title: material?.title || '',
     course: material?.course === '未分类' ? '' : material?.course || '',
+    courseId: material?.courseId || '',
+    courseName: material?.courseId ? '' : (material?.course === '未分类' ? '' : material?.course || ''),
     content: material?.content || '',
     points: material?.points.join('\n') || '',
     parseMode: 'MANUAL',
@@ -669,9 +702,16 @@ async function saveMaterial() {
     const points = draft.value.parseMode === 'AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
+    if (draft.value.courseId && draft.value.courseName) throw new Error('已有课程和新课程名称只能选择一项。')
+    const course = draft.value.courseId
+      ? { courseId: draft.value.courseId }
+      : draft.value.courseName
+        ? { courseName: draft.value.courseName }
+        : current ? {} : { courseName: '未分类' }
     await api(path, 'POST', {
       ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
-      title: draft.value.title, course: draft.value.course, content: draft.value.content,
+      ...course,
+      title: draft.value.title, content: draft.value.content,
       parseMode: draft.value.parseMode, expectedVersionId: current?.versionId,
       points,
     })
@@ -750,7 +790,10 @@ function exitToGlobal() { selectClass('') }
 
 const avatarInitial = computed(() => (session.user?.displayName || '管').slice(0, 1))
 
-onMounted(() => void load())
+onMounted(() => {
+  window.addEventListener('hashchange', handleHashChange)
+  void load(hashTab() || tab.value)
+})
 </script>
 
 <template>
@@ -785,7 +828,7 @@ onMounted(() => void load())
           type="button"
           :class="{ selected: tab === item.id }"
           :aria-current="tab === item.id ? 'page' : undefined"
-          @click="load(item.id)"
+          @click="navigate(item.id)"
         >
           <component :is="item.icon" :size="17" />
           <span>{{ item.label }}</span>
@@ -1159,7 +1202,13 @@ onMounted(() => void load())
       <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
       <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
       <label>标题<input v-model.trim="draft.title" required maxlength="160" /></label>
-      <label>所属课程<input v-model.trim="draft.course" maxlength="80" list="class-courses" placeholder="留空时归入未分类" /><datalist id="class-courses"><option v-for="course in categories" :key="course" :value="course" /></datalist></label>
+      <label>所属课程（已有课程）
+        <select v-model="draft.courseId" :disabled="!!draft.courseName">
+          <option value="">选择已有课程</option>
+          <option v-for="course in courseOptions" :key="course.id" :value="course.id">{{ course.name }}（{{ course.courseNo }}）</option>
+        </select>
+      </label>
+      <label>新建课程名称（可选）<input v-model.trim="draft.courseName" maxlength="120" :disabled="!!draft.courseId" placeholder="填写后将创建新的课程号" /></label>
       <label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label>
       <label>知识点提取方式
         <select v-model="draft.parseMode" @change="draft.parseMode === 'AUTO' && (draft.points = '')">
@@ -1213,7 +1262,7 @@ onMounted(() => void load())
     <form @submit.prevent="createAdmin">
       <label>账号<input v-model.trim="adminDraft.account" required maxlength="254" placeholder="如工号或拼音名" /></label>
       <label>显示名<input v-model.trim="adminDraft.displayName" required maxlength="80" placeholder="如李老师" /></label>
-      <p class="muted">初始密码默认为 12345678，对方首次登录须立即修改。</p>
+      <p class="muted">创建后会显示一次性设置口令。请通知对方在登录页使用「设置初始密码」，口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <button class="primary" :disabled="busy || !adminDraft.account || !adminDraft.displayName">创建教师</button>
     </form>

@@ -1,10 +1,12 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.CredentialsIssuer;
+import cn.zhishi.account.DisplayNames;
 import cn.zhishi.account.Tokens;
 import cn.zhishi.common.Store;
+import cn.zhishi.common.ApiSupport.ApiProblem;
 import java.util.*;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -15,15 +17,14 @@ import static cn.zhishi.core.Api.bad;
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AccountImport {
-    private static final String DEFAULT_PASSWORD = "12345678";
     private static final int MAX_ROWS = 200;
     private final Store db;
-    private final PasswordEncoder passwords;
+    private final CredentialsIssuer credentials;
     private final TransactionTemplate transactions;
 
-    public AccountImport(Store db, PasswordEncoder passwords, PlatformTransactionManager transactionManager) {
+    public AccountImport(Store db, CredentialsIssuer credentials, PlatformTransactionManager transactionManager) {
         this.db = db;
-        this.passwords = passwords;
+        this.credentials = credentials;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -42,7 +43,6 @@ public class AccountImport {
         if (!(input.get("rows") instanceof List<?> rawRows) || rawRows.isEmpty() || rawRows.size() > MAX_ROWS) {
             throw bad("导入行数须在 1 至 " + MAX_ROWS + " 之间");
         }
-        String encodedDefault = passwords.encode(DEFAULT_PASSWORD);
         Set<String> seenAccounts = new HashSet<>();
         List<Map<String, Object>> results = new ArrayList<>(rawRows.size());
         int succeeded = 0;
@@ -56,7 +56,13 @@ public class AccountImport {
             int rowNo = rowMap.get("rowNo") instanceof Number n ? n.intValue() : (i + 2);
             String account = rowMap.get("account") instanceof String s ? s.strip() : "";
             String displayName = rowMap.get("displayName") instanceof String s ? s.strip() : "";
-            List<String> classCodes = parseClassCodes(rowMap.get("classCodes"));
+            List<String> classCodes;
+            try {
+                classCodes = parseClassCodes(rowMap.get("classCodes"));
+            } catch (ApiProblem problem) {
+                results.add(itemResult(rowNo, account, displayName, List.of(), false, problem.getMessage()));
+                continue;
+            }
 
             if (account.isEmpty()) {
                 results.add(itemResult(rowNo, account, displayName, classCodes, false, "用户名不能为空"));
@@ -74,13 +80,25 @@ public class AccountImport {
                 results.add(itemResult(rowNo, account, displayName, classCodes, false, "昵称长度不能超过 80 个字符"));
                 continue;
             }
-            String norm = Tokens.accountNorm(account);
+            try {
+                DisplayNames.require(displayName, fixedRole);
+            } catch (RuntimeException e) {
+                results.add(itemResult(rowNo, account, displayName, classCodes, false, e.getMessage()));
+                continue;
+            }
+            String norm;
+            try {
+                norm = Tokens.requireAccount(account);
+            } catch (RuntimeException e) {
+                results.add(itemResult(rowNo, account, displayName, classCodes, false, e.getMessage()));
+                continue;
+            }
             if (!seenAccounts.add(norm)) {
                 results.add(itemResult(rowNo, account, displayName, classCodes, false, "文件内存在重复用户名"));
                 continue;
             }
 
-            Map<String, Object> outcome = importOneRow(rowNo, account, norm, displayName, classCodes, fixedRole, encodedDefault);
+            Map<String, Object> outcome = importOneRow(rowNo, account, norm, displayName, classCodes, fixedRole);
             if (Boolean.TRUE.equals(outcome.get("success"))) succeeded++;
             results.add(outcome);
         }
@@ -95,21 +113,21 @@ public class AccountImport {
                     failed == 0 ? "SUCCESS" : (okCount > 0 ? "SUCCESS" : "FAILED"));
                 return null;
             });
-        } catch (RuntimeException ignored) {
-            // 审计记录失败不影响已提交的逐行结果返回
+        } catch (RuntimeException error) {
+            // Never report a fully successful import when its audit record failed.
+            throw error;
         }
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("total", results.size());
         summary.put("succeeded", succeeded);
         summary.put("failed", failed);
-        summary.put("initialPassword", DEFAULT_PASSWORD);
         summary.put("items", results);
         return summary;
     }
 
     private Map<String, Object> importOneRow(int rowNo, String account, String norm, String displayName,
-                                             List<String> classCodes, String fixedRole, String encodedPassword) {
+                                             List<String> classCodes, String fixedRole) {
         try {
             return transactions.execute(status -> {
                 List<String> resolvedClassIds = new ArrayList<>();
@@ -128,9 +146,10 @@ public class AccountImport {
                 }
 
                 String userId = UUID.randomUUID().toString();
+                var issued = credentials.issue();
                 try {
-                    db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,'ACTIVE',TRUE)",
-                        userId, norm, displayName, encodedPassword, fixedRole);
+                    db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,password_setup_digest,role,status,must_change_password) VALUES(?,?,?,?,?,?,'ACTIVE',TRUE)",
+                        userId, norm, displayName, issued.passwordHash(), issued.setupDigest(), fixedRole);
                 } catch (DataIntegrityViolationException e) {
                     status.setRollbackOnly();
                     return itemResult(rowNo, account, displayName, classCodes, false, "账号已存在，未覆盖原数据");
@@ -143,8 +162,11 @@ public class AccountImport {
                         ON DUPLICATE KEY UPDATE state='ACTIVE',join_source='IMPORT'
                         """, UUID.randomUUID().toString(), classId, userId);
                 }
+                db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
+                    viewer().id(), fixedRole + "_IMPORT_ROW", userId, "导入账号 " + account);
                 return itemResult(rowNo, account, displayName, classCodes, true,
-                    resolvedClassIds.isEmpty() ? "导入成功" : "导入成功（已加入 " + resolvedClassIds.size() + " 个班级）");
+                    resolvedClassIds.isEmpty() ? "导入成功" : "导入成功（已加入 " + resolvedClassIds.size() + " 个班级）",
+                    issued.setupToken());
             });
         } catch (RuntimeException error) {
             return itemResult(rowNo, account, displayName, classCodes, false, "导入失败，请检查数据后重试");
@@ -152,20 +174,22 @@ public class AccountImport {
     }
 
     private static List<String> parseClassCodes(Object raw) {
-        List<String> out = new ArrayList<>();
-        if (raw instanceof List<?> list) {
+        if (raw == null) return List.of();
+        List<String> values = new ArrayList<>();
+        if (raw instanceof String s) values.add(s);
+        else if (raw instanceof List<?> list) {
             for (Object item : list) {
-                if (item instanceof String s) {
-                    for (String part : s.split("[,，、;；\\s]+")) {
-                        String code = part.strip().toUpperCase();
-                        if (!code.isEmpty() && !out.contains(code)) out.add(code);
-                    }
-                }
+                if (!(item instanceof String)) throw bad("班级编号字段必须是字符串或字符串列表");
+                values.add((String)item);
             }
-        } else if (raw instanceof String s) {
-            for (String part : s.split("[,，、;；\\s]+")) {
+        } else throw bad("班级编号字段格式无效");
+        List<String> out = new ArrayList<>();
+        for (String value : values) {
+            if (value.isBlank()) continue;
+            for (String part : value.split("[,，、;；\\s]+", -1)) {
                 String code = part.strip().toUpperCase();
-                if (!code.isEmpty() && !out.contains(code)) out.add(code);
+                if (code.isEmpty()) throw bad("班级编号不能为空");
+                if (!out.contains(code)) out.add(code);
             }
         }
         return out;
@@ -180,6 +204,13 @@ public class AccountImport {
         map.put("classCodes", classCodes);
         map.put("success", success);
         map.put("message", message);
+        return map;
+    }
+
+    private static Map<String, Object> itemResult(int rowNo, String account, String displayName,
+                                                   List<String> classCodes, boolean success, String message, String setupToken) {
+        Map<String, Object> map = itemResult(rowNo, account, displayName, classCodes, success, message);
+        if (setupToken != null) map.put("setupToken", setupToken);
         return map;
     }
 }

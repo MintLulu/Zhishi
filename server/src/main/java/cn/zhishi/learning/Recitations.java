@@ -456,7 +456,8 @@ public class Recitations {
     public Object delete(@PathVariable String id,@RequestParam(required=false) String flow) {
         if (enhanced(lock(id)) && !F3_FLOW.equals(flow)) throw revision();
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("UPDATE posts SET state='DELETED' WHERE recitation_id=? AND owner_id=? AND state='ACTIVE' AND visibility='PUBLIC'",id,viewer().id());
+        db.run("DELETE FROM post_reactions WHERE post_id IN (SELECT id FROM posts WHERE recitation_id=? AND owner_id=?)",id,viewer().id());
+        db.run("UPDATE posts SET state='DELETED' WHERE recitation_id=? AND owner_id=? AND state='ACTIVE'",id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }

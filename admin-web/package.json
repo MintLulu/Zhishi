@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "npm run typecheck && vite build",
+    "test": "node --test tests/global-materials-ui.test.mjs tests/delete-batches.test.mjs tests/class-management.test.mjs tests/delete-results-csv.test.mjs tests/excel-accounts.test.mjs",
     "test:global-materials": "node --test tests/global-materials-ui.test.mjs tests/delete-batches.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "vue-tsc --noEmit"

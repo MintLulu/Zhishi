@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
-import { api, message, session } from '../api'
+import { api, createRequestGeneration, message, session } from '../api'
 import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
 import LearningTrend from '../components/LearningTrend.vue'
@@ -17,6 +17,7 @@ const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
 type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
 const notices=ref<Notice[]>([])
+const loadGeneration = createRequestGeneration()
 const todayTasks=computed(()=>schedule.value?.tasks
   .filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today)
   .sort((a,b)=>(a.due||'').localeCompare(b.due||'')||(a.priority==='HIGH'?0:1)-(b.priority==='HIGH'?0:1))
@@ -31,20 +32,26 @@ const next=computed(()=>due.value.length
   : draft.value ? {label:'继续复述',href:'#recite?record='+draft.value.id}
   : {label:'开始复述',href:'#recite'})
 async function load() {
+  const generation = loadGeneration.next()
   loading.value=true
   error.value = ''
+  const apply = <T>(update: (value: T) => void) => (value: T) => {
+    if (loadGeneration.isCurrent(generation)) update(value)
+  }
   const results=await Promise.allSettled([
-    api<Stats>('/overview').then(value=>stats.value=value),
-    listMaterials().then(value=>materials.value=value),
-    api<LearningActivity>('/overview/activity').then(value=>activity.value=value),
-    api<Review[]>('/reviews').then(value=>tasks.value=value),
-    api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
-    api<Plan>('/learning-plan').then(value=>schedule.value=value),
-    api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
-    api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
+    api<Stats>('/overview').then(apply(value=>stats.value=value)),
+    listMaterials().then(apply(value=>materials.value=value)),
+    api<LearningActivity>('/overview/activity').then(apply(value=>activity.value=value)),
+    api<Review[]>('/reviews').then(apply(value=>tasks.value=value)),
+    api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(apply(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS'))),
+    api<Plan>('/learning-plan').then(apply(value=>schedule.value=value)),
+    api<CourseItem[]>('/library/courses').then(apply(value=>courses.value=value)),
+    api<Notice[]>('/notices').then(apply(value=>notices.value=value)).catch(()=>{}),
   ])
-  const failed=results.find(result=>result.status==='rejected')
-  if(failed?.status==='rejected') error.value=message(failed.reason)
+  if (!loadGeneration.isCurrent(generation)) return
+  const labels = ['学习概览', '材料', '学习活动', '复习任务', '复述草稿', '学习计划', '课程', '班级消息']
+  const failed = results.flatMap((result, index) => result.status === 'rejected' ? [labels[index]] : [])
+  if (failed.length) error.value = `部分内容加载失败：${failed.join('、')}。点击重试可再次读取。`
   loading.value=false
 }
 async function acknowledge(id:string) {

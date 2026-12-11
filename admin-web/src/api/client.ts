@@ -1,7 +1,7 @@
 import { computed, reactive } from 'vue'
 import { createClient, initialState } from '../../../packages/web-api'
 import { sealAiSettings } from '../../../packages/web-api/ai-envelope'
-export { RequestError, dateLabel, message, newId } from '../../../packages/web-api'
+export { RequestError, createRequestGeneration, dateLabel, message, newId } from '../../../packages/web-api'
 export type { Classroom, Membership, Page, Session, User, UserProfile } from '../../../packages/web-api'
 
 const key = 'zhishi.admin'

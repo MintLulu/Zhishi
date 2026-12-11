@@ -17,4 +17,11 @@ class PasswordResetAuthTest {
         assertTrue(PasswordResetAuth.canResetClassStudent("ADMIN"));
         assertFalse(PasswordResetAuth.canResetClassStudent("STUDENT"));
     }
+
+    @Test
+    void onlySuperAdminCanToggleClassStudents() {
+        assertTrue(PasswordResetAuth.canToggleClassStudent("ADMIN"));
+        assertFalse(PasswordResetAuth.canToggleClassStudent("TEACHER"));
+        assertFalse(PasswordResetAuth.canToggleClassStudent("STUDENT"));
+    }
 }

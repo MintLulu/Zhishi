@@ -98,7 +98,10 @@ public class ApiSupport {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<?> unexpected(Exception e) {
-        log.error("Request failed", e);
+        var attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        var request = attrs == null ? null : attrs.getRequest();
+        log.error("Request failed requestId={} method={} path={}", requestId(),
+            request == null ? "-" : request.getMethod(), request == null ? "-" : request.getRequestURI(), e);
         return problem(new ApiProblem(500, "INTERNAL_ERROR", "服务暂时不可用"));
     }
 }

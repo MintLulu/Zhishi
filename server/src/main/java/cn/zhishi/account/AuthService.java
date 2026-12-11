@@ -2,13 +2,21 @@ package cn.zhishi.account;
 
 import static cn.zhishi.common.ApiSupport.*;
 import static cn.zhishi.core.Api.bad;
+import cn.zhishi.common.AccountLockout;
+import cn.zhishi.common.ApiSupport;
 import cn.zhishi.common.Store;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,19 +25,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AuthService {
     private static final Set<String> FORBIDDEN = Set.of("role", "status", "userId", "passwordHash");
+    private static final int MAX_SESSIONS = 8;
     private final Store db;
     private final PasswordEncoder passwords;
     private final TransactionTemplate tx;
+    private final AccountLockout lockout;
     private final String dummy;
     private final int accessMinutes;
     private final int refreshDays;
 
-    public AuthService(Store db, PasswordEncoder passwords, TransactionTemplate tx,
+    public AuthService(Store db, PasswordEncoder passwords, TransactionTemplate tx, AccountLockout lockout,
                        @Value("${app.access-token-minutes:15}") int accessMinutes,
                        @Value("${app.refresh-token-days:7}") int refreshDays) {
         this.db = db;
         this.passwords = passwords;
         this.tx = tx;
+        this.lockout = lockout;
         this.dummy = passwords.encode(UUID.randomUUID().toString());
         this.accessMinutes = accessMinutes;
         this.refreshDays = refreshDays;
@@ -40,35 +51,81 @@ public class AuthService {
         for (String key : input.keySet()) {
             if (FORBIDDEN.contains(key)) throw validation(key, "注册不能指定服务端管理字段");
         }
-        String account = text(input, "account", 254, true);
-        String displayName = text(input, "displayName", 80, true);
+        String account = Tokens.requireAccount(text(input, "account", 254, true));
+        String displayName = DisplayNames.require(text(input, "displayName", 80, true), "STUDENT");
         String password = PasswordRules.chosen(raw(input, "password"), "password");
         String id = UUID.randomUUID().toString();
         try {
             db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status) VALUES(?,?,?,?, 'STUDENT','ACTIVE')",
-                id, Tokens.accountNorm(account), displayName, passwords.encode(password));
+                id, account, displayName, passwords.encode(password));
         } catch (DataIntegrityViolationException e) {
-            throw conflict("ACCOUNT_EXISTS", "账号已存在");
+            // Preserve non-enumerating duplicate-account behavior, but do not hide
+            // schema, connectivity, or other integrity failures as a successful request.
+            if (isDuplicateKey(e)) return Map.of("accepted", true);
+            throw e;
         }
-        return issue(id);
+        return Map.of("accepted", true);
+    }
+
+    private static boolean isDuplicateKey(DataIntegrityViolationException error) {
+        if (error instanceof DuplicateKeyException) return true;
+        Throwable cause = error.getMostSpecificCause();
+        return cause instanceof SQLException sql && sql.getErrorCode() == 1062;
     }
 
     public Map<String, Object> login(Map<String, Object> input) {
-        String account = Tokens.accountNorm(text(input, "account", 254, true));
+        String account = Tokens.requireAccount(text(input, "account", 254, true));
+        if (!lockout.allow(account)) {
+            throw new ApiSupport.ApiProblem(429, "TOO_MANY_REQUESTS", "尝试次数过多，请稍后再试");
+        }
         String password = raw(input, "password");
-        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
-            throw validation("password","UTF-8 编码最多 72 字节");
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw validation("password", "UTF-8 编码最多 72 字节");
         }
         var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=?", account);
         boolean matches = passwords.matches(password, row.map(r -> "" + r.get("password_hash")).orElse(dummy));
-        LoginRules.requireActive(matches, row.isPresent(),
-            row.map(r -> "" + r.get("status")).orElse(""));
+        try {
+            LoginRules.requireActive(matches, row.isPresent(), row.map(r -> "" + r.get("status")).orElse(""));
+        } catch (RuntimeException e) {
+            lockout.recordFailure(account);
+            throw e;
+        }
         String userId = "" + row.get().get("id");
         return tx.execute(status -> {
             var active = db.find("SELECT id,status FROM app_user WHERE id=?", userId);
-            LoginRules.requireActive(true, active.isPresent(),
-                active.map(r -> "" + r.get("status")).orElse(""));
+            LoginRules.requireActive(true, active.isPresent(), active.map(r -> "" + r.get("status")).orElse(""));
+            lockout.clear(account);
             return issue(userId);
+        });
+    }
+
+    public Map<String, Object> completeSetup(Map<String, Object> input) {
+        String account = Tokens.requireAccount(text(input, "account", 254, true));
+        if (!lockout.allow(account)) {
+            throw new ApiSupport.ApiProblem(429, "TOO_MANY_REQUESTS", "尝试次数过多，请稍后再试");
+        }
+        String setupToken = raw(input, "setupToken");
+        String password = PasswordRules.chosen(raw(input, "newPassword"), "newPassword");
+        String confirm = raw(input, "confirmPassword");
+        if (!password.equals(confirm)) throw bad("两次输入的新密码不一致");
+        return tx.execute(status -> {
+            var row = db.find("""
+                SELECT id,password_setup_digest,status FROM app_user WHERE account_norm=? FOR UPDATE
+                """, account);
+            String digest = row.map(item -> item.get("password_setup_digest") == null ? "" : "" + item.get("password_setup_digest")).orElse("");
+            boolean matches = !digest.isBlank() && digest.equalsIgnoreCase(Tokens.sha256(setupToken));
+            try {
+                LoginRules.requireActive(matches, row.isPresent(), row.map(item -> "" + item.get("status")).orElse(""));
+            } catch (RuntimeException e) {
+                lockout.recordFailure(account);
+                throw e;
+            }
+            String userId = "" + row.get().get("id");
+            db.run("UPDATE app_user SET password_hash=?,password_setup_digest=NULL,must_change_password=FALSE WHERE id=?",
+                passwords.encode(password), userId);
+            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", userId);
+            lockout.clear(account);
+            return Map.of("accepted", true);
         });
     }
 
@@ -76,12 +133,17 @@ public class AuthService {
     public Map<String, Object> refresh(Map<String, Object> input) {
         String refresh = raw(input, "refreshToken");
         var row = db.find("""
-            SELECT s.id,s.user_id FROM auth_session s JOIN app_user u ON u.id=s.user_id
-            WHERE s.refresh_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.refresh_expires>CURRENT_TIMESTAMP(3) FOR UPDATE
+            SELECT s.id,s.user_id,s.revoked FROM auth_session s JOIN app_user u ON u.id=s.user_id
+            WHERE s.refresh_digest=? AND u.status='ACTIVE' AND s.refresh_expires>CURRENT_TIMESTAMP(3) FOR UPDATE
             """, Tokens.sha256(refresh));
         if (row.isEmpty()) throw unauthenticated("TOKEN_EXPIRED", "刷新令牌无效或已过期");
+        String userId = "" + row.get().get("user_id");
+        if (Boolean.TRUE.equals(row.get().get("revoked"))) {
+            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", userId);
+            throw unauthenticated("TOKEN_REUSED", "登录已失效，请重新登录");
+        }
         db.run("UPDATE auth_session SET revoked=TRUE WHERE id=?", row.get().get("id"));
-        return issue("" + row.get().get("user_id"));
+        return issue(userId);
     }
 
     @Transactional
@@ -112,34 +174,41 @@ public class AuthService {
                 Boolean.TRUE.equals(row.get("must_change_password"))));
     }
 
-    public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
-        String old=raw(input,"oldPassword");
-        if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
-            throw validation("oldPassword","UTF-8 编码最多 72 字节");
+    public Map<String, Object> changePassword(String userId, Map<String, Object> input) {
+        String old = raw(input, "oldPassword");
+        if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw validation("oldPassword", "UTF-8 编码最多 72 字节");
         }
-        var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
-        String currentHash=(String)user.get("password_hash");
-        // 先校验原密码，再校验新密码格式与两次一致：错误提示优先级与用户感知一致（原密码错误最优先）
-        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
-            throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
+        var user = db.require("SELECT password_hash,status FROM app_user WHERE id=?", userId);
+        String currentHash = (String) user.get("password_hash");
+        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old, currentHash)) {
+            throw unauthenticated("WRONG_OLD_PASSWORD", "原密码错误");
         }
-        String newPassword=PasswordRules.chosen(raw(input,"newPassword"), "newPassword");
-        if (input.get("confirmPassword") instanceof String confirm && !newPassword.equals(confirm)) {
-            throw bad("两次输入的新密码不一致");
-        }
-        String encoded=passwords.encode(newPassword);
+        String newPassword = PasswordRules.chosen(raw(input, "newPassword"), "newPassword");
+        String confirm = raw(input, "confirmPassword");
+        if (!newPassword.equals(confirm)) throw bad("两次输入的新密码不一致");
+        if (old.equals(newPassword)) throw bad("新密码不能与原密码相同");
+        String encoded = passwords.encode(newPassword);
         return tx.execute(status -> {
-            var locked=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
+            var locked = db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE", userId);
             if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
-                throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
+                throw unauthenticated("WRONG_OLD_PASSWORD", "原密码错误");
             }
-            db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
-            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
-            return issue(userId);
+            db.run("UPDATE app_user SET password_hash=?,password_setup_digest=NULL,must_change_password=FALSE WHERE id=?",
+                encoded, userId);
+            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", userId);
+            return Map.of("changed", true);
         });
     }
 
     private Map<String, Object> issue(String userId) {
+        db.run("""
+            UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id NOT IN (
+                SELECT id FROM (
+                    SELECT id FROM auth_session WHERE user_id=? AND revoked=FALSE ORDER BY created_at DESC LIMIT ?
+                ) newest
+            )
+            """, userId, userId, MAX_SESSIONS - 1);
         String access = Tokens.random();
         String refresh = Tokens.random();
         Instant accessExp = Instant.now().plus(accessMinutes, ChronoUnit.MINUTES);

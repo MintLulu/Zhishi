@@ -471,8 +471,10 @@ class F3WorkflowIntegrationTest {
     }
 
     private String register(String account) throws Exception {
-        return request(null,"POST","/auth/register",Map.of("account",account,"displayName","F3 fixture",
-            "password",PASSWORD),201).path("accessToken").asText();
+        request(null,"POST","/auth/register",Map.of("account",account,"displayName","F3 fixture",
+            "password",PASSWORD),201);
+        return request(null,"POST","/auth/login",Map.of("account",account,"password",PASSWORD),200)
+            .path("accessToken").asText();
     }
 
     private JsonNode request(String token,String method,String path,Map<String,?> payload,int status) throws Exception {

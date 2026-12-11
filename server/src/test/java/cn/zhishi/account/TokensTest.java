@@ -11,6 +11,12 @@ class TokensTest {
     }
 
     @Test
+    void accountNormUsesNfkcAndRootLocale() {
+        assertEquals("abc", Tokens.accountNorm("  \uFF21\uFF22\uFF23  "));
+        assertEquals("\u00df@example.com", Tokens.accountNorm("  \u00DF@Example.com "));
+    }
+
+    @Test
     void sha256IsStableAndNotPlaintext() {
         String hash = Tokens.sha256("DEMO-JOIN-2026");
         assertEquals(64, hash.length());

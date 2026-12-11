@@ -30,7 +30,7 @@ export type CircleNotice = {
 export type ClassAnnouncement = { id:string; title:string; body:string; created:string; visible:boolean }
 export type CircleReport = {
   id:string
-  state:'OPEN'|'HIDDEN'|'DISMISSED'
+  state:'OPEN'|'HIDDEN'|'DELETED'|'DISMISSED'
   targetKind:'POST'|'COMMENT'
   reason:string
   excerpt:string|null

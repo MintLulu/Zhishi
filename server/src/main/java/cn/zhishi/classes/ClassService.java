@@ -34,7 +34,7 @@ public class ClassService {
         if (!user.student() || !user.active()) throw forbidden("仅有效学生可加入班级");
         Object raw = input.get("joinCode");
         if (!(raw instanceof String code) || code.strip().isEmpty()) throw validation("joinCode", "不能为空");
-        String normalized = code.strip();
+        String normalized = JoinCodes.lookup(code);
         var classroom = db.find("""
             SELECT id,name,join_policy,status FROM school_class WHERE class_code=? FOR UPDATE
             """, normalized);

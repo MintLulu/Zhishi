@@ -30,6 +30,11 @@ public class AuthController {
         return ok(auth.login(input));
     }
 
+    @PostMapping("/auth/password-setup")
+    public Map<String, Object> passwordSetup(@RequestBody Map<String, Object> input) {
+        return ok(auth.completeSetup(input));
+    }
+
     @PostMapping("/auth/refresh")
     public Map<String, Object> refresh(@RequestBody Map<String, Object> input) {
         return ok(auth.refresh(input));

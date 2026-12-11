@@ -1,6 +1,7 @@
 package cn.zhishi.classes;
 
 import cn.zhishi.account.CurrentUser;
+import cn.zhishi.common.RequestPaths;
 import cn.zhishi.common.Store;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -59,7 +60,7 @@ public class ClassScope implements WebMvcConfigurer {
     }
 
     public static String currentClass() {
-        return selectedClass().orElseThrow(() -> new ApiProblem(403, "CLASS_ACCESS_DENIED", "请先加入或选择班级"));
+        return selectedClass().orElseThrow(() -> new ApiProblem(400, "MISSING_CLASS_ID", "请选择班级后再操作"));
     }
 
     public static Optional<String> selectedClass() {
@@ -77,7 +78,7 @@ public class ClassScope implements WebMvcConfigurer {
                 if (authentication == null || !(authentication.getPrincipal() instanceof CurrentUser user)) return true;
                 // 这些接口显式使用路径中的 classId，并在控制器内独立授权。
                 // 不用全局选择头阻止超管查看或恢复禁用班级；AI和学习接口仍需ACTIVE作用域。
-                String path = request.getRequestURI().substring(request.getContextPath().length());
+                String path = RequestPaths.withinContext(request);
                 boolean explicitManagement = switch (request.getMethod()) {
                     case "GET" -> path.matches("/api/v1/admin/classes(?:/all|/[^/]+/(?:members|member-candidates|materials|knowledge-point-progress(?:/details)?))?");
                     case "POST" -> path.equals("/api/v1/admin/classes") || path.matches("/api/v1/admin/classes/[^/]+/members/batch");
@@ -92,6 +93,9 @@ public class ClassScope implements WebMvcConfigurer {
                         && path.matches("/api/v1/admin/(?:stats|activity|classroom|assignments|reports|announcements|settings|posts(?:/[^/]+)?)");
                     if (managementSnapshot) requireReadable(selected); else require(selected);
                     request.setAttribute(SCOPE, selected);
+                    return true;
+                }
+                if (!"GET".equals(request.getMethod()) && !"HEAD".equals(request.getMethod())) {
                     return true;
                 }
                 var first = "ADMIN".equals(user.role())
