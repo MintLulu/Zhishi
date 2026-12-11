@@ -66,7 +66,7 @@ const actions: Record<string, string> = {
   LOCAL_ACCOUNT_RENAME: '修改账号名称',
   CLASS_CREATE: '新增班级', CLASS_UPDATE: '更新班级', CLASS_DELETE: '删除班级', CLASS_MEMBERS_UPDATE: '调整班级成员',
   MATERIAL_CREATE: '新增材料', MATERIAL_VERSION: '发布材料版本', MATERIAL_VISIBILITY: '调整材料状态', MATERIAL_DELETE: '删除全局材料',
-  POST_HIDE: '下架成果', COMMENT_HIDE: '下架评论', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
+  POST_HIDE: '下架成果', POST_RESTORE: '恢复公开', COMMENT_HIDE: '下架评论', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
   ANNOUNCEMENT_PUBLISH: '发布公告', ANNOUNCEMENT_WITHDRAW: '撤回公告', CIRCLE_SETTINGS: '更新圈子配置',
   CLASS_NAME_UPDATE: '更新班级名称', ASSIGNMENT_CREATE: '发布班级任务', ASSIGNMENT_WITHDRAW: '撤回班级任务',
 }
@@ -957,6 +957,7 @@ onMounted(() => void load())
               <ElTableColumn label="操作" min-width="140" fixed="right">
                 <template #default="{ row }">
                   <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
+                  <ElButton v-if="row.state === 'HIDDEN'" link type="success" @click="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')">恢复公开</ElButton>
                   <ElButton v-if="row.state === 'VISIBLE' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
                 </template>
               </ElTableColumn>

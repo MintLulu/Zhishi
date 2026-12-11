@@ -14,7 +14,7 @@ public class SocialPolicy {
          (SELECT 1 FROM school_class sc WHERE sc.id=p.class_id AND sc.status='ACTIVE' AND sc.publish_enabled))
         """;
     static final String READABLE_POST = "(" + PUBLIC_POST
-        + " OR (p.owner_id=? AND p.state='ACTIVE' AND NOT p.visibility_locked))";
+        + " OR (p.owner_id=? AND p.state='ACTIVE'))";
     private final Store db;
     public SocialPolicy(Store db) { this.db=db; }
 

@@ -52,3 +52,42 @@ test('首页入口、复习到期与圈子发布班级', async ({ page }) => {
   await expect(page.getByLabel('发布到班级')).toHaveValue('c1')
   await expect(page.locator('option[value="c1"]').last()).toHaveText('软件工程 1 班')
 })
+
+test('本人可切换成果公开状态', async ({ page }) => {
+  const user = { id: 'u1', account: 'demo', username: 'demo', displayName: '测试同学', name: '测试同学', role: 'STUDENT', status: 'ACTIVE' }
+  const post = {
+    id: 'p1', text: '我的成果', kind: 'STUDY', tags: [], images: [], state: 'VISIBLE', visibility: 'PUBLIC',
+    author: '测试同学', mine: true, created: '2026-12-10T08:00:00Z', commentCount: 0, course: '软件工程',
+    resultCard: '专注 25 分钟', likeCount: 0, liked: false, saved: false, comments: [],
+  }
+  let visibility = 'PUBLIC'
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('zhishi.student.access', 'test-token')
+    sessionStorage.setItem('zhishi.student.refresh', 'test-refresh')
+    sessionStorage.setItem('zhishi.student.class', 'c1')
+  })
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1', '')
+    let data: unknown = []
+    if (path === '/users/me') data = user
+    else if (path === '/classes/mine') data = [{ membershipId: 'm1', class: { id: 'c1', name: '软件工程 1 班' }, memberRole: 'STUDENT', state: 'ACTIVE', joinedAt: '2026-09-01T00:00:00Z' }]
+    else if (path === '/settings') data = { theme: 'SYSTEM', fontSize: 'NORMAL', avatar: 'INITIAL', focusGoal: 25, reviewGoal: 3, reminders: true }
+    else if (path === '/circle/settings') data = { likesEnabled: true, commentsEnabled: true, reportsEnabled: true }
+    else if (path === '/notices') data = []
+    else if (path === '/posts/p1/visibility' && request.method() === 'PUT') {
+      visibility = (request.postDataJSON() as { visibility: string }).visibility
+      data = { ...post, visibility }
+    } else if (path === '/posts/p1') data = { ...post, visibility }
+    else if (path === '/posts') data = [{ ...post, visibility }]
+    await route.fulfill({ json: { code: 'OK', message: 'ok', data } })
+  })
+  page.on('dialog', dialog => dialog.accept())
+
+  await page.goto('/#circle?post=p1')
+  await expect(page.getByRole('button', { name: '设为非公开' })).toBeVisible()
+  await page.getByRole('button', { name: '设为非公开' }).click()
+  await expect(page.getByRole('button', { name: '恢复公开' })).toBeVisible()
+  expect(visibility).toBe('PRIVATE')
+})

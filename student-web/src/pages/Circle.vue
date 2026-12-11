@@ -222,6 +222,15 @@ async function sendReport() {
     detailNotice.value='举报已提交，可在通知中查看处理结果'
   })
 }
+async function setVisibility(next:'PUBLIC'|'PRIVATE') {
+  if(!detail.value)return
+  if(!window.confirm(next==='PRIVATE'?'设为非公开后，其他同学将看不到这条成果。继续？':'恢复公开后，本班同学可以再次看到这条成果。继续？'))return
+  await act(async()=>{
+    detail.value=await api('/posts/'+detail.value?.id+'/visibility','PUT',{visibility:next})
+    notice.value=next==='PRIVATE'?'成果已设为非公开':'成果已恢复公开'
+    await load()
+  })
+}
 async function withdraw() {
   if(!detail.value || !window.confirm('撤回这条成果？原分享及图片链接会立即失效。'))return
   await act(async()=>{await api('/posts/'+detail.value?.id,'DELETE');detail.value=undefined;notice.value='成果已撤回';await load()})
@@ -283,7 +292,11 @@ onMounted(async()=>{
     <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
     <div class="actions">
       <button v-if="publishingOpen" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
-      <template v-if="detail.mine"><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
+      <template v-if="detail.mine">
+        <span v-if="detail.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
+        <button v-else class="link" @click="setVisibility(detail.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ detail.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
+        <button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button>
+      </template>
       <button v-else-if="publishingOpen && settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
     </div>
     <div class="section-head subhead"><h2>评论</h2><span class="pill">{{ detail.commentCount }} 条</span></div>

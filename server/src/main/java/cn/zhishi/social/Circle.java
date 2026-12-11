@@ -21,7 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class Circle {
     private static final String POST = """
-        SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
+        SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.visibility,p.created_at AS created,p.course,p.result_card AS resultCard,
         a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
         %1$s AS sharedWithClass,
         (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='ACTIVE' AND c.visibility='PUBLIC'
@@ -253,15 +253,30 @@ public class Circle {
         return detail(id);
     }
 
+    @PutMapping("/posts/{id}/visibility") @Transactional
+    public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String next=choice(input,"visibility","PUBLIC","PRIVATE");
+        var row=db.row("""
+            SELECT class_id AS classId,visibility_locked FROM posts WHERE id=? AND owner_id=? AND state='ACTIVE' FOR UPDATE
+            """,id,viewer().id());
+        if (Store.bool(row.get("visibility_locked"))) throw conflict("该成果已被管理员设为非公开，需管理员恢复");
+        if ("PUBLIC".equals(next)) {
+            db.row("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled FOR SHARE",
+                row.get("classId"));
+        }
+        db.run("UPDATE posts SET visibility=? WHERE id=?",next,id);
+        return detail(id);
+    }
+
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? FOR UPDATE",id,viewer().id());
-        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND (state='ACTIVE' AND visibility='PUBLIC')",id);
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND state='ACTIVE' FOR UPDATE",id,viewer().id());
+        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state='ACTIVE'",id);
         PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
     private void own(String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND (state='ACTIVE' AND visibility='PUBLIC') FOR UPDATE",id,viewer().id());
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND (state='ACTIVE' AND NOT visibility_locked) FOR UPDATE",id,viewer().id());
     }
     private PostContent content(Map<String,Object> input) {
         String course=str(input,"course",80,false);
@@ -369,6 +384,23 @@ public class Circle {
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("POST_HIDE",id,reason);
+        return ok();
+    }
+    @PostMapping("/admin/posts/{id}/restore") @Transactional
+    public Object restorePost(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String reason=str(input,"reason",500,true);
+        var row=db.row("""
+            SELECT p.state,p.visibility_locked AS locked,sc.publish_enabled AS publishEnabled FROM posts p
+            JOIN school_class sc ON sc.id=p.class_id
+            WHERE p.id=? AND p.class_id=? AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().cohort());
+        if (!Store.bool(row.get("locked"))) throw conflict("该成果未被管理员设为非公开");
+        if (!Store.bool(row.get("publishEnabled"))) throw conflict("班级已关闭公开发布");
+        db.run("""
+            UPDATE posts SET visibility='PUBLIC',visibility_locked=FALSE,moderated_by=NULL,moderation_reason=NULL
+            WHERE id=?
+            """,id);
+        audit("POST_RESTORE",id,reason);
         return ok();
     }
     @PostMapping("/admin/comments/{id}/hide") @Transactional
