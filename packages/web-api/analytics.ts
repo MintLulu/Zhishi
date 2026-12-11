@@ -86,6 +86,17 @@ export function summarizeMaterialMastery(reviews: ReviewMetricItem[]): MaterialM
     .sort((a, b) => a.rate - b.rate || b.dueNow - a.dueNow || a.title.localeCompare(b.title, 'zh-CN'))
 }
 
+export const APP_CALENDAR_ZONE = 'Asia/Shanghai'
+
+export function calendarDateIso(now: Date | string = new Date(), timeZone = APP_CALENDAR_ZONE) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(now))
+}
+
 export function classifyReviewUrgency(reviews: ReviewMetricItem[], todayIso: string) {
   let overdue = 0
   let dueToday = 0
