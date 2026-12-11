@@ -8,7 +8,7 @@ import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
 import ReviewCalendar from '../components/ReviewCalendar.vue'
 import type { Trajectory } from '../learning/types'
-import { classifyReviewUrgency } from '../../../packages/web-api/analytics'
+import { calendarDateIso, classifyReviewUrgency } from '../../../packages/web-api/analytics'
 const props=defineProps<{route:string}>()
 const query=new URLSearchParams(props.route.split('?')[1])
 type Priority='LOW'|'NORMAL'|'HIGH'
@@ -89,7 +89,7 @@ const continuous = computed(()=>{
 const dueCount = computed(()=>items.value.filter(item=>item.dueNow).length)
 const pendingCount = computed(()=>items.value.filter(item=>item.state==='PENDING').length)
 const masteredCount = computed(()=>items.value.filter(item=>item.state==='MASTERED').length)
-const todayIso = new Date().toISOString().slice(0, 10)
+const todayIso = calendarDateIso()
 const urgency = computed(()=>classifyReviewUrgency(items.value, todayIso))
 const actionName:Record<string,string> = { ADJUST:'调整计划',ASSESS:'复述自评',PRACTICE:'再次复述',RECALL:'单点复习' }
 const ratingName:Record<string,string> = { UNSURE:'存疑',MISSED:'遗漏',MASTERED:'掌握' }
