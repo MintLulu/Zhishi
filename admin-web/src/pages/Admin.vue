@@ -452,8 +452,8 @@ function toggleClass(row: ClassRow) {
   askAction(
     active ? '禁用班级' : '恢复班级',
     active
-      ? `确认禁用「${row.name}」？禁用后该班师生将无法继续访问该班级空间。`
-      : `确认恢复开放「${row.name}」？`,
+      ? `确认禁用「${row.name}」？禁用后学生不能自主入班，成员调整和编辑会冻结；超级管理员仍可查看保留数据，恢复班级后才可继续管理。`
+      : `确认恢复开放「${row.name}」？恢复后学生才可重新自主入班。`,
     async () => {
       await api('/admin/classes/' + row.id, 'PUT', { status: active ? 'DISABLED' : 'ACTIVE', reason: active ? '超管禁用班级' : '超管恢复班级' })
       flash('班级状态已更新并记录审计')
