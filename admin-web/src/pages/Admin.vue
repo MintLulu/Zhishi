@@ -66,7 +66,7 @@ const actions: Record<string, string> = {
   LOCAL_ACCOUNT_RENAME: '修改账号名称',
   CLASS_CREATE: '新增班级', CLASS_UPDATE: '更新班级', CLASS_DELETE: '删除班级', CLASS_MEMBERS_UPDATE: '调整班级成员',
   MATERIAL_CREATE: '新增材料', MATERIAL_VERSION: '发布材料版本', MATERIAL_VISIBILITY: '调整材料状态', MATERIAL_DELETE: '删除全局材料',
-  POST_HIDE: '下架成果', POST_RESTORE: '恢复公开', COMMENT_HIDE: '下架评论', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
+  POST_HIDE: '下架成果', POST_RESTORE: '恢复公开', COMMENT_HIDE: '下架评论', COMMENT_RESTORE: '恢复评论公开', REPORT_HIDDEN: '处理举报并下架', REPORT_DISMISSED: '结束举报',
   ANNOUNCEMENT_PUBLISH: '发布公告', ANNOUNCEMENT_WITHDRAW: '撤回公告', CIRCLE_SETTINGS: '更新圈子配置',
   CLASS_NAME_UPDATE: '更新班级名称', ASSIGNMENT_CREATE: '发布班级任务', ASSIGNMENT_WITHDRAW: '撤回班级任务',
 }
@@ -1193,9 +1193,10 @@ onMounted(() => void load())
     <div v-if="post.comments?.length" class="comments-block">
       <h3>评论（{{ post.comments.length }}）</h3>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">
-        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '可见' : '已下架' }}</span></div>
+        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '可见' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
         <p class="pre">{{ comment.text }}</p>
         <button v-if="comment.state === 'VISIBLE'" class="link danger" @click="confirm('下架评论', '/admin/comments/' + comment.id + '/hide')">下架评论</button>
+        <button v-else-if="comment.state === 'HIDDEN'" class="link" @click="confirm('恢复评论公开', '/admin/comments/' + comment.id + '/restore')">恢复公开</button>
       </article>
     </div>
   </Dialog>

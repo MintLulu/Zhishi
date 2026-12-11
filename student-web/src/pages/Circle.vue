@@ -181,6 +181,21 @@ async function sendComment() {
     comment.value='';replyTo.value=undefined;commentId=newId();await load()
   })
 }
+async function setCommentVisibility(entry:CircleComment,next:'PUBLIC'|'PRIVATE') {
+  if(!detail.value)return
+  if(!window.confirm(next==='PRIVATE'?'设为非公开后，其他同学将看不到这条评论。继续？':'恢复公开后，本班同学可以再次看到这条评论。继续？'))return
+  await act(async()=>{
+    detail.value=await api('/comments/'+entry.id+'/visibility','PUT',{visibility:next})
+    await load()
+  })
+}
+async function removeComment(entry:CircleComment) {
+  if(!detail.value || !window.confirm('删除这条评论？此操作不可撤销。'))return
+  await act(async()=>{
+    detail.value=await api('/comments/'+entry.id,'DELETE')
+    await load()
+  })
+}
 function chooseReply(entry?:CircleComment) {
   replyTo.value=entry
   commentId=newId()
@@ -306,6 +321,11 @@ onMounted(async()=>{
       <p class="pre">{{ entry.text }}</p>
       <div class="actions">
         <button v-if="publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
+        <template v-if="entry.mine">
+          <span v-if="entry.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
+          <button v-else class="link" @click="setCommentVisibility(entry,entry.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ entry.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
+          <button class="link danger" @click="removeComment(entry)">删除</button>
+        </template>
         <a v-if="detail.mine && !entry.mine" class="link" :href="'#plan?post='+detail.id+'&comment='+entry.id">纳入改进计划</a>
         <button v-if="settings.reportsEnabled && !entry.mine" class="link danger" @click="report(detail.id,entry.id)">举报评论</button>
       </div>

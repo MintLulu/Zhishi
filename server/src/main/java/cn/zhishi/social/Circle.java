@@ -336,17 +336,21 @@ public class Circle {
     }
 
     private Object comments(String post,boolean includeHidden,boolean shared) {
-        var parentFilter=shared ? "" : " AND parent.owner_id=c.owner_id";
-        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked";
-        if (!shared) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
+        boolean staff=Set.of("ADMIN","TEACHER").contains(viewer().role());
+        var parentFilter=shared || staff ? "" : " AND parent.owner_id=c.owner_id";
+        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND ((c.visibility='PUBLIC' AND NOT c.visibility_locked) OR c.owner_id=?)";
+        if (!shared && !staff) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
+        var args=new ArrayList<Object>();
+        args.add(post);
+        if(!includeHidden) args.add(viewer().id());
         var rows=db.list("""
-            SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
+            SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,c.visibility,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
             FROM comments c JOIN app_user a ON a.id=c.owner_id
             LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='ACTIVE' AND parent.visibility='PUBLIC' AND NOT parent.visibility_locked %s
             LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
-            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",post);
+            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",args.toArray());
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
         return rows;
     }
@@ -373,6 +377,27 @@ public class Circle {
         db.run("INSERT INTO comments(id,post_id,owner_id,text,reply_to_id) VALUES(?,?,?,?,?)",comment,id,viewer().id(),text,reply);
         notices.comment(recipient,id,comment,reply!=null);
         return detail(id);
+    }
+
+    @PutMapping("/comments/{id}/visibility") @Transactional
+    public Object commentVisibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String next=choice(input,"visibility","PUBLIC","PRIVATE");
+        var row=db.row("""
+            SELECT c.post_id AS postId,c.visibility_locked AS locked FROM comments c
+            WHERE c.id=? AND c.owner_id=? AND c.state='ACTIVE' FOR UPDATE
+            """,id,viewer().id());
+        if (Store.bool(row.get("locked"))) throw conflict("该评论已被管理员设为非公开，需管理员恢复");
+        db.run("UPDATE comments SET visibility=? WHERE id=?",next,id);
+        return detail((String)row.get("postId"));
+    }
+
+    @DeleteMapping("/comments/{id}") @Transactional
+    public Object withdrawComment(@PathVariable String id) {
+        var row=db.row("""
+            SELECT post_id AS postId FROM comments WHERE id=? AND owner_id=? AND state='ACTIVE' FOR UPDATE
+            """,id,viewer().id());
+        db.run("UPDATE comments SET state='DELETED' WHERE id=? AND state='ACTIVE'",id);
+        return detail((String)row.get("postId"));
     }
 
     @PostMapping("/admin/posts/{id}/hide") @Transactional
@@ -413,6 +438,21 @@ public class Circle {
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         audit("COMMENT_HIDE",id,reason);
+        return ok();
+    }
+    @PostMapping("/admin/comments/{id}/restore") @Transactional
+    public Object restoreComment(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String reason=str(input,"reason",500,true);
+        var row=db.row("""
+            SELECT c.visibility_locked AS locked FROM comments c JOIN posts p ON p.id=c.post_id
+            WHERE c.id=? AND p.class_id=? AND c.state='ACTIVE' AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().cohort());
+        if (!Store.bool(row.get("locked"))) throw conflict("该评论未被管理员设为非公开");
+        db.run("""
+            UPDATE comments SET visibility='PUBLIC',visibility_locked=FALSE,moderated_by=NULL,moderation_reason=NULL
+            WHERE id=?
+            """,id);
+        audit("COMMENT_RESTORE",id,reason);
         return ok();
     }
     private void audit(String action,String target,String reason) {

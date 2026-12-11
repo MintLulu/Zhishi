@@ -91,3 +91,55 @@ test('本人可切换成果公开状态', async ({ page }) => {
   await expect(page.getByRole('button', { name: '恢复公开' })).toBeVisible()
   expect(visibility).toBe('PRIVATE')
 })
+
+test('本人可切换并删除自己的评论', async ({ page }) => {
+  const user = { id: 'u1', account: 'demo', username: 'demo', displayName: '测试同学', name: '测试同学', role: 'STUDENT', status: 'ACTIVE' }
+  const comment = {
+    id: 'c1', text: '我的评论', author: '测试同学', state: 'VISIBLE', created: '2026-12-10T08:00:00Z',
+    replyTo: null, replyAuthor: null, mine: true, visibility: 'PUBLIC',
+  }
+  let visibility = 'PUBLIC'
+  let deleted = false
+  const post = {
+    id: 'p1', text: '我的成果', kind: 'STUDY', tags: [], images: [], state: 'VISIBLE', visibility: 'PUBLIC',
+    author: '测试同学', mine: true, created: '2026-12-10T08:00:00Z', commentCount: 1, course: '软件工程',
+    resultCard: '专注 25 分钟', likeCount: 0, liked: false, saved: false,
+  }
+  const detail = () => ({ ...post, commentCount: deleted ? 0 : 1, comments: deleted ? [] : [{ ...comment, visibility }] })
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('zhishi.student.access', 'test-token')
+    sessionStorage.setItem('zhishi.student.refresh', 'test-refresh')
+    sessionStorage.setItem('zhishi.student.class', 'c1')
+  })
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1', '')
+    let data: unknown = []
+    if (path === '/users/me') data = user
+    else if (path === '/classes/mine') data = [{ membershipId: 'm1', class: { id: 'c1', name: '软件工程 1 班' }, memberRole: 'STUDENT', state: 'ACTIVE', joinedAt: '2026-09-01T00:00:00Z' }]
+    else if (path === '/settings') data = { theme: 'SYSTEM', fontSize: 'NORMAL', avatar: 'INITIAL', focusGoal: 25, reviewGoal: 3, reminders: true }
+    else if (path === '/circle/settings') data = { likesEnabled: true, commentsEnabled: true, reportsEnabled: true, publishEnabled: true }
+    else if (path === '/notices') data = []
+    else if (path === '/comments/c1/visibility' && request.method() === 'PUT') {
+      visibility = (request.postDataJSON() as { visibility: string }).visibility
+      data = detail()
+    } else if (path === '/comments/c1' && request.method() === 'DELETE') {
+      deleted = true
+      data = detail()
+    } else if (path === '/posts/p1') data = detail()
+    else if (path === '/posts') data = [post]
+    await route.fulfill({ json: { code: 'OK', message: 'ok', data } })
+  })
+  page.on('dialog', dialog => dialog.accept())
+
+  await page.goto('/#circle?post=p1')
+  const commentRow = page.locator('.comment').filter({ hasText: '我的评论' })
+  await expect(commentRow.getByRole('button', { name: '设为非公开' })).toBeVisible()
+  await commentRow.getByRole('button', { name: '设为非公开' }).click()
+  await expect(commentRow.getByRole('button', { name: '恢复公开' })).toBeVisible()
+  expect(visibility).toBe('PRIVATE')
+  await commentRow.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByText('还没有评论。')).toBeVisible()
+  expect(deleted).toBe(true)
+})

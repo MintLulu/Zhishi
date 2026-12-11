@@ -4,6 +4,7 @@ export type CircleComment = Comment & {
   replyTo:string|null
   replyAuthor:string|null
   mine:boolean
+  visibility:'PUBLIC'|'PRIVATE'
 }
 
 export type CirclePost = Omit<Post,'comments'> & {
