@@ -25,11 +25,11 @@ async function login(prefix) {
   })).accessToken;
 }
 async function student() {
-  const data=await api('/auth/register','POST',{
-    account:'image-'+crypto.randomUUID(),displayName:'图片权限验收',password:'Images-QA-fixture-2026!',
-  },undefined,undefined,201);
-  const membership=await api('/classes/join','POST',{joinCode:process.env.TEST_CLASS_JOIN_CODE},data.accessToken);
-  return {token:data.accessToken,classId:membership.class.id};
+  const account='image-'+crypto.randomUUID(), password='Images-QA-fixture-2026!'
+  await api('/auth/register','POST',{account,displayName:'图片权限验收',password},undefined,undefined,201)
+  const accessToken=(await api('/auth/login','POST',{account,password})).accessToken
+  const membership=await api('/classes/join','POST',{joinCode:process.env.TEST_CLASS_JOIN_CODE},accessToken)
+  return {token:accessToken,classId:membership.class.id};
 }
 async function imageStatus(id,token,classId,status) {
   const response=await fetch(base+'/images/'+id,{

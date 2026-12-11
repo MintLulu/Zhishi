@@ -18,10 +18,13 @@ async function call(path, { token, classId, method = 'GET', body, status = 200 }
   return result.data ?? result;
 }
 async function register(name) {
-  return (await call('/auth/register', {
+  const account = name + '-' + suffix
+  const password = 'F3-fixture-no-secrets-7!'
+  await call('/auth/register', {
     method: 'POST', status: 201,
-    body: { account: name + '-' + suffix, displayName: name, password: 'F3-fixture-no-secrets-7!' }
-  })).accessToken;
+    body: { account, displayName: name, password }
+  })
+  return (await call('/auth/login', { method: 'POST', body: { account, password } })).accessToken
 }
 const token = await register('f3-owner');
 const peer = await register('f3-peer');

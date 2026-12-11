@@ -55,7 +55,8 @@ function scoped(token: string, classId: string): Scope {
   return { classId, headers: {...bearer(token), 'X-Class-Id': classId} }
 }
 export async function registerStudent(request: APIRequestContext, account: string, password: string, displayName: string) {
-  const tokens = await api<TokenPair>(request, '/auth/register', 'POST', {account, displayName, password})
+  await api(request, '/auth/register', 'POST', {account, displayName, password})
+  const tokens = await api<TokenPair>(request, '/auth/login', 'POST', {account, password})
   const membership = await api<Membership>(request, '/classes/join', 'POST', {joinCode: fixture('TEST_CLASS_JOIN_CODE')}, bearer(tokens.accessToken))
   return scoped(tokens.accessToken, membership.class.id)
 }
