@@ -40,9 +40,12 @@ async function request(path, options = {}) {
 
 async function student() {
   const account = 'byok-test-' + randomUUID().slice(0, 20)
-  const data = await request('/auth/register', {
+  await request('/auth/register', {
     method: 'POST', status: 201,
     body: { account, password: fixturePassword, displayName: 'Synthetic AI settings test' },
+  })
+  const data = await request('/auth/login', {
+    method: 'POST', body: { account, password: fixturePassword },
   })
   return data.accessToken
 }

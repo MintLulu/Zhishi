@@ -68,10 +68,15 @@ async function login(prefix) {
 const teacher = await login('TEST_TEACHER');
 const otherTeacher = await login('TEST_FOREIGN_TEACHER');
 const peerTeacher = await login(process.env.TEST_COTEACHER_ACCOUNT ? 'TEST_COTEACHER' : 'TEST_ADMIN');
-const student = (await request('/auth/register', {
+const studentAccount = 'class-ai-fixture-' + randomUUID()
+const studentPassword = 'Synthetic-Class-AI7!'
+await request('/auth/register', {
   method: 'POST', status: 201, body: {
-    account: 'class-ai-fixture-' + randomUUID(), password: 'Synthetic-Class-AI7!', displayName: 'Synthetic class AI student',
+    account: studentAccount, password: studentPassword, displayName: 'Synthetic class AI student',
   },
+})
+const student = (await request('/auth/login', {
+  method: 'POST', body: { account: studentAccount, password: studentPassword },
 })).accessToken;
 async function join(key) {
   return (await request('/classes/join', {
