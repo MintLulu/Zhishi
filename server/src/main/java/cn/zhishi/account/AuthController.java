@@ -15,7 +15,8 @@ public class AuthController {
     public AuthController(AuthService auth) { this.auth = auth; }
 
     public static CurrentUser current() {
-        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        Object principal = authentication == null ? null : authentication.getPrincipal();
         if (principal instanceof CurrentUser user) return user;
         throw unauthenticated("UNAUTHENTICATED", "请先登录");
     }
