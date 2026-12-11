@@ -187,6 +187,8 @@ jobs:
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome
         working-directory: student-web
+      - run: npm run test:e2e -- --project=Mobile
+        working-directory: student-web
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
