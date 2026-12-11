@@ -100,6 +100,38 @@ class AutoMaterialTest {
         assertEquals("ACTIVE",db.state);
     }
     //update-end---author:codex ---date:20261207  for：【F2】阻止恢复已删除材料-----------
+    @Test void knowledgePointsCannotBeRewrittenAfterRecitation() {
+        db.recitations=1;
+        db.points.add(Map.of("id","p1","pointText","原知识点","positionNo",1,"origin","MANUAL"));
+        var problem=assertThrows(ApiProblem.class,()->materials.replacePoints(VERSION,
+            Map.of("items",List.of(Map.of("pointText","改掉旧记录","positionNo",1)))));
+        assertEquals(409,problem.status);
+        assertEquals("VERSION_IN_USE",problem.code);
+        assertEquals("原知识点",db.points.getFirst().get("pointText"));
+    }
+
+    @Test void recitationKeepsBoundVersionWhenMaterialGetsANewEdition() {
+        db.recitations=1;
+        db.boundVersion=VERSION;
+        materials.createVersion("material",Map.of(
+            "expectedVersionId",VERSION,"title","新版材料","course","未分类",
+            "content","新正文","parseMode","MANUAL","points",List.of("新知识点")));
+        assertEquals(1,db.versionInserts);
+        assertEquals(VERSION,db.boundVersion);
+        assertFalse(db.recitationUpdated);
+    }
+
+    @Test void recitationCannotSwitchToANewerMaterialVersion() {
+        db.findRecitation=new HashMap<>(Map.of("user_id","owner","version_id",VERSION,"mode","HINT","deleted",false));
+        db.findRecitation.put("f3_flow",null);
+        var recitations=new Recitations(db,materials,null,null,scope);
+        var problem=assertThrows(ApiProblem.class,()->ReflectionTestUtils.invokeMethod(
+            recitations,"createDraft","draft",
+            Map.of("versionId","22222222-2222-4222-8222-222222222222","mode","HINT"),""));
+        assertEquals(409,problem.status);
+        assertFalse(db.recitationUpdated);
+    }
+
     @Test void autoReextractionDoesNotShortCircuitOnUnchangedBody() {
         db.versionInserts=0;
         materials.createVersion("material",Map.of(
@@ -114,7 +146,10 @@ class AutoMaterialTest {
     private static class MemoryStore extends Store {
         String mode,status;
         String state="ACTIVE";
-        int versionInserts,materialStateUpdates;
+        String boundVersion;
+        Map<String,Object> findRecitation;
+        int versionInserts,materialStateUpdates,recitations;
+        boolean recitationUpdated;
         final List<Map<String,Object>> points=new ArrayList<>();
         MemoryStore() { super(null,null); }
         @Override public Map<String,Object> row(String sql,Object...args) {
@@ -129,10 +164,15 @@ class AutoMaterialTest {
                 Map.entry("content","# 缓存工作原理\n- 数据复用策略"),Map.entry("state",state),Map.entry("materialState",state),
                 Map.entry("archived","ARCHIVED".equals(state)));
         }
-        @Override public Optional<Map<String,Object>> find(String sql,Object...args) { return Optional.empty(); }
-        @Override public long count(String sql,Object...args) { return 0; }
+        @Override public Optional<Map<String,Object>> find(String sql,Object...args) {
+            return sql.contains("FROM recitation") && findRecitation!=null ? Optional.of(findRecitation) : Optional.empty();
+        }
+        @Override public long count(String sql,Object...args) {
+            return sql.contains("FROM recitation") ? recitations : 0;
+        }
         @Override public List<Map<String,Object>> list(String sql,Object...args) { return List.copyOf(points); }
         @Override public int run(String sql,Object...args) {
+            if(sql.contains("UPDATE recitation") || sql.contains("DELETE FROM recitation")) recitationUpdated=true;
             if(sql.contains("UPDATE material SET state=?")) {materialStateUpdates++;state=(String)args[0];}
             if(sql.contains("INSERT INTO material_version")) {versionInserts++;mode=(String)args[6];status=(String)args[7];}
             if(sql.contains("DELETE FROM knowledge_point")) points.clear();
