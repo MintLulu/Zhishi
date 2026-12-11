@@ -17,7 +17,10 @@ const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
 type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
 const notices=ref<Notice[]>([])
-const todayTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today).slice(0,5)||[])
+const todayTasks=computed(()=>schedule.value?.tasks
+  .filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today)
+  .sort((a,b)=>(a.due||'').localeCompare(b.due||'')||(a.priority==='HIGH'?0:1)-(b.priority==='HIGH'?0:1))
+  .slice(0,5)||[])
 const todayReviews=computed(()=>activity.value?.days.at(-1)?.reviews)
 const due=computed(()=>tasks.value.filter(item=>item.dueNow))
 const todayFocus=computed(()=>activity.value?.days.at(-1)?.focusMs)
@@ -52,7 +55,9 @@ onMounted(load)
 const actions = [
   { title:'知识复述', detail:'用自己的话讲一遍', icon:BookOpen, link:'#recite', tone:'blue' },
   { title:'自习专注', detail:'安排一段专注时间', icon:Timer, link:'#focus', tone:'cyan' },
+  { title:'学习计划', detail:'安排任务与截止日期', icon:CalendarCheck, link:'#plan', tone:'blue' },
   { title:'复习中心', detail:'复练薄弱点，回看两次复述', icon:CalendarCheck, link:'#review', tone:'amber' },
+  { title:'知识库', detail:'管理课程与学习材料', icon:Layers3, link:'#library', tone:'violet' },
   { title:'学习圈子', detail:'发布成果，交流方法', icon:Users, link:'#circle', tone:'violet' },
 ]
 </script>
@@ -65,15 +70,15 @@ const actions = [
       <p>{{ due.length ? '逐项再讲一遍，并回看前后两次的表达。' : draft ? draft.title+'还有一次未完成的复述。' : '选择一份课程材料，用自己的话讲一遍，再用自评找到需要巩固的知识点。' }}</p>
       <div class="actions"><a :href="next.href" class="primary">{{ next.label }} <ArrowRight :size="18" /></a><a href="#focus" class="hero-secondary">开始自习</a></div>
     </div>
-    <div class="hero-progress">
+    <a class="hero-progress" href="#report" aria-label="查看学习报告">
       <div class="plan-ring" :style="{'--plan':planPercent+'%'}"><div><strong>{{ activity ? activity.mastered : '—' }}</strong><small>已巩固</small></div></div>
-      <div><strong>薄弱点复习</strong><small>{{ activity ? '共 '+planCount+' 项 · '+activity.pending+' 项待复习' : '正在读取学习进度' }}</small></div>
-    </div>
+      <div><strong>薄弱点复习</strong><small>{{ activity ? '共 '+planCount+' 项 · '+activity.pending+' 项待复习' : '正在读取学习进度' }}</small><small class="report-link">查看学习报告 →</small></div>
+    </a>
   </section>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <section class="home-bottom v3-home-agenda">
     <div class="panel"><div class="section-head"><h2>今日任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
-      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
+      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row" :class="{ 'today-task': task.due===schedule?.today }"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small>{{ task.due }}{{ task.due===schedule?.today?' · 今天截止':'' }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
       <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有到期的学习任务。' }}</p>
     </div>
     <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
@@ -83,7 +88,7 @@ const actions = [
     </div>
   </section>
   <section class="home-section"><div class="section-head"><h2>学习工具</h2></div>
-    <div class="quick-grid"><a v-for="action in actions" :key="action.title" :href="action.link" class="quick-card">
+    <div class="quick-grid home-tools"><a v-for="action in actions" :key="action.title" :href="action.link" class="quick-card">
       <span class="motion-icon" :class="action.tone"><component :is="action.icon" :size="22" /></span>
       <ChevronRight class="quick-arrow" :size="18" />
       <strong>{{ action.title }}</strong><small>{{ action.detail }}</small>
@@ -111,3 +116,12 @@ const actions = [
     <article v-for="item in notices.slice(0,5)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button v-if="!item.read" class="link" @click="acknowledge(item.id)">标为已读</button></article>
   </div></section>
 </template>
+
+<style scoped>
+a.hero-progress{color:inherit;text-decoration:none;transition:border-color .16s,transform .16s}
+a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
+.report-link{color:#8ee8f0!important;font-weight:600}
+.today-task{border-left:3px solid #e19a45;background:#fffaf3}
+.home-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:720px){.home-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>

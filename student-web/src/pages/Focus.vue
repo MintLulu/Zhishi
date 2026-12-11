@@ -109,6 +109,10 @@ async function act(work:()=>Promise<void>) {
   finally { busy.value=false }
 }
 async function start() {
+  // 专注模式在用户点击“开始自习”的手势内请求全屏，避免异步请求后失去授权。
+  if (mode.value==='FOCUS' && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    void document.documentElement.requestFullscreen().catch(()=>{})
+  }
   await act(async()=>{
     ended.value=undefined
     feedback.value=''
@@ -192,9 +196,13 @@ async function interrupt(reason:string) {
   if(operation) { queuedInterruption=reason; return }
   try { await send('INTERRUPT',reason) } catch { /* last confirmation remains authoritative */ }
 }
-function visibility() { if(document.hidden && item.value?.state==='RUNNING') void interrupt('页面切至后台') }
+function visibility() {
+  // 需求 5.5/3.4：普通模式和专注模式进入后台都必须暂停，后台时间不计入有效时长。
+  if(document.hidden && item.value?.state==='RUNNING') void interrupt('页面切至后台')
+}
 function fullscreenChange() {
-  if (!unmounted && !document.fullscreenElement && item.value?.mode==='FOCUS' && item.value.state==='RUNNING') void interrupt('退出全屏')
+  // 强制退出全屏时保留会话并暂停；结束计时主动退出全屏时不触发。
+  if(!unmounted && !document.fullscreenElement && item.value?.mode==='FOCUS' && item.value.state==='RUNNING') void interrupt('退出全屏')
 }
 function offline() { void interrupt('网络连接断开') }
 function pageHide() {
@@ -368,18 +376,18 @@ onMounted(()=>{
   },150)
   window.addEventListener('hashchange',syncHash)
   document.addEventListener('visibilitychange',visibility)
+  document.addEventListener('fullscreenchange',fullscreenChange)
   window.addEventListener('offline',offline)
   window.addEventListener('pagehide',pageHide)
-  document.addEventListener('fullscreenchange',fullscreenChange)
 })
 onBeforeUnmount(()=>{
   pageHide(); unmounted=true; emit('minimal',false); studyFloater.visible=false
   if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
   clearTimeout(heartbeat); clearInterval(animation)
   document.removeEventListener('visibilitychange',visibility)
+  document.removeEventListener('fullscreenchange',fullscreenChange)
   window.removeEventListener('hashchange',syncHash)
   window.removeEventListener('offline',offline); window.removeEventListener('pagehide',pageHide)
-  document.removeEventListener('fullscreenchange',fullscreenChange)
   stopNoise()
   if(audio)void audio.close().catch(()=>{})
 })
