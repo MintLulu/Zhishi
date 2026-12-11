@@ -261,6 +261,7 @@ onMounted(async()=>{
 </script>
 
 <template>
+  <div class="circle-page">
   <div class="page-title"><div><h1>学习圈子</h1><p>分享你选择公开的学习成果，与班级同学交流。</p></div><div class="actions">
     <button class="secondary" @click="inboxOpen=true;loadInbox()"><Bell :size="17" /> 通知<span v-if="unread" class="notice-count">{{ unread }}</span></button>
     <button v-if="publishingOpen" class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
@@ -354,14 +355,141 @@ onMounted(async()=>{
       <button v-if="!item.read || item.postId" class="link" @click="read(item)">{{ item.postId?'查看讨论':'标为已读' }}</button>
     </article>
   </Dialog>
+  </div>
 </template>
 
 <style scoped>
-.notice-count{display:inline-grid;min-width:1.2rem;height:1.2rem;place-items:center;border-radius:20px;padding:0 4px;background:#0d777e;color:white;font-size:.73rem}
-.reply-label,.reply-compose{margin-inline-start:6px;color:#0e6975}
-.highlight{border-radius:9px;padding-inline:10px;background:#edf8f8}
-.circle-notice{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.circle-page{
+  --circle-line:#efd3e2;
+  --line:#efd3e2;
+  --ink:#453244;
+  --muted:#7c6575;
+  --soft:#fff0f6;
+  --accent:#4f9f87;
+  position:relative;
+}
+.circle-page .page-title h1{color:#50374d; letter-spacing:-.02em}
+.circle-page .page-title h1::after{content:""; display:block; width:56px; height:3px; margin-top:7px; border-radius:999px; background:linear-gradient(90deg,#e58ab2,#78cbb2)}
+.circle-page .page-title p{color:#806a79}
+.circle-page .primary{
+  background:linear-gradient(135deg,#f2a9c7,#9fe4c9);
+  border:1px solid #eab8ce;
+  color:#3f2a3e;
+  box-shadow:0 7px 18px rgba(190,110,148,.20),inset 0 1px 0 rgba(255,255,255,.65);
+}
+.circle-page .primary:hover:not(:disabled){background:linear-gradient(135deg,#ee96ba,#8bdbbc); color:#382337}
+.circle-page .secondary{background:#fffafc; border-color:#ecd0df; color:#5b3f53}
+.circle-page .secondary:hover:not(:disabled),.circle-page .secondary.chosen{background:#eefbf6; border-color:#b8e2d4; color:#2f7664}
+.circle-page .segments{background:linear-gradient(135deg,#ffe8f2,#e8fbf3); border:1px solid #f1d4e2}
+.circle-page .segments button{color:#7a5c6d}
+.circle-page .segments button.chosen{background:#fff; color:#9b416a; box-shadow:0 2px 8px rgba(190,95,138,.14),0 0 0 1px rgba(190,95,138,.05)}
+.circle-page .circle-panel{
+  background:
+    radial-gradient(110% 80% at 100% 0%,rgba(255,190,216,.22),transparent 56%),
+    radial-gradient(90% 75% at 0% 100%,rgba(169,235,210,.26),transparent 58%),
+    linear-gradient(160deg,#fffafc 0%,#fff 48%,#f6fffb 100%);
+  border-color:var(--circle-line);
+  box-shadow:0 20px 55px rgba(179,108,141,.10),0 2px 6px rgba(60,140,115,.05);
+}
+.circle-page .circle-panel .filters{
+  padding:10px 12px;
+  background:linear-gradient(135deg,#fff4f9,#f0fdf8);
+  border:1px solid #eed4e2;
+  border-radius:14px;
+}
+.circle-page :deep(input),.circle-page :deep(textarea),.circle-page :deep(select){
+  background:#fffdfd; border-color:#e9ccda; color:#463143;
+}
+.circle-page :deep(input:focus),.circle-page :deep(textarea:focus),.circle-page :deep(select:focus){
+  border-color:#5eae95; box-shadow:0 0 0 3px rgba(94,174,149,.16);
+}
+.circle-page :deep(input::placeholder),.circle-page :deep(textarea::placeholder){color:#a58b9a}
+.circle-page :deep(.post-card){
+  border-color:#f2d6e3;
+  border-radius:16px;
+  background:linear-gradient(165deg,#fff 0%,#fff8fb 55%,#f3fffa 100%);
+  box-shadow:0 8px 22px rgba(176,112,144,.08),inset 0 1px 0 rgba(255,255,255,.9);
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
+}
+.circle-page :deep(.post-card:hover){
+  transform:translateY(-2px);
+  border-color:#e9bcd2;
+  box-shadow:0 15px 34px rgba(176,112,144,.14),inset 0 1px 0 rgba(255,255,255,.95);
+}
+.circle-page :deep(.post-author .avatar),.circle-page :deep(.avatar){
+  background:linear-gradient(135deg,#ffd3e5,#b9efdc);
+  color:#6d3c5b;
+  box-shadow:0 0 0 2px #fff,0 4px 10px rgba(180,100,140,.14);
+}
+.circle-page :deep(.link){color:#9a4a70}
+.circle-page :deep(.link:hover){color:#73314f; background:#fff0f6}
+.circle-page :deep(.link.danger){color:#b23a5c}
+.circle-page :deep(.link.danger:hover){color:#8f2947; background:#ffedf2}
+.circle-page :deep(.icon-button){color:#9a4a70}
+.circle-page :deep(.icon-button:hover){color:#73314f; background:#fff0f6}
+.circle-page :deep(.pill){background:#fceaf2; color:#92506f; border:1px solid #f4d4e2}
+.circle-page :deep(.pill.blue){background:#e8faf3; color:#367d68; border-color:#ccefe1}
+.circle-page :deep(.pill.amber){background:#fff0e5; color:#a05e36; border-color:#f6dcc7}
+.circle-page :deep(.tag-button){background:#fdebf3; color:#964a6e}
+.circle-page :deep(.tag-button:hover){background:#e8faf3; color:#2f7b65}
+.circle-page :deep(.card-actions){border-top-color:#f3dbe6}
+.circle-page :deep(.result-card){
+  border-color:#f0c8db;
+  border-left-color:#63b99f;
+  background:linear-gradient(135deg,#fff0f7 0%,#f3fdf8 72%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9);
+}
+.circle-page :deep(.result-card span){color:#a24f75}
+.circle-page :deep(.result-card strong){color:#3e3548}
+.circle-page :deep(.dialog){
+  background:linear-gradient(160deg,#fffafc 0%,#f4fffa 100%);
+  border-color:#efd0df;
+}
+.circle-page :deep(.dialog)::backdrop{background:rgba(70,45,60,.32); backdrop-filter:blur(6px)}
+.notice-count{display:inline-grid;min-width:1.2rem;height:1.2rem;place-items:center;border-radius:20px;padding:0 4px;background:linear-gradient(135deg,#c65f8d,#4f9f87);color:white;font-size:.73rem;box-shadow:0 3px 8px rgba(180,90,130,.22)}
+.reply-label,.reply-compose{margin-inline-start:6px;color:#a24f75}
+.highlight{border-radius:12px;padding-inline:10px;background:#fff1f7}
+.circle-notice{padding:10px 0;border-bottom:1px solid #f3dbe6;overflow-wrap:anywhere}
 .circle-notice p{margin:6px 0}
-.detail-card{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border-radius:9px;background:#eaf7fa;overflow-wrap:anywhere}
-.detail-card small{color:#186a75}
+.detail-card{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border:1px solid #f0cbdc;border-left:4px solid #66b99f;border-radius:12px;background:linear-gradient(135deg,#fff0f7,#f1fdf8);overflow-wrap:anywhere}
+.detail-card small{color:#a24f75}
+html[data-theme=dark] .circle-page{
+  --ink:#f5eaf1;
+  --muted:#baa6b4;
+  --line:#4b3747;
+  --soft:#2b2230;
+  --accent:#8cdcc2;
+}
+html[data-theme=dark] .circle-page .page-title h1{color:#f7eaf3}
+html[data-theme=dark] .circle-page .page-title p{color:#bda7b5}
+html[data-theme=dark] .circle-page .primary{background:linear-gradient(135deg,#8f4e6d,#3d8b74); border-color:#a5607e; color:#fff5fa; box-shadow:0 7px 20px rgba(0,0,0,.24)}
+html[data-theme=dark] .circle-page .secondary{background:#2b2230; border-color:#533c4d; color:#f0dfe8}
+html[data-theme=dark] .circle-page .segments{background:linear-gradient(135deg,#33232e,#213a33); border-color:#4b3747}
+html[data-theme=dark] .circle-page .segments button{color:#c7aebc}
+html[data-theme=dark] .circle-page .segments button.chosen{background:#3b2b38; color:#ffd9e8}
+html[data-theme=dark] .circle-page .circle-panel{
+  background:
+    radial-gradient(110% 80% at 100% 0%,rgba(214,125,163,.13),transparent 56%),
+    radial-gradient(90% 75% at 0% 100%,rgba(94,190,162,.14),transparent 58%),
+    linear-gradient(160deg,#241d29,#192a26);
+  border-color:#4b3747;
+  box-shadow:0 20px 55px rgba(0,0,0,.24);
+}
+html[data-theme=dark] .circle-page .circle-panel .filters{background:linear-gradient(135deg,#2d2230,#1e342e); border-color:#4b3747}
+html[data-theme=dark] .circle-page :deep(input),html[data-theme=dark] .circle-page :deep(textarea),html[data-theme=dark] .circle-page :deep(select){background:#241d29; border-color:#533c4d; color:#f5eaf1}
+html[data-theme=dark] .circle-page :deep(.post-card){background:linear-gradient(165deg,#241d29,#1c2d29); border-color:#4b3747; box-shadow:0 8px 24px rgba(0,0,0,.22)}
+html[data-theme=dark] .circle-page :deep(.post-card:hover){border-color:#6b4a5f; box-shadow:0 15px 34px rgba(0,0,0,.3)}
+html[data-theme=dark] .circle-page :deep(.link){color:#e7a9c4}
+html[data-theme=dark] .circle-page :deep(.link:hover){color:#ffd3e5; background:#33232e}
+html[data-theme=dark] .circle-page :deep(.icon-button){color:#e7a9c4}
+html[data-theme=dark] .circle-page :deep(.pill){background:#33232e; color:#e2b6c9; border-color:#4b3747}
+html[data-theme=dark] .circle-page :deep(.pill.blue){background:#203a32; color:#9fe6cf; border-color:#31594c}
+html[data-theme=dark] .circle-page :deep(.tag-button){background:#33232e; color:#e7a9c4}
+html[data-theme=dark] .circle-page :deep(.result-card){background:linear-gradient(135deg,#33232e,#1f3730); border-color:#5a3d4e; border-left-color:#6fc4aa}
+html[data-theme=dark] .circle-page :deep(.result-card span){color:#e7a9c4}
+html[data-theme=dark] .circle-page :deep(.result-card strong){color:#f6e9f0}
+html[data-theme=dark] .circle-page :deep(.dialog){background:linear-gradient(160deg,#241d29,#192a26); border-color:#4b3747}
+html[data-theme=dark] .circle-page .detail-card{background:linear-gradient(135deg,#33232e,#1f3730); border-color:#5a3d4e; border-left-color:#6fc4aa}
+html[data-theme=dark] .circle-page .circle-notice{border-bottom-color:#4b3747}
+@media (prefers-reduced-motion:reduce){.circle-page :deep(.post-card){transition:none}.circle-page :deep(.post-card:hover){transform:none}}
 </style>
