@@ -128,6 +128,9 @@ class AdminRefactorTest {
         assertEquals(1, students.getFirst().get("mastered"));
         assertEquals(Map.of(POINT_ID, "MASTERED"), students.getFirst().get("ratings"));
         assertFalse(students.getFirst().containsKey("body"));
+        verify(db).list(argThat((String sql) -> sql.contains("FROM recent rc JOIN self_assessment")
+            && !sql.contains("r.body") && !sql.contains("supplement_body") && !sql.contains(" AS text")),
+            eq(CLASS_ID), eq(VERSION_ID));
     }
 
     @Test
