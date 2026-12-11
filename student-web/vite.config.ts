@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       strictPort: true,
-      fs: { allow: ['.', '../packages/web-api'] },
+      fs: { allow: ['.', '../packages/web-api', '../packages/web-ui'] },
       proxy: { '/api': env.API_PROXY_TARGET || 'http://127.0.0.1:8080' },
     },
   }

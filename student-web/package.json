@@ -10,6 +10,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@zhishi/web-ui": "file:../packages/web-ui",
     "fflate": "0.8.3",
     "lucide-vue-next": "0.468.0",
     "node-forge": "1.4.4",

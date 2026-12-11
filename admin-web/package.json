@@ -12,6 +12,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@zhishi/web-ui": "file:../packages/web-ui",
     "element-plus": "2.9.11",
     "fflate": "0.8.3",
     "lucide-vue-next": "0.468.0",
