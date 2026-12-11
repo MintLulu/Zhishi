@@ -2565,7 +2565,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: PUT /auth/password
       operationId: putauth_password
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 需要有效认证。普通改密必须验证 oldPassword；仅教师或超级管理员以默认密码登录且 mustChangePassword=true 时可省略原密码。成功后吊销旧会话并返回新会话。
       parameters:
       - name: X-Request-Id
         in: header
@@ -2588,10 +2588,10 @@ paths:
               properties:
                 oldPassword:
                   type: string
+                  description: 普通改密必填；已认证的默认密码首次强制改密可省略，仅适用于 TEACHER 或 ADMIN。
                 newPassword:
                   type: string
               required:
-              - oldPassword
               - newPassword
   /overview:
     get:
@@ -3014,7 +3014,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: DELETE /settings/sessions
       operationId: deletesettings_sessions
-      description: STUDENT，仅本人资源；班级资源另校验有效成员关系。
+      description: STUDENT、TEACHER、ADMIN 均可调用；按认证会话 ID 保留当前会话并吊销本人所有其他访问和刷新令牌，不授予其他学生设置接口的访问权限。其他 Web 浏览器在回到前台或前台 15 秒检测时退出。
       parameters:
       - name: X-Request-Id
         in: header
@@ -3892,6 +3892,46 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /admin/admins/{id}:
+    put:
+      tags: [Admin]
+      summary: 编辑教师资料及管理班级
+      operationId: putadmin_admins_id
+      description: 仅超级管理员。displayName 和 classIds 在同一事务保存，班级校验失败时整笔回滚。classIds 省略则不修改任教关系，空数组解除有效班级关系；已禁用班级的既有关系始终冻结，不能通过本接口新增禁用班级关系。保留独立班级分配接口以兼容已有客户端。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                  maxLength: 80
+                classIds:
+                  type: array
+                  items: *id001
+                enabled:
+                  type: boolean
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: 教师信息和班级关系保存成功，审计记录同步写入。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
   /admin/admins/batch:
     post:
       tags:

@@ -37,12 +37,14 @@ public class Preferences {
         return get();
     }
     @DeleteMapping("/sessions") @Transactional
-    public Object revokeOtherSessions(@RequestHeader("Authorization") String auth) {
-        if (!auth.regionMatches(true, 0, "Bearer ", 0, 7)) throw bad("令牌格式无效");
-        String token = auth.substring(7).strip();
-        if (token.isEmpty()) throw bad("令牌格式无效");
-        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
-        return Map.of("revoked",db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND access_digest<>? AND revoked=FALSE",viewer().id(),digest(token)));
+    public Object revokeOtherSessions() {
+        var current = cn.zhishi.account.AuthController.current();
+        if (current.sessionId() == null || current.sessionId().isBlank()) throw cn.zhishi.common.ApiSupport.unauthenticated("UNAUTHENTICATED", "请先登录");
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",current.id());
+        if (db.find("SELECT id FROM auth_session WHERE id=? AND user_id=? AND revoked=FALSE AND access_expires>CURRENT_TIMESTAMP(3) FOR UPDATE",
+                current.sessionId(), current.id()).isEmpty())
+            throw cn.zhishi.common.ApiSupport.unauthenticated("UNAUTHENTICATED", "请先登录");
+        return Map.of("revoked",db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND id<>? AND revoked=FALSE",current.id(),current.sessionId()));
     }
     @GetMapping("/export") @Transactional(readOnly=true)
     public Object export() {
