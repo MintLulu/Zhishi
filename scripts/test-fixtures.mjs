@@ -6,8 +6,9 @@ export async function fixtureFetch(url, init = {}) {
   const headers = new Headers(init.headers);
   const method = init.method ?? 'GET';
   let body = init.body;
+  let credentials;
   if (typeof body === 'string' && ['/auth/register','/auth/login'].includes(path)) {
-    const credentials = JSON.parse(body);
+    credentials = JSON.parse(body);
     body = JSON.stringify({
       account: credentials.username, password: credentials.password,
       ...(path === '/auth/register' ? { displayName: credentials.name } : {})
@@ -22,6 +23,14 @@ export async function fixtureFetch(url, init = {}) {
   if (response.ok && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
     let classId;
     if (path === '/auth/register') {
+      // Native registration intentionally returns {accepted:true}; inherited V3
+      // scenarios still need a session, so authenticate explicitly before joining.
+      const login = await fetch(base+'/auth/login',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({account:credentials.username,password:credentials.password})
+      });
+      if (!login.ok) throw new Error('Fixture login after registration rejected: '+await login.text());
+      payload=(await login.json()).data;
       const joinCode = base === process.env.TEST_OTHER_COHORT_URL
         ? process.env.TEST_OTHER_CLASS_JOIN_CODE : process.env.TEST_CLASS_JOIN_CODE;
       if (!joinCode) throw new Error('Set TEST_CLASS_JOIN_CODE and TEST_OTHER_CLASS_JOIN_CODE for test fixtures.');
@@ -35,7 +44,7 @@ export async function fixtureFetch(url, init = {}) {
     }
     payload = {
       ...payload,token:payload.accessToken,
-      user:{...payload.user,username:payload.user.account,name:payload.user.displayName,cohort:classId}
+      user:payload.user ? {...payload.user,username:payload.user.account,name:payload.user.displayName,cohort:classId} : payload.user
     };
   }
   if (response.ok && path === '/materials' && method === 'GET') payload = payload.items;
