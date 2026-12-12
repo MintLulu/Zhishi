@@ -122,6 +122,8 @@ class ReviewsScheduleTest {
             if (sql.contains("FROM reviews r JOIN knowledge_point")) {
                 var overdue = new HashMap<String,Object>();
                 overdue.put("id","overdue");
+                overdue.put("materialState","ACTIVE");
+                overdue.put("point","测试知识点");
                 overdue.put("state","PENDING");
                 overdue.put("due",today().minusDays(2).toString());
                 overdue.put("intervals",null);

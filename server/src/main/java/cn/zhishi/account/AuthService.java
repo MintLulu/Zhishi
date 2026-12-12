@@ -65,7 +65,9 @@ public class AuthService {
             row.map(r -> "" + r.get("status")).orElse(""));
         String userId = "" + row.get().get("id");
         return tx.execute(status -> {
-            var active = db.find("SELECT id,status FROM app_user WHERE id=?", userId);
+            var active = db.find("SELECT id,status,password_hash FROM app_user WHERE id=? FOR UPDATE", userId);
+            if (active.isPresent() && !row.get().get("password_hash").equals(active.get().get("password_hash")))
+                throw unauthenticated("TOKEN_EXPIRED", "账号信息已更新，请重新登录");
             LoginRules.requireActive(true, active.isPresent(),
                 active.map(r -> "" + r.get("status")).orElse(""));
             return issue(userId);
@@ -146,7 +148,7 @@ public class AuthService {
             }
             db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
             db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
-            return issue(userId);
+            return "STUDENT".equals(locked.get("role")) ? Map.of("loginRequired",true) : issue(userId);
         });
     }
 

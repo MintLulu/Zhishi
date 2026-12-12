@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, Settings, Users } from 'lucide-vue-next'
-import { api, message, session, setUser, signIn, type Session, type UserProfile } from '../api'
+import { api, message, session, setUser, signOut, type UserProfile } from '../api'
 import type { Stats } from '../types'
 import JoinClass from '../components/JoinClass.vue'
 import AiConnectionSettings from '../components/AiConnectionSettings.vue'
@@ -69,10 +69,10 @@ async function changePassword() {
   try {
     // 校验顺序由服务端保证：原密码错误最优先，其次新密码格式，最后两次一致
     const { oldPassword, newPassword, confirmPassword } = passwords.value
-    signIn(await api<Session>('/auth/password', 'PUT', { oldPassword, newPassword, confirmPassword }))
+    await api('/auth/password', 'PUT', { oldPassword, newPassword, confirmPassword })
     passwords.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
     pwdVisible.value = { old: false, next: false, confirm: false }
-    pwdNotice.value = '密码已更新，其他设备的登录已自动退出'
+    signOut('密码已更新，请重新登录')
   } catch (e) {
     pwdError.value = message(e)
   } finally {

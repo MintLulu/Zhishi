@@ -21,7 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class Circle {
     private static final String POST = """
-        SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
+        SELECT p.id,p.visibility,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
         a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
         %1$s AS sharedWithClass,
         (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='ACTIVE' AND c.visibility='PUBLIC'
@@ -135,7 +135,7 @@ public class Circle {
         String kind=choice(input,"kind","RECITATION","STUDY");
         String record=identifier(input,"recordId");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
-        String target="RECITATION".equals(kind) && input.containsKey("classId")
+        String target=input.containsKey("classId")
             ? identifier(input,"classId") : viewer().cohort();
         String reason=shareReason(kind,record,target,true);
         if (reason!=null) throw conflict(reason);
@@ -181,6 +181,7 @@ public class Circle {
 
     private String shareReason(String kind,String id,String target,boolean lock) {
         if ("STUDY".equals(kind)) {
+            if(!Objects.equals(target,viewer().cohort())) return "请切换到目标班级再发布";
             if (db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled"
                     +(lock?" FOR SHARE":""),target).isEmpty()) return "本班暂未开放成果发布";
             return studies.shareReason(id,lock);
@@ -253,15 +254,24 @@ public class Circle {
         return detail(id);
     }
 
+    @PutMapping("/posts/{id}/visibility") @Transactional
+    public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String value=choice(input,"visibility","PUBLIC","PRIVATE");
+        own(id);
+        if("PUBLIC".equals(value) && !policy.settings().publishEnabled()) throw conflict("本班暂未开放发布");
+        db.run("UPDATE posts SET visibility=? WHERE id=?",value,id);
+        return ok();
+    }
+
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? FOR UPDATE",id,viewer().id());
-        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND (state='ACTIVE' AND visibility='PUBLIC')",id);
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? FOR UPDATE",id,viewer().id(),viewer().cohort());
+        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state='ACTIVE' AND NOT visibility_locked",id);
         PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
     private void own(String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND (state='ACTIVE' AND visibility='PUBLIC') FOR UPDATE",id,viewer().id());
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' AND NOT visibility_locked FOR UPDATE",id,viewer().id(),viewer().cohort());
     }
     private PostContent content(Map<String,Object> input) {
         String course=str(input,"course",80,false);
@@ -368,6 +378,7 @@ public class Circle {
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
+        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的成果已下架',? FROM posts WHERE id=?",uuid(),reason,id);
         audit("POST_HIDE",id,reason);
         return ok();
     }
@@ -380,6 +391,7 @@ public class Circle {
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
+        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的评论已下架',? FROM comments WHERE id=?",uuid(),reason,id);
         audit("COMMENT_HIDE",id,reason);
         return ok();
     }

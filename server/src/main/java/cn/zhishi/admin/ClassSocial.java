@@ -115,10 +115,11 @@ public class ClassSocial {
         db.row("SELECT id FROM school_class WHERE id=? FOR UPDATE",cohort);
         var current=policy.settings();
         var settings=new SocialPolicy.Settings(flag(input,"likesEnabled"),flag(input,"commentsEnabled"),
-            flag(input,"reportsEnabled"),input.containsKey("publishEnabled")?flag(input,"publishEnabled"):current.publishEnabled());
+            flag(input,"reportsEnabled"),input.containsKey("publishEnabled")?flag(input,"publishEnabled"):current.publishEnabled(),
+            input.containsKey("bookmarksEnabled")?flag(input,"bookmarksEnabled"):current.bookmarksEnabled());
         if (settings.equals(current)) return settings;
-        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=?,publish_enabled=? WHERE id=?",
-            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),settings.publishEnabled(),cohort);
+        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=?,publish_enabled=?,bookmarks_enabled=? WHERE id=?",
+            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),settings.publishEnabled(),settings.bookmarksEnabled(),cohort);
         audit("CIRCLE_SETTINGS",viewer().id(),reason);
         return settings;
     }

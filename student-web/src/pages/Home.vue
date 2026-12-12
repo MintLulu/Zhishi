@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import JoinClass from '../components/JoinClass.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
 import { api, message, session } from '../api'
@@ -17,7 +18,7 @@ const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
 type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
 const notices=ref<Notice[]>([])
-const todayTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today).slice(0,5)||[])
+const todayTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5)||[])
 const todayReviews=computed(()=>activity.value?.days.at(-1)?.reviews)
 const due=computed(()=>tasks.value.filter(item=>item.dueNow))
 const todayFocus=computed(()=>activity.value?.days.at(-1)?.focusMs)
@@ -34,11 +35,11 @@ async function load() {
     api<Stats>('/overview').then(value=>stats.value=value),
     listMaterials().then(value=>materials.value=value),
     api<LearningActivity>('/overview/activity').then(value=>activity.value=value),
-    api<Review[]>('/reviews').then(value=>tasks.value=value),
+    api<Review[]>('/reviews').then(value=>tasks.value=value.filter(t=>!t.classId || t.classId===session.classId)),
     api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
     api<Plan>('/learning-plan').then(value=>schedule.value=value),
     api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
-    api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
+    session.classId && api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
   ])
   const failed=results.find(result=>result.status==='rejected')
   if(failed?.status==='rejected') error.value=message(failed.reason)
@@ -58,6 +59,7 @@ const actions = [
 </script>
 
 <template>
+  <section v-if="!session.classId" class="panel"><h2>加入班级</h2><JoinClass /></section>
   <div class="page-title home-title"><div><h1>{{ session.user?.name }}，开始学习吧</h1><p>从一次复述开始，把学过的知识留下来。</p></div><div class="date-chip"><CalendarCheck :size="17" /> {{ stats?.today || new Date().toLocaleDateString('zh-CN') }}</div></div>
   <section class="hero home-hero">
     <div class="hero-content">
@@ -72,9 +74,9 @@ const actions = [
   </section>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <section class="home-bottom v3-home-agenda">
-    <div class="panel"><div class="section-head"><h2>今日任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
-      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
-      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有到期的学习任务。' }}</p>
+    <div class="panel"><div class="section-head"><h2>近期任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
+      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
+      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有未完成的学习任务。' }}</p>
     </div>
     <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
       <label>确认自习 <span>{{ todayFocus===undefined?'—':(todayFocus/60000).toFixed(1) }} / {{ preferences.focusGoal }} 分钟</span><progress v-if="todayFocus!==undefined" :value="todayFocus/60000" :max="preferences.focusGoal"></progress></label>

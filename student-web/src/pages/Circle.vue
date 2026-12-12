@@ -194,6 +194,16 @@ async function sendReport() {
     detailNotice.value='举报已提交，可在通知中查看处理结果'
   })
 }
+async function toggleVisibility(post:CirclePost) {
+  const visibility=post.visibility==='PRIVATE'?'PUBLIC':'PRIVATE'
+  if(visibility==='PUBLIC'&&!window.confirm('确认向当前班级公开这条成果？'))return
+  await act(async()=>{
+    await api('/posts/'+post.id+'/visibility','PUT',{visibility})
+    detail.value=undefined
+    notice.value=visibility==='PUBLIC'?'成果已公开':'成果已设为非公开'
+    await load()
+  })
+}
 async function withdraw() {
   if(!detail.value || !window.confirm('撤回这条成果？原分享及图片链接会立即失效。'))return
   await act(async()=>{await api('/posts/'+detail.value?.id,'DELETE');detail.value=undefined;notice.value='成果已撤回';await load()})
@@ -228,11 +238,12 @@ onMounted(async()=>{
     </form>
     <p v-if="loading" class="empty">正在载入成果…</p>
     <div v-else-if="!posts.length" class="empty"><Users :size="34" /><h3>{{ mode==='bookmarks'?'暂无符合条件的收藏':'暂无符合条件的成果' }}</h3><button v-if="publishingOpen && mode!=='bookmarks'" class="link" @click="compose()">发布学习成果 <ArrowUpRight :size="16" /></button></div>
-    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id) || !publishingOpen"
+    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :bookmarks-enabled="settings.bookmarksEnabled" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id) || !publishingOpen"
       @tag="tag=$event;load()" @course="course=$event;load()" @open="focusedComment='';open(post.id)" @like="mark(post,'likes')" @bookmark="mark(post,'bookmark')" />
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
+      <p>发布班级 · {{session.classes.find(c=>c.id===session.classId)?.name}}</p>
       <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
@@ -252,8 +263,8 @@ onMounted(async()=>{
     <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
     <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
     <div class="actions">
-      <button v-if="publishingOpen" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
-      <template v-if="detail.mine"><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
+      <button v-if="publishingOpen && detail.visibility!=='PRIVATE' && (settings.bookmarksEnabled!==false||detail.saved)" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
+      <template v-if="detail.mine"><button v-if="publishingOpen || detail.visibility!=='PRIVATE'" class="link" @click="toggleVisibility(detail)">{{detail.visibility==='PRIVATE'?'设为公开':'设为非公开'}}</button><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
       <button v-else-if="publishingOpen && settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
     </div>
     <div class="section-head subhead"><h2>评论</h2><span class="pill">{{ detail.commentCount }} 条</span></div>

@@ -2539,7 +2539,12 @@ paths:
                   message:
                     type: string
                   data:
-                    $ref: '#/components/schemas/TokenPair'
+                    oneOf:
+                    - $ref: '#/components/schemas/TokenPair'
+                    - type: object
+                      required: [loginRequired]
+                      properties:
+                        loginRequired: {type: boolean, enum: [true]}
                   requestId:
                     type: string
                 required:
@@ -2565,7 +2570,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: PUT /auth/password
       operationId: putauth_password
-      description: 需要有效认证。普通改密必须验证 oldPassword；仅教师或超级管理员以默认密码登录且 mustChangePassword=true 时可省略原密码。成功后吊销旧会话并返回新会话。
+      description: 需要有效认证。普通改密必须验证 oldPassword；仅教师或超级管理员以默认密码登录且 mustChangePassword=true 时可省略原密码。学生改密后吊销所有会话，返回 loginRequired，必须重新登录。管理端改密后返回新会话。
       parameters:
       - name: X-Request-Id
         in: header
@@ -3028,6 +3033,30 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /settings/history:
+    get:
+      tags: [Preferences]
+      operationId: studentLearningHistory
+      summary: 本人学习历史和当前班级的本人分享，按时间倒序
+      parameters:
+      - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
+      responses:
+        '200':
+          description: 每页展示 20 条，第 21 条仅用于判断有无下一页
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        kind: {type: string, enum: [recitation, study, review, post]}
+                        label: {type: string}
+                        happened: {type: string, format: date-time}
   /settings/export:
     get:
       tags:
@@ -5014,6 +5043,16 @@ paths:
                   maxLength: 400
               required:
               - title
+    delete:
+      tags: [Library]
+      operationId: deleteArchivedCourse
+      summary: 删除本人归档课程及其独有自建材料，保留其他原件和学习历史
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: 已删除}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /library/courses/{id}/archive:
     put:
       tags:
@@ -7530,6 +7569,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 8
+                materialId: {type: string, format: uuid, nullable: true}
                 courseLabel:
                   type: string
                   maxLength: 80
@@ -9094,6 +9134,26 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /posts/{id}/visibility:
+    put:
+      tags: [Circle]
+      operationId: changeOwnPostVisibility
+      summary: 在当前班级切换本人未被管理锁定的成果可见性
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibility]
+              properties:
+                visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+      responses:
+        '200': {description: 已更新}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /posts/{id}/comments:
     post:
       tags:
@@ -10471,6 +10531,7 @@ paths:
               properties:
                 likesEnabled: *id004
                 commentsEnabled: *id004
+                bookmarksEnabled: {type: boolean}
                 reportsEnabled: *id004
                 publishEnabled: { type: boolean, description: 关闭时屏蔽班级公开成果及评论。省略保留原值。 }
                 reason:
@@ -11530,6 +11591,7 @@ components:
       description: AUTO 仅在未提供非空手动 points 时调用本地规则解析；有候选点为 AWAITING_CONFIRMATION，空结果为 PROCESSING_FAILED，须通过知识点 PUT 人工确认。非空手动 points 直接 READY 且 parseMode=MANUAL；MANUAL 无点为 AWAITING_POINTS。
       type: object
       properties:
+        courseNo: {type: string}
         id: *id001
         ownerId: *id001
         ownerDisplayName:
@@ -11610,6 +11672,7 @@ components:
     Post:
       type: object
       properties:
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
         id: *id001
         text:
           type: string
@@ -11674,6 +11737,7 @@ components:
     Review:
       type: object
       properties:
+        available: {type: boolean, description: 材料仍有权练习}
         id: *id001
         materialId: *id001
         classId: *id001
@@ -11723,6 +11787,7 @@ components:
       description: 列表与详情不返回 DELETED 记录；休息用 PAUSED 配合 onBreak/breakMs 表示，超出租约的 RUNNING 在返回视图中显示 INTERRUPTED。
       type: object
       properties:
+        materialId: {type: string, format: uuid, nullable: true}
         id: *id001
         mode:
           type: string
@@ -11821,6 +11886,12 @@ components:
     Task:
       type: object
       properties:
+        classDue: {type: string, format: date, nullable: true}
+        personalDue: {type: string, format: date, nullable: true}
+        className: {type: string, nullable: true}
+        classId: {type: string, format: uuid, nullable: true}
+        materialId: {type: string, format: uuid, nullable: true}
+        assignmentState: {type: string, enum: [ACTIVE, WITHDRAWN], nullable: true}
         id: *id001
         parentId:
           type: string
