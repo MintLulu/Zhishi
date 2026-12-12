@@ -29,7 +29,7 @@ export async function joinClass(page: Page) {
 }
 /** 学生 Web 注册后不自动登录：先断言回登录页提示，再用同一密码登录。 */
 export async function registerAndLogin(page: Page, account: string, password: string, nickname = '验收学习者') {
-  await page.getByRole('tab', {name: '注册'}).click()
+  await page.getByRole('button', {name: '没有账号，去注册'}).click()
   await page.getByLabel('昵称').fill(nickname)
   await page.getByLabel('账号', {exact: true}).fill(account)
   await page.getByLabel('密码', {exact: true}).fill(password)

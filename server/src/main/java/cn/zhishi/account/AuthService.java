@@ -75,6 +75,12 @@ public class AuthService {
     @Transactional
     public Map<String, Object> refresh(Map<String, Object> input) {
         String refresh = raw(input, "refreshToken");
+        // Serialize refresh with password changes and revocation of other sessions.
+        // Recheck the refresh token after acquiring the user lock: an old token
+        // must never create a new session after a concurrent revocation commits.
+        var candidate = db.find("SELECT user_id FROM auth_session WHERE refresh_digest=?", Tokens.sha256(refresh));
+        if (candidate.isEmpty()) throw unauthenticated("TOKEN_EXPIRED", "刷新令牌无效或已过期");
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE", candidate.get().get("user_id"));
         var row = db.find("""
             SELECT s.id,s.user_id FROM auth_session s JOIN app_user u ON u.id=s.user_id
             WHERE s.refresh_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.refresh_expires>CURRENT_TIMESTAMP(3) FOR UPDATE
@@ -104,23 +110,26 @@ public class AuthService {
 
     public Optional<CurrentUser> authenticate(String accessToken) {
         return db.find("""
-            SELECT u.id,u.role,u.status,u.must_change_password FROM app_user u
+            SELECT u.id,u.role,u.status,u.must_change_password,s.id AS session_id FROM app_user u
             JOIN auth_session s ON s.user_id=u.id
             WHERE s.access_digest=? AND u.status='ACTIVE' AND s.revoked=FALSE AND s.access_expires>CURRENT_TIMESTAMP(3)
             """, Tokens.sha256(accessToken)).map(row ->
             new CurrentUser("" + row.get("id"), "" + row.get("role"), "" + row.get("status"),
-                Boolean.TRUE.equals(row.get("must_change_password"))));
+                Store.bool(row.get("must_change_password")), (String) row.get("session_id")));
     }
 
     public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
-        String old=raw(input,"oldPassword");
+        String old=input.containsKey("oldPassword") ? raw(input,"oldPassword") : "";
         if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("oldPassword","UTF-8 编码最多 72 字节");
         }
-        var user=db.require("SELECT password_hash,status FROM app_user WHERE id=?",userId);
+        var user=db.require("SELECT password_hash,status,role,must_change_password FROM app_user WHERE id=?",userId);
         String currentHash=(String)user.get("password_hash");
         // 先校验原密码，再校验新密码格式与两次一致：错误提示优先级与用户感知一致（原密码错误最优先）
-        if (!"ACTIVE".equals(user.get("status")) || !passwords.matches(old,currentHash)) {
+        boolean forcedDefaultChange = old.isEmpty() && Store.bool(user.get("must_change_password"))
+            && Set.of("TEACHER", "ADMIN").contains(user.get("role"))
+            && passwords.matches(PasswordRules.DEFAULT, currentHash);
+        if (!"ACTIVE".equals(user.get("status")) || (!forcedDefaultChange && !passwords.matches(old,currentHash))) {
             throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
         }
         String newPassword=PasswordRules.chosen(raw(input,"newPassword"), "newPassword");
@@ -129,8 +138,10 @@ public class AuthService {
         }
         String encoded=passwords.encode(newPassword);
         return tx.execute(status -> {
-            var locked=db.require("SELECT password_hash,status FROM app_user WHERE id=? FOR UPDATE",userId);
-            if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))) {
+            var locked=db.require("SELECT password_hash,status,role,must_change_password FROM app_user WHERE id=? FOR UPDATE",userId);
+            if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))
+                || (forcedDefaultChange && (!Store.bool(locked.get("must_change_password"))
+                    || !Set.of("TEACHER", "ADMIN").contains(locked.get("role"))))) {
                 throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
             }
             db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);

@@ -1,10 +1,13 @@
 import { test, expect } from '@playwright/test'
 
-test('登录页只保留顶栏切换，不重复放注册入口', async ({ page }) => {
+test('登录页移除顶部双按钮，底部单入口切换注册与登录', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '登录学习空间' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '没有账号，去注册' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '已有账号，去登录' })).toHaveCount(0)
+  await expect(page.getByRole('tablist')).toHaveCount(0)
+  await page.getByRole('button', { name: '没有账号，去注册' }).click()
+  await expect(page.getByRole('heading', {name:'创建学习账号'})).toBeVisible()
+  await page.getByRole('button', { name: '已有账号，去登录' }).click()
+  await expect(page.getByRole('heading', {name:'登录学习空间'})).toBeVisible()
 })
 
 test('停用账号且密码正确时提示账号已停用', async ({ page }) => {

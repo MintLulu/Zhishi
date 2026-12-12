@@ -1,7 +1,7 @@
-<script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
-import { ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
-import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api'
+<script setup lang="ts"
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
+import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
 import Focus from './pages/Focus.vue'
@@ -104,6 +104,9 @@ async function restore() {
   }
 }
 onMounted(restore)
+let stopSessionMonitor: (() => void) | undefined
+onMounted(() => { stopSessionMonitor = startSessionMonitor() })
+onUnmounted(() => stopSessionMonitor?.())
 
 async function authenticate() {
   error.value = ''
@@ -179,10 +182,6 @@ function setAuthMode(toRegister: boolean) {
     </section>
     <section class="auth-main">
       <form class="auth-form" @submit.prevent="authenticate">
-        <div class="auth-tabs" role="tablist" aria-label="学生账号">
-          <button type="button" role="tab" :aria-selected="!register" :class="{ active: !register }" @click="setAuthMode(false)">登录</button>
-          <button type="button" role="tab" :aria-selected="register" :class="{ active: register }" @click="setAuthMode(true)">注册</button>
-        </div>
         <h2>{{ register ? '创建学习账号' : '登录学习空间' }}</h2>
         <p v-if="register" class="auth-lead">注册成功后回到登录页，用新密码登录。</p>
         <label v-if="register">昵称<input v-model.trim="login.displayName" name="displayName" required maxlength="80" autocomplete="nickname" placeholder="怎么称呼你" /></label>
@@ -192,6 +191,7 @@ function setAuthMode(toRegister: boolean) {
         <p v-if="register" id="password-rule" class="password-hint">{{ passwordHint }}</p>
         <p v-if="error || session.authNotice" :class="error ? 'error' : 'notice'" :role="error ? 'alert' : 'status'">{{ error || session.authNotice }}</p>
         <button class="primary auth-button" :disabled="busy">{{ busy ? (register ? '正在注册…' : '正在验证…') : (register ? '注册' : '登录') }} <ArrowRight :size="16" /></button>
+        <button class="link auth-mode-switch" type="button" @click="setAuthMode(!register)">{{ register ? '已有账号，去登录' : '没有账号，去注册' }}</button>
         <div class="auth-links">
           <a v-if="adminUrl" :href="adminUrl">管理端入口</a>
         </div>

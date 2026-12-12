@@ -97,7 +97,7 @@ const adminDraft = ref<{ account: string; displayName: string } | null>(null)
 const teacherImportOpen = ref(false)
 const classRows = ref<ClassRow[]>([])
 const classDraft = ref<{ name: string; joinCode: string } | null>(null)
-const renameDraft = ref<{ kind: 'admin' | 'class'; id: string; value: string } | null>(null)
+const renameDraft = ref<{ kind: 'class'; id: string; value: string } | null>(null)
 const materials = ref<Material[]>([])
 const posts = ref<Post[]>([])
 const audit = ref<Audit[]>([])
@@ -393,22 +393,40 @@ function batchAdmins(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE')
   )
 }
 
-const assignDraft = ref<{ id: string; account: string; selected: string[] } | null>(null)
-const assignClassRows = ref<ClassRow[]>([])
-async function openAssign(row: AdminAccount) {
+const teacherEditDraft = ref<{ id: string; account: string; displayName: string; classIds: string[]; originalClassIds: string[] } | null>(null)
+const teacherEditClasses = ref<ClassRow[]>([])
+let teacherEditRequest = 0
+async function openTeacherEdit(row: AdminAccount) {
+  if (busy.value) return
+  const request = ++teacherEditRequest
   modalError.value = ''
+  teacherEditDraft.value = null
   try {
-    assignClassRows.value = await api<ClassRow[]>('/admin/classes/all')
-    assignDraft.value = { id: row.id, account: row.account, selected: [...(row.classIds || [])] }
-  } catch (e) { fault.value = message(e) }
+    const classes = await api<ClassRow[]>('/admin/classes/all')
+    if (request !== teacherEditRequest) return
+    teacherEditClasses.value = classes
+    teacherEditDraft.value = { id: row.id, account: row.account, displayName: row.displayName,
+      classIds: [...(row.classIds || [])], originalClassIds: [...(row.classIds || [])] }
+  } catch (e) { if (request === teacherEditRequest) fault.value = message(e) }
 }
-async function saveAssign() {
-  if (!assignDraft.value) return
-  const d = assignDraft.value
+function closeTeacherEdit() {
+  if (busy.value) return
+  ++teacherEditRequest
+  teacherEditDraft.value = null
+  modalError.value = ''
+}
+async function saveTeacherEdit() {
+  if (!teacherEditDraft.value || busy.value) return
+  const d = teacherEditDraft.value
+  if (!d.displayName.trim()) { modalError.value = '请输入教师显示名'; return }
+  if (teacherEditClasses.value.some(c => c.status !== 'ACTIVE' && d.classIds.includes(c.id) !== d.originalClassIds.includes(c.id))) {
+    modalError.value = '禁用班级的成员关系已冻结，恢复班级后可调整'
+    return
+  }
   await act(async () => {
-    await api('/admin/admins/' + d.id + '/classes', 'PUT', { classIds: d.selected })
-    assignDraft.value = null
-    flash('班级分配已保存并记录审计')
+    await api('/admin/admins/' + d.id, 'PUT', { displayName: d.displayName.trim(), classIds: d.classIds, reason: '超管更新教师资料与管理班级' })
+    teacherEditDraft.value = null
+    flash('教师信息已更新并记录审计')
     await load('admins')
   })
 }
@@ -417,12 +435,11 @@ async function saveRename() {
   if (!renameDraft.value) return
   const d = renameDraft.value
   await act(async () => {
-    if (d.kind === 'admin') await api('/admin/admins/' + d.id, 'PUT', { displayName: d.value })
-    else await api('/admin/classes/' + d.id, 'PUT', { name: d.value })
+    await api('/admin/classes/' + d.id, 'PUT', { name: d.value })
     renameDraft.value = null
     flash('名称已更新')
-    if (d.kind === 'class') await loadClasses(true)
-    await load(d.kind === 'admin' ? 'admins' : 'classes')
+    await loadClasses(true)
+    await load('classes')
   })
 }
 
@@ -1093,8 +1110,7 @@ onMounted(() => void load())
               <ElTableColumn label="操作" min-width="265">
                 <template #default="{ row }">
                   <div v-if="row.role === 'TEACHER'" class="table-actions">
-                    <ElButton link type="primary" @click="modalError = ''; renameDraft = { kind: 'admin', id: row.id, value: row.displayName }">改名</ElButton>
-                    <ElButton link type="primary" @click="openAssign(row)">分配班级</ElButton>
+                    <ElButton link type="primary" @click="openTeacherEdit(row)">编辑</ElButton>
                     <ElButton link :type="row.enabled ? 'warning' : 'primary'" @click="toggleAdmin(row)">{{ row.enabled ? '停用' : '恢复' }}</ElButton>
                     <ElButton link type="warning" :disabled="!row.enabled" @click="resetAdminPwd(row)">重置密码</ElButton>
                     <ElButton link type="danger" @click="deleteAdmin(row)">删除</ElButton>
@@ -1241,28 +1257,31 @@ onMounted(() => void load())
     </form>
   </Dialog>
 
-  <Dialog v-if="renameDraft" :title="renameDraft.kind === 'admin' ? '修改教师显示名' : '修改班级名称'" @close="renameDraft = null">
+  <Dialog v-if="renameDraft" title="修改班级名称" @close="renameDraft = null">
     <form @submit.prevent="saveRename">
-      <label>{{ renameDraft.kind === 'admin' ? '新显示名' : '新班级名称' }}<input v-model.trim="renameDraft.value" required :maxlength="renameDraft.kind === 'admin' ? 80 : 120" /></label>
+      <label>新班级名称<input v-model.trim="renameDraft.value" required maxlength="120" /></label>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <button class="primary" :disabled="busy || !renameDraft.value">保存</button>
     </form>
   </Dialog>
 
-  <Dialog v-if="assignDraft" :title="'为 ' + assignDraft.account + ' 分配管理班级'" @close="assignDraft = null">
-    <form @submit.prevent="saveAssign">
-      <p v-if="!assignClassRows.length" class="muted">暂无可分配的班级。</p>
+  <Dialog v-if="teacherEditDraft" :title="'编辑教师 · ' + teacherEditDraft.account" @close="closeTeacherEdit">
+    <form @submit.prevent="saveTeacherEdit">
+      <label>账号<input :value="teacherEditDraft.account" disabled /></label>
+      <label>显示名<input v-model.trim="teacherEditDraft.displayName" required maxlength="80" :disabled="busy" /></label>
+      <p class="muted">管理班级（可多选；禁用班级的成员关系保持冻结）</p>
+      <p v-if="!teacherEditClasses.length" class="muted">暂无可分配的班级。</p>
       <div v-else class="assign-list">
-        <label v-for="c in assignClassRows" :key="c.id" class="assign-row">
-          <input type="checkbox" :value="c.id" v-model="assignDraft.selected" :disabled="c.status !== 'ACTIVE'" />
+        <label v-for="c in teacherEditClasses" :key="c.id" class="assign-row">
+          <input type="checkbox" :value="c.id" v-model="teacherEditDraft.classIds" :disabled="busy || c.status !== 'ACTIVE'" />
           <span>{{ c.name }}</span>
           <ElTag v-if="c.status !== 'ACTIVE'" size="small" type="warning">已禁用，成员关系冻结</ElTag>
         </label>
       </div>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <div class="dialog-actions-row">
-        <button type="button" class="link" @click="assignDraft = null">取消</button>
-        <button class="primary" :disabled="busy">保存分配（已选 {{ assignDraft.selected.length }} 个）</button>
+        <button type="button" class="link" :disabled="busy" @click="closeTeacherEdit">取消</button>
+        <button class="primary" :disabled="busy || !teacherEditDraft.displayName.trim()">{{ busy ? '正在保存…' : '保存' }}（已选 {{ teacherEditDraft.classIds.length }} 个班级）</button>
       </div>
     </form>
   </Dialog>

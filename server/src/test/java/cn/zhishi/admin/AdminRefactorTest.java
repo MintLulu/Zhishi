@@ -131,6 +131,34 @@ class AdminRefactorTest {
     }
 
     @Test
+    void teacherEditSavesNameAndClassesTogether() {
+        when(db.row(contains("role IN ('ADMIN','TEACHER')"), eq(TEACHER_ID)))
+            .thenReturn(Map.of("id", TEACHER_ID, "role", "TEACHER", "status", "ACTIVE"));
+        when(db.row(contains("FROM school_class"), eq(CLASS_ID)))
+            .thenReturn(Map.of("id", CLASS_ID, "status", "ACTIVE"));
+
+        admin.updateAdmin(TEACHER_ID, Map.of("displayName", "新教师姓名", "classIds", List.of(CLASS_ID)));
+
+        verify(db).run("UPDATE app_user SET display_name=? WHERE id=?", "新教师姓名", TEACHER_ID);
+        verify(db).run(contains("INSERT INTO class_membership"), anyString(), eq(CLASS_ID), eq(TEACHER_ID));
+        assertNotNull(assertDoesNotThrow(() -> Admin.class.getMethod("updateAdmin", String.class, Map.class))
+            .getAnnotation(org.springframework.transaction.annotation.Transactional.class));
+    }
+
+    @Test
+    void teacherEditRejectsMalformedClassListAndSuperadminAssignments() {
+        when(db.row(contains("role IN ('ADMIN','TEACHER')"), eq(TEACHER_ID)))
+            .thenReturn(Map.of("id", TEACHER_ID, "role", "TEACHER", "status", "ACTIVE"));
+        assertEquals(400, assertThrows(ApiProblem.class,
+            () -> admin.updateAdmin(TEACHER_ID, Map.of("classIds", "invalid"))).status);
+        when(db.row(contains("role IN ('ADMIN','TEACHER')"), eq("admin-2")))
+            .thenReturn(Map.of("id", "admin-2", "role", "ADMIN", "status", "ACTIVE"));
+        assertEquals(403, assertThrows(ApiProblem.class,
+            () -> admin.updateAdmin("admin-2", Map.of("classIds", List.of(CLASS_ID)))).status);
+        verify(db, never()).run(contains("class_membership"), any(Object[].class));
+    }
+
+    @Test
     void auditExportNeutralizesCsvFormulaInjection() {
         var row = new LinkedHashMap<String, Object>();
         row.put("id", 1L);
