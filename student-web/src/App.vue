@@ -1,4 +1,4 @@
-<script setup lang="ts"
+<script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
 import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
@@ -241,8 +241,9 @@ function setAuthMode(toRegister: boolean) {
       </div>
     </aside>
     <div class="workspace-main">
-      <header v-if="!minimal" class="topbar">
-        <span>{{ active.name }}</span>
+      <header class="topbar">
+        <a v-if="minimal" href="#home" class="link"><ArrowLeft :size="17" /> 学习首页</a>
+        <span v-else>{{ active.name }}</span>
         <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
       <main class="content">
