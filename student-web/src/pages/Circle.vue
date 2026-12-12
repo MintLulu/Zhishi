@@ -70,7 +70,7 @@ async function compose(post?:CirclePost) {
       if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }
       const published=new Set(ownPosts.filter(item=>item.state!=='WITHDRAWN').map(item=>item.kind+':'+item.recordId))
       records.value=[
-        ...recitations.filter(row=>row.state==='COMPLETE').map(row=>({
+        ...recitations.filter(row=>row.state==='COMPLETE' || row.state==='COMPLETED').map(row=>({
           key:'RECITATION:'+row.id,
           label:row.title+' · '+dateLabel(row.updated),
           suggestedCard:buildAutoResultCard('RECITATION',row.title,'V'+row.version),
