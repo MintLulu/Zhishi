@@ -37,7 +37,7 @@ export async function fixtureFetch(url, init = {}) {
   let payload = result.code === 'OK' ? result.data : result;
   let status = response.status;
 
-  if (response.ok && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
+  if (response.ok && payload?.accessToken && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
     let classId = headers.get('X-Class-Id') || priorClass;
     if (path === '/auth/register') {
       const joinCode = base === process.env.TEST_OTHER_COHORT_URL

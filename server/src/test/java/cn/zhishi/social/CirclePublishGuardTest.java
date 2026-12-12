@@ -99,11 +99,11 @@ class CirclePublishGuardTest {
     }
 
     @Test void withdrawMarksPublicCopyDeletedWithoutTouchingRecitation() {
-        when(db.row(startsWith("SELECT id FROM posts WHERE id=? AND owner_id=?"), eq(POST_ID), eq(OWNER)))
+        when(db.row(startsWith("SELECT id FROM posts WHERE id=? AND owner_id=?"), eq(POST_ID), eq(OWNER), eq(CLASS_ID)))
             .thenReturn(Map.of("id", POST_ID));
         circle.withdraw(POST_ID);
         assertTrue(writes.stream().anyMatch(sql ->
-            sql.contains("UPDATE posts SET state='DELETED'") && sql.contains("visibility='PUBLIC'")));
+            sql.contains("UPDATE posts SET state='DELETED'") && sql.contains("NOT visibility_locked")));
         assertFalse(writes.stream().anyMatch(sql -> sql.toLowerCase().contains("recitation")));
     }
 

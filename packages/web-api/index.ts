@@ -289,7 +289,11 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
         if (!active || !state.token || document.visibilityState === 'hidden' || monitorPending) return
         const generation = sessionGeneration
         monitorPending = api<UserProfile>('/users/me')
-          .then(user => { if (active && generation === sessionGeneration) setUser(user) })
+          .then(async user => {
+          if (!active || generation !== sessionGeneration) return
+          setUser(user)
+          if(user.role==='STUDENT' && !user.mustChangePassword) await loadClasses()
+        })
           .catch(() => { /* request handles invalid sessions; network failures preserve login */ })
           .finally(() => { monitorPending = undefined })
       }

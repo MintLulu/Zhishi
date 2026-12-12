@@ -83,7 +83,7 @@ const filtered = computed(()=>{
   return tab.value==='EXAM' ? match.sort((a,b)=>ranks[a.priority||'NORMAL']-ranks[b.priority||'NORMAL'] || a.due.localeCompare(b.due)) : match
 })
 const continuous = computed(()=>{
-  const ids=filtered.value.filter(item=>item.state==='PENDING'&&(!checked.value.length||checked.value.includes(item.id))).map(item=>item.id).slice(0,50)
+  const ids=filtered.value.filter(item=>item.available!==false&&item.state==='PENDING'&&(!checked.value.length||checked.value.includes(item.id))).map(item=>item.id).slice(0,50)
   return ids[0]?'#recite?'+new URLSearchParams({review:ids[0],queue:ids.slice(1).join(',')}):''
 })
 const dueCount = computed(()=>items.value.filter(item=>item.dueNow).length)
@@ -256,8 +256,9 @@ onMounted(async()=>{
         <label class="checkbox"><input type="checkbox" v-model="checked" :value="item.id" :aria-label="'选择 '+item.point" :disabled="checked.length>=50&&!checked.includes(item.id)" />选择</label>
         <button class="link" @click="openHistory(item)">查看历史</button><button class="secondary" @click="openArchive(item)">卡壳档案</button><button class="secondary" @click="compare(item.id)">复述对照</button>
         <button class="secondary" @click="openPreferences(item)">复习设置</button><button class="secondary" @click="editing=item;due=item.due;state=item.state">{{ item.state==='MASTERED'?'重新安排':'调整计划' }}</button>
-        <button v-if="item.point" type="button" class="secondary" @click="recalling=item">只练这一点</button>
-        <a v-if="item.state==='PENDING'" class="primary" :href="'#recite?review='+item.id">再次复述 <ArrowRight :size="16" /></a>
+        <button v-if="item.available!==false&&item.point" type="button" class="secondary" @click="recalling=item">只练这一点</button>
+        <span v-if="item.available===false" class="muted">材料不可用 · 仅可回看</span>
+          <a v-else-if="item.state==='PENDING'" class="primary" :href="'#recite?review='+item.id">再次复述 <ArrowRight :size="16" /></a>
       </div>
     </article>
   </section>

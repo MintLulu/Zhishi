@@ -74,7 +74,7 @@ export function summarizeMaterialMastery(reviews: ReviewMetricItem[]): MaterialM
       rate: 0,
     }
     existing.total++
-    if (item.state === 'MASTERED') existing.mastered++
+    if (item.rating === 'MASTERED') existing.mastered++
     else {
       existing.pending++
       if (item.dueNow) existing.dueNow++

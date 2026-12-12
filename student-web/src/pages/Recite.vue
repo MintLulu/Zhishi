@@ -152,7 +152,7 @@ function invalidateWeakCards() {
   flashcardChapterLoading.value = false
 }
 watch(flashcardModal, open => { if (!open) invalidateWeakCards() }, { flush: 'sync' })
-onBeforeUnmount(invalidateWeakCards)
+onBeforeUnmount(()=>{invalidateWeakCards();clearTimeout(timer)})
 const query = new URLSearchParams(props.route.split('?')[1])
 const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
 const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
@@ -256,7 +256,9 @@ function restoreDraft(draft:LocalDraft) {
   text.value = draft.text
   saved.value = '已恢复本地草稿'
 }
+let localSaved=false
 function keepLocal() {
+  localSaved=false
   const item = record.value
   if (!item || !editableDraft.value || draftConflict.value !== undefined) return
   try {
@@ -264,6 +266,7 @@ function keepLocal() {
       mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined,
       title:item.title, version:item.version, stage:item.state, flow:item.flow }))
     localStorage.setItem(item.reviewId ? storage+'.review.'+item.reviewId : storage,item.id)
+    localSaved=true
   } catch { saved.value = '浏览器存储空间不足，请手动同步' }
 }
 function clearLocal() {
@@ -547,14 +550,14 @@ async function autosave() {
   try { await sync(); error.value='' }
   catch(e) {
     preserveConflict(e)
-    saved.value = '草稿已保存在本机'
+    saved.value = localSaved ? '草稿已保存在本机' : '草稿未保存，请复制文字备份后重试'
     error.value = message(e)
   }
 }
 function editText() {
   if (!editableDraft.value || draftConflict.value !== undefined) return
   keepLocal()
-  saved.value = '待同步'
+  if(localSaved) saved.value = '待同步'
   clearTimeout(timer)
   timer = setTimeout(autosave,900)
 }

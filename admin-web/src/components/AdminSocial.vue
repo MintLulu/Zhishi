@@ -124,6 +124,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
         <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.likesEnabled" type="checkbox" /> 允许新点赞</label>
         <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.commentsEnabled" type="checkbox" /> 允许评论及回复</label>
         <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.reportsEnabled" type="checkbox" /> 允许提交举报</label>
+        <label class="setting-row"><input :disabled="currentClassDisabled" v-model="settings.bookmarksEnabled" type="checkbox" /> 允许收藏</label>
         <label v-if="!currentClassDisabled">变更原因<input v-model.trim="settingReason" maxlength="500" required /></label>
         <button v-if="!currentClassDisabled" class="primary" :disabled="busy||!settingReason">保存圈子配置</button>
       </form>

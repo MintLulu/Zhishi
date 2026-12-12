@@ -67,11 +67,15 @@ public class Preferences {
             }
             for (var r : recitations) r.put("ratings",byRecitation.getOrDefault((String)r.get("id"),List.of()));
         }
-        return Map.of("settings",get(),
+        var result=new LinkedHashMap<String,Object>();
+        result.put("chapters",db.list("SELECT h.id,h.course_id,h.title,h.archived FROM library_chapters h JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=?",owner));
+        result.put("reviewHistory",db.list("SELECT h.review_id,h.action,h.rating,h.created_at,h.due FROM review_history h JOIN reviews r ON h.review_id=r.id WHERE r.owner_id=?",owner));
+        result.put("posts",db.list("SELECT id,text,visibility,created_at FROM posts WHERE owner_id=? AND state='ACTIVE'",owner));
+        result.putAll(Map.of("settings",get(),
             "plan",db.list("SELECT id,parent_id,title,notes,priority,COALESCE(DATE(due_at),exam_date) AS due,completed_at FROM learning_tasks WHERE owner_id=?",owner),
             "recitations",recitations,
             "studies",db.list("SELECT id,mode,goal,confirmed_ms,summary,ended_at FROM studies WHERE owner_id=? AND state<>'DELETED'",owner),
-            "reviews",db.list("SELECT kp.version_id,kp.position_no-1 AS point_idx,r.rating,r.due,r.state,r.note FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id WHERE r.owner_id=?",owner),
+            "reviews",db.list("SELECT r.id,kp.version_id,kp.position_no-1 AS point_idx,r.rating,r.due,r.state,r.note FROM reviews r JOIN knowledge_point kp ON kp.id=r.knowledge_point_id WHERE r.owner_id=?",owner),
             "keywords",db.list("SELECT version_id AS versionId,term FROM student_keyword WHERE user_id=? ORDER BY version_id,display_order IS NULL,display_order,created_at,id",owner),
             "courses",db.list("SELECT id,title,description,archived FROM library_courses WHERE owner_id=?",owner)
                 .stream().map(row->db.booleans(row,"archived")).toList(),
@@ -82,6 +86,30 @@ public class Preferences {
             "cards",db.list("""
                 SELECT n.id,n.title AS question,n.body AS answer,n.chapter_id FROM library_entries n JOIN library_chapters h ON h.id=n.chapter_id
                 JOIN library_courses c ON c.id=h.course_id WHERE c.owner_id=? AND n.kind='CARD'
-                """,owner));
+                """,owner)));
+        return result;
+    }
+
+    @GetMapping("/history")
+    public Object history(@RequestParam(defaultValue="1") int page) {
+        if(page<1 || page>100000) throw bad("页码无效");
+        String owner=viewer().id();
+        return db.list("""
+            SELECT * FROM (
+              SELECT id,'recitation' AS kind,completed_at AS happened,mode AS label
+                FROM recitation WHERE user_id=? AND deleted=FALSE AND state='COMPLETED'
+              UNION ALL
+              SELECT id,'study',ended_at,CONCAT(FLOOR(confirmed_ms/60000),' 分钟')
+                FROM studies WHERE owner_id=? AND state='ENDED'
+              UNION ALL
+              SELECT h.id,'review',h.created_at,h.rating FROM review_history h JOIN reviews r ON r.id=h.review_id
+                WHERE r.owner_id=? AND h.action IN ('RECALL','PRACTICE')
+              UNION ALL
+              SELECT p.id,'post',p.created_at,LEFT(p.text,60) FROM posts p
+                JOIN class_membership cm ON cm.class_id=p.class_id AND cm.user_id=p.owner_id AND cm.state='ACTIVE'
+                JOIN school_class sc ON sc.id=p.class_id AND sc.status='ACTIVE'
+                WHERE p.owner_id=? AND p.state='ACTIVE' AND NOT p.visibility_locked AND p.class_id=?
+            ) entries ORDER BY happened DESC,id DESC LIMIT 21 OFFSET ?
+            """,owner,owner,owner,owner,cn.zhishi.classes.ClassScope.selectedClass().orElse(null),(page-1)*20);
     }
 }
