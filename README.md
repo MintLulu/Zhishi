@@ -13,10 +13,11 @@
 | `deploy/` | 镜像构建与 Nginx 代理 |
 | `scripts/` | 开发启动和业务回归工具 |
 | `docs/` | 需求、接口、开发规范和操作指引 |
+| `student-app/` | 原生 Android WebView 学生端 App |
 
-### Flutter 学生端 App（暂停开发）
+### 学生端 Android App
 
-Flutter 源码目录已移除，学生端以 Web 为交付入口。见 [App 状态](docs/app/App.md)。
+`student-app/` 是学生端 Web 的原生 Android WebView 封装。它复用 `student-web/` 的页面和服务端接口，支持网页登录态、文件选择上传、返回导航和外部链接处理。App 的构建、入口地址和签名要求见 [学生端 App 说明](docs/app/App.md) 和 [`student-app/README.md`](student-app/README.md)。
 
 ## 重构范围
 
