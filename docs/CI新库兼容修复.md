@@ -1,12 +1,12 @@
 # 新 V1 数据库基线 CI 修复
 
 基于团队 dev 的 `28e9caba3ede63085e3bed161744efc6241d544a`。
-按 `docs/智识有方-需求更新.md`，保留新 V1、移除 Flutter，采用唯一超级管理员。
+按 `docs/智识有方-需求更新.md`，保留新 V1，采用唯一超级管理员。学生端 App 是复用 Web 的 Android WebView 容器，不参与服务端数据库迁移。
 本次修复现有实现与新数据库之间的兼容问题，不代表需求文档中所有新功能已实现。
 
 ## 修复
 
-- 移除已不存在的 Flutter job；更新 CI 建班和教师成员测试数据的 SQL。
+- 移除旧的 Flutter job；更新 CI 建班和教师成员测试数据的 SQL。Android WebView App 使用独立 Gradle 构建，不改变服务端 CI 数据库流程。
 - 超级管理员使用固定昵称，重复启动不覆盖现有管理员或密码；阻止修改管理员昵称。
 - 部署改用 ADMIN_ACCOUNT / ADMIN_PASSWORD，保留旧服务进程变量的兼容读取；生产 Compose 不自动初始化班级。
 - 成员角色读取 app_user.role；入班读取 school_class.class_code，使用有效的 CODE 来源。

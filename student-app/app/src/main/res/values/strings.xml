@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Zhishi</string>
+    <string name="file_picker_unavailable">当前设备无法打开文件选择器</string>
+    <string name="link_cannot_be_opened">无法打开此链接</string>
+</resources>
