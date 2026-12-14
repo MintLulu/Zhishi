@@ -7,6 +7,7 @@ import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
 import LearningTrend from '../components/LearningTrend.vue'
 import { preferences,type CourseItem,type Plan } from '../workspace'
+const loadGeneration = createRequestGeneration()
 const stats = ref<Stats>()
 const activity=ref<LearningActivity>()
 const materials = ref<Material[]>([])

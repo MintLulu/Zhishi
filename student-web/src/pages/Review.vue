@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, CalendarCheck, ChevronRight, Clock3, NotebookPen } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api'
 import type { Review } from '../types'
+import type { Plan } from '../workspace'
 import PointRecall from '../components/PointRecall.vue'
 import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
@@ -75,6 +76,9 @@ const batchPriority=ref<Priority|''>('')
 const operationError=ref('')
 const priorities:Record<Priority,string>={LOW:'低',NORMAL:'普通',HIGH:'高'}
 const ranks:Record<Priority,number>={HIGH:0,NORMAL:1,LOW:2}
+const planToday = computed(() => plan.value?.today || calendarDateIso())
+const planTasks = computed(() => plan.value?.tasks || [])
+const planTaskRows = computed(() => planTasks.value.filter((task): task is typeof task & {due:string} => !task.done && !!task.due && task.due <= planToday.value).slice(0, 5))
 const filtered = computed(()=>{
   const match=items.value.filter(item=>{
     if(calendarDate.value) return item.state==='PENDING' && item.due===calendarDate.value

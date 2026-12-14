@@ -8,10 +8,9 @@ export type CircleComment = Comment & {
 }
 
 export type CirclePost = Omit<Post,'comments'> & {
-  visibility?:'PRIVATE'|'PUBLIC'
+  visibility:'PUBLIC'|'PRIVATE'
   course:string
   resultCard:string
-  visibility:'PUBLIC'|'PRIVATE'
   likeCount:number
   liked:boolean
   saved:boolean
