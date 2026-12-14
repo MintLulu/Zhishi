@@ -193,7 +193,11 @@ function resetCourseware() {
 watch(editing, resetCourseware, { flush: 'sync' })
 onBeforeUnmount(() => {
   resetCourseware()
-  if (typeof window !== 'undefined') window.removeEventListener('hashchange', handleHashChange)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('hashchange', handleHashChange)
+    window.removeEventListener('pointerdown', closeAvatarOnOutside)
+    window.removeEventListener('keydown', closeAvatarOnEscape)
+  }
   if (noticeTimer !== undefined) clearTimeout(noticeTimer)
   if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
@@ -789,9 +793,18 @@ function enterClass(id: string) { selectClass(id) }
 function exitToGlobal() { selectClass('') }
 
 const avatarInitial = computed(() => (session.user?.displayName || '管').slice(0, 1))
+function closeAvatarOnOutside(event: PointerEvent) {
+  const target = event.target
+  if (target instanceof Node && !(target as Element).closest('.sidebar-footer')) avatarMenuOpen.value = false
+}
+function closeAvatarOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape') avatarMenuOpen.value = false
+}
 
 onMounted(() => {
   window.addEventListener('hashchange', handleHashChange)
+  window.addEventListener('pointerdown', closeAvatarOnOutside)
+  window.addEventListener('keydown', closeAvatarOnEscape)
   void load(hashTab() || tab.value)
 })
 </script>
@@ -836,7 +849,7 @@ onMounted(() => {
       </nav>
 
       <div class="sidebar-footer">
-        <div v-if="avatarMenuOpen" class="avatar-popover" role="menu">
+        <div v-if="avatarMenuOpen" id="admin-account-menu" class="avatar-popover" role="menu" aria-label="账号菜单">
           <button type="button" role="menuitem" @click="avatarMenuOpen = false; emit('openPassword')">
             <KeyRound :size="15" /> 修改密码
           </button>
@@ -847,7 +860,7 @@ onMounted(() => {
             <LogOut :size="15" /> 退出登录
           </button>
         </div>
-        <button type="button" class="avatar-trigger" :aria-expanded="avatarMenuOpen" @click="avatarMenuOpen = !avatarMenuOpen">
+        <button type="button" class="avatar-trigger" aria-haspopup="menu" aria-controls="admin-account-menu" :aria-expanded="avatarMenuOpen" @click="avatarMenuOpen = !avatarMenuOpen">
           <span class="avatar-circle">{{ avatarInitial }}</span>
           <span class="avatar-meta">
             <strong>{{ session.user?.displayName }}</strong>
