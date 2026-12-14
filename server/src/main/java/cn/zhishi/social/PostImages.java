@@ -25,7 +25,7 @@ public class PostImages {
     private static final Semaphore DECODE_LIMIT=new Semaphore(4);
     private final Store db;
 
-    record Content(String mime,byte[] bytes) {}
+    public record Content(String mime,byte[] bytes) {}
 
     public PostImages(Store db) { this.db=db; }
 

@@ -583,6 +583,42 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /materials/ocr:
+    post:
+      tags: [Materials]
+      summary: 登录用户提取中英文图片文字，仅返回给调用者，不创建材料
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: PNG/JPEG ≤5 MiB 且 ≤1200 万像素}
+      responses:
+        '200':
+          description: 成功，confidence 为最低行置信度
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+                  requestId: {type: string}
+                  data:
+                    type: object
+                    required: [text, lines, confidence]
+                    properties:
+                      text: {type: string}
+                      lines: {type: integer}
+                      confidence: {type: number}
+        '400': {description: 图片格式或尺寸有误}
+        '401': {description: 未登录}
+        '422': {description: 未识别到有效文字或文字过长}
+        '429': {description: 识别繁忙}
+        '503': {description: OCR 未配置、超时或不可用}
   /materials:
     get:
       tags:
