@@ -36,9 +36,11 @@ public class Circle {
     private final Notices notices;
     private final ZoneId zone;
     private record PostContent(String text, List<String> tags, List<String> images, String course, String resultCard) {}
-    public Circle(Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,
+    private final cn.zhishi.moderation.SensitiveWords words;
+    public Circle(cn.zhishi.moderation.SensitiveWords words,Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,
         @Value("${app.timezone}") String zone) {
         this.db=db; this.studies=studies; this.postImages=postImages; this.policy=policy; this.notices=notices;
+        this.words=words;
         this.zone=ZoneId.of(zone);
     }
 
@@ -141,7 +143,8 @@ public class Circle {
         if (reason!=null) throw conflict(reason);
         boolean clientId=input.containsKey("id");
         String id=clientId ? identifier(input,"id") : uuid();
-        PostContent content=content(input);
+        var batch=words.new Batch();
+        PostContent content=content(input,batch);
         var legacy=List.of(content.text(),content.tags(),content.images());
         String fingerprint=digest(db.json("未分类".equals(content.course()) && content.resultCard().isEmpty()
             ? legacy : List.of(legacy,content.course(),content.resultCard())));
@@ -155,7 +158,7 @@ public class Circle {
                 var original=prior.get("request_digest");
                 if(original!=null && !fingerprint.equals(original)) throw conflict("成果请求编号已使用");
                 if ("HIDDEN".equals(prior.get("state"))) throw conflict("该成果已被下架");
-                return view(db.row(POST+" WHERE p.id=? AND p.owner_id=?",id,viewer().id()));
+                return batch.result(view(db.row(POST+" WHERE p.id=? AND p.owner_id=?",id,viewer().id())));
             }
         }
         var existing=db.find("""
@@ -167,7 +170,7 @@ public class Circle {
             if("VISIBLE".equals(saved.get("state"))) {
                 if (!target.equals(saved.get("classId"))) throw conflict("该记录已发布到其他班级");
                 if(clientId) throw conflict("该记录已有成果，请从我的成果打开并编辑");
-                return view(saved);
+                return batch.result(view(saved));
             }
         }
         db.run("""
@@ -176,7 +179,7 @@ public class Circle {
             """,id,viewer().id(),target,"RECITATION".equals(kind)?record:null,"STUDY".equals(kind)?record:null,content.text(),db.json(content.tags()),fingerprint,
                 content.course(),content.resultCard());
         attach(id,content.images());
-        return publicDetail(id,target);
+        return batch.result(publicDetail(id,target));
     }
 
     private String shareReason(String kind,String id,String target,boolean lock) {
@@ -246,12 +249,13 @@ public class Circle {
         if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='PENDING'",id)>0) {
             throw conflict("成果已有待处理举报，暂不可编辑");
         }
-        PostContent content=content(input);
+        var batch=words.new Batch();
+        PostContent content=content(input,batch);
         db.run("UPDATE posts SET text=?,tags=?,course=COALESCE(?,course),result_card=COALESCE(?,result_card) WHERE id=?",
             content.text(),db.json(content.tags()),input.containsKey("course")?content.course():null,
             input.containsKey("resultCard")?content.resultCard():null,id);
         attach(id,content.images());
-        return detail(id);
+        return batch.result(detail(id));
     }
 
     @PutMapping("/posts/{id}/visibility") @Transactional
@@ -273,12 +277,12 @@ public class Circle {
     private void own(String id) {
         db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' AND NOT visibility_locked FOR UPDATE",id,viewer().id(),viewer().cohort());
     }
-    private PostContent content(Map<String,Object> input) {
-        String course=str(input,"course",80,false);
-        return new PostContent(str(input,"text",6000,true),
-            strings(input,"tags",8,24).stream().distinct().toList(),
+    private PostContent content(Map<String,Object> input,cn.zhishi.moderation.SensitiveWords.Batch batch) {
+        String course=batch.apply(str(input,"course",80,false));
+        return new PostContent(batch.apply(str(input,"text",6000,true)),
+            strings(input,"tags",8,24).stream().map(batch::apply).distinct().toList(),
             strings(input,"images",4,36).stream().map(id->identifier(id,"images")).distinct().sorted().toList(),
-            course.isEmpty()?"未分类":course,str(input,"resultCard",120,false));
+            course.isEmpty()?"未分类":course,batch.apply(str(input,"resultCard",120,false)));
     }
     private void attach(String post,List<String> images) {
         for(String image:images) {
@@ -350,7 +354,8 @@ public class Circle {
     public Object comment(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String recipient=(String)policy.lockVisible(id).get("owner_id");
         String comment=identifier(input,"id");
-        String text=str(input,"text",1000,true);
+        var batch=words.new Batch();
+        String text=batch.apply(str(input,"text",1000,true));
         String reply=SocialPolicy.optionalId(input,"replyTo");
         var previous=db.find("SELECT owner_id,post_id,text,reply_to_id FROM comments WHERE id=?",comment);
         if(previous.isPresent()) {
@@ -358,7 +363,7 @@ public class Circle {
             if(!viewer().id().equals(saved.get("owner_id")) || !id.equals(saved.get("post_id"))
                 || !text.equals(saved.get("text")) || !Objects.equals(reply,saved.get("reply_to_id")))
                 throw conflict("评论请求编号冲突");
-            return detail(id);
+            return batch.result(detail(id));
         }
         if(!policy.settings().commentsEnabled()) throw conflict("本班暂未开放评论");
         if(reply!=null) {
@@ -367,7 +372,7 @@ public class Circle {
         }
         db.run("INSERT INTO comments(id,post_id,owner_id,text,reply_to_id) VALUES(?,?,?,?,?)",comment,id,viewer().id(),text,reply);
         notices.comment(recipient,id,comment,reply!=null);
-        return detail(id);
+        return batch.result(detail(id));
     }
 
     @PostMapping("/admin/posts/{id}/hide") @Transactional

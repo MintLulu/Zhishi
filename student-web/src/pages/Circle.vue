@@ -115,8 +115,8 @@ async function save() {
     const [kind,id]=recordId.value.split(':')
     const body={id:requestId,kind,recordId:id,classId:session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
       tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
-    const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
-    notice.value=editing.value?'成果已更新':'成果已发布'
+    const row=await api<CirclePost & {filtered?:boolean}>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
+    notice.value=(editing.value?'成果已更新':'成果已发布')+(row.filtered?'，敏感内容已替换为 ***':'')
     editing.value=undefined
     detail.value=undefined
     await load()
@@ -149,7 +149,8 @@ async function open(id:string) {
 }
 async function sendComment() {
   await act(async()=>{
-    detail.value=await api('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    const sent=await api<CirclePost & {filtered?:boolean}>('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    detail.value=sent;detailNotice.value=sent.filtered?'评论中的敏感内容已替换为 ***':''
     comment.value='';replyTo.value=undefined;commentId=newId();await load()
   })
 }
