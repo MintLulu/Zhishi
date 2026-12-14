@@ -281,7 +281,12 @@ onMounted(load)
 </template>
 
 <style scoped>
-.class-records { overflow-x: auto; }
+.class-records {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-inline: contain;
+}
+.class-records > table { min-width: 610px; }
 .progress-filters { align-items: end; flex-wrap: wrap; }
 .actions label { flex: 1; min-width: min(100%, 11rem); margin: 0; }
 .detail-btn { height: 42px; align-self: end; }
@@ -308,12 +313,30 @@ onMounted(load)
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th, td { padding: .65rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 thead th { white-space: nowrap; }
-.matrix-wrap { overflow-x: auto; max-height: 55vh; margin-bottom: 12px; }
+.matrix-wrap {
+  overflow: auto;
+  max-height: 55vh;
+  margin-bottom: 12px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.matrix-table { min-width: 720px; }
 .matrix-table th, .matrix-table td { white-space: nowrap; font-size: 13px; }
+.matrix-table th:first-child, .matrix-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper, #fff);
+}
 .rating-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .rating-chip.mastered { background: #e6f7f2; color: #0c7864; }
 .rating-chip.unsure { background: #fef5e5; color: #a76c0d; }
 .rating-chip.missed { background: #fdecef; color: #b52d46; }
 .rating-chip.none { background: #eef2f6; color: #6b7c8d; }
-@media (max-width: 700px) { .cockpit-kpis { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .cockpit-kpis { grid-template-columns: 1fr; }
+  .class-records table { font-size: 12px; }
+  .class-records th, .class-records td { padding: .58rem .52rem; }
+  .matrix-table th, .matrix-table td { font-size: 12px; }
+}
 </style>
