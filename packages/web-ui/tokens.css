@@ -14,6 +14,23 @@
   --ui-radius-lg: 18px;
   --ui-focus: #0f766e;
   --ui-focus-ring: rgba(13, 148, 136, .28);
+
+  /* Legacy aliases: existing page styles consume these names while the
+     shared token layer becomes the single source of visual truth. */
+  --paper: var(--ui-surface);
+  --canvas: var(--ui-bg);
+  --ink: var(--ui-ink);
+  --soft: var(--ui-primary-soft);
+  --accent: var(--ui-primary);
+  --secondary-ink: var(--ui-muted);
+  --line: var(--ui-line);
+  --primary: var(--ui-primary);
+  --muted: var(--ui-muted);
+  --navy: var(--ui-ink);
+  --radius: var(--ui-radius-md);
+  --glass-bg: rgba(255, 255, 255, .92);
+  --glass-sidebar: rgba(240, 253, 250, .94);
+  --glass-border: var(--ui-line);
 }
 
 html { background: var(--ui-bg); }
