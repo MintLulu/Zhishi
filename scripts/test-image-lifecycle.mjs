@@ -85,7 +85,10 @@ const recognized=await fetch(materialUrl,{method:'POST',headers:{
   Authorization:'Bearer '+owner.token,'X-Class-Id':owner.classId,
 },body:materialForm});
 assert.equal(recognized.status,200);
-assert.equal((await recognized.json()).data.text.replaceAll(' ',''),'ComputerNetwork');
+const extracted=(await recognized.json()).data;
+assert.equal(extracted.text.replaceAll(' ',''),'ComputerNetwork');
+assert.equal(extracted.lines,extracted.text.split('\n').length);
+assert.deepEqual(extracted.reviewLines,[]);
 const unrelatedImage=await image(peer);
 assert.equal(await image(peer),unrelatedImage);
 await image(peer,loadSample(new URL('./fixtures/blank.png',import.meta.url)),'BLOCKED');

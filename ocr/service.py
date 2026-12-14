@@ -20,6 +20,24 @@ cv2.setNumThreads(1)
 engine = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
 
 
+def format_result(rows):
+    # One returned line per nonempty region so clients can highlight by line number.
+    lines, review = [], []
+    for _, raw, score in rows:
+        line = " ".join(raw.splitlines()).strip()
+        if not line:
+            continue
+        lines.append(line)
+        if score < 0.85:
+            review.append(len(lines))
+    text = "\n".join(lines)
+    if not any(c.isalnum() for c in text) or len(text) > 32000:
+        raise HTTPException(422)
+    # Keep the conservative minimum for image moderation, including uncertain regions.
+    return {"text": text, "lines": len(lines), "confidence": min(float(r[2]) for r in rows),
+            "reviewLines": review}
+
+
 def recognize(data):
     try:
         with Image.open(io.BytesIO(data), formats=["PNG", "JPEG"]) as image:
@@ -37,10 +55,7 @@ def recognize(data):
             rows, _ = engine(padded, text_score=0)
         if not rows:
             raise HTTPException(422)
-        text = "\n".join(row[1] for row in rows).strip()
-        if not any(c.isalnum() for c in text) or len(text) > 32000:
-            raise HTTPException(422)
-        return {"text": text, "lines": len(rows), "confidence": min(float(r[2]) for r in rows)}
+        return format_result(rows)
     except HTTPException:
         raise
     except Exception:

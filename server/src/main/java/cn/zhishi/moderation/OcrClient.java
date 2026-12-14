@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,21 @@ public final class OcrClient {
     private final String url;
     private final String token;
 
-    public record Result(String text,int lines,double confidence) {}
+    public record Result(String text,int lines,double confidence,List<Integer> reviewLines) {
+        // Older OCR installations only return the lowest score, without line positions.
+        boolean valid() {
+            if(text==null || text.isBlank() || text.length()>64000 || lines<1
+                    || !(confidence>0 && confidence<=1)) return false;
+            if(reviewLines==null) return true;
+            if(lines!=text.lines().count()) return false;
+            int previous=0;
+            for(Integer line:reviewLines) {
+                if(line==null || line<=previous || line>lines) return false;
+                previous=line;
+            }
+            return true;
+        }
+    }
 
     public OcrClient(ObjectMapper json,@Value("${OCR_URL:}") String url,@Value("${OCR_TOKEN:}") String token) {
         this.json=json;
@@ -46,8 +61,7 @@ public final class OcrClient {
                 throw new ApiProblem(422,"OCR_EMPTY","未识别到可用文字，请换用清晰的文字图片");
             if(response.statusCode()!=200) throw unavailable();
             var result=json.readValue(response.body(),Result.class);
-            if(result==null || result.text()==null || result.text().isBlank() || result.text().length()>64000
-                || result.lines()<1 || !(result.confidence()>0 && result.confidence()<=1)) throw unavailable();
+            if(result==null || !result.valid()) throw unavailable();
             return result;
         } catch(InterruptedException ex) {
             Thread.currentThread().interrupt();

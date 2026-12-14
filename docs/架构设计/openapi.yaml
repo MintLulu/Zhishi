@@ -614,6 +614,12 @@ paths:
                       text: {type: string}
                       lines: {type: integer}
                       confidence: {type: number}
+                      reviewLines:
+                        type: array
+                        nullable: true
+                        uniqueItems: true
+                        items: {type: integer, minimum: 1}
+                        description: 按 text 换行从 1 开始编号，升序返回置信度低于 0.85 的行。空数组表示无提示，旧服务可为 null。
         '400': {description: 图片格式或尺寸有误}
         '401': {description: 未登录}
         '422': {description: 未识别到有效文字或文字过长}

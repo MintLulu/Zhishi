@@ -61,8 +61,20 @@ public final class SensitiveWords {
         var out=new StringBuilder();
         for(int i=0;i<raw.length();) {
             int start=i;
-            i+=Character.charCount(raw.codePointAt(i));
+            int point=raw.codePointAt(i);
+            i+=Character.charCount(point);
+            // Avoid allocating a substring and a Normalizer buffer per common OCR character.
+            if(point<128 || (point>=0x4e00 && point<=0x9fff)) {
+                if(Character.isLetterOrDigit(point)) {
+                    out.appendCodePoint(Character.toLowerCase(point));
+                    if(starts!=null) { starts.add(start); ends.add(i); }
+                }
+                continue;
+            }
             String part=Normalizer.normalize(raw.substring(start,i),Normalizer.Form.NFKC);
+            // Match toned pinyin against explicitly configured phrases, not phonetic initials.
+            if(Character.UnicodeScript.of(part.codePointAt(0))==Character.UnicodeScript.LATIN)
+                part=Normalizer.normalize(part,Normalizer.Form.NFD);
             for(int j=0;j<part.length();) {
                 int c=part.codePointAt(j);
                 j+=Character.charCount(c);

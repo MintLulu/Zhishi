@@ -6,3 +6,17 @@
 死全家
 buy exam answers
 guaranteed exam pass
+# 只列明确的完整拼音及混写，不做全局拼音首字母转换
+shua dan fan xian
+刷单 fan xian
+shua dan 返现
+dai kao bao guo
+代考 bao guo
+dai kao 包过
+chu shou kao shi da an
+出售 kao shi da an
+chu shou 考试答案
+jia qun ling da an
+加群 ling da an
+jia qun 领答案
+si quan jia
