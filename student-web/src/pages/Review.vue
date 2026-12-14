@@ -317,7 +317,7 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
     <div v-if="urgency.total" class="overview-bar" aria-hidden="true"><i :style="{ width: urgency.masteryRate + '%' }"></i></div>
   </section>
   <section class="panel">
-    <div class="section-head"><h2>复习计划</h2><button v-if="masteredFolded && (tab==='PENDING'||tab==='DUE') && !calendarDate" type="button" class="secondary mastered-toggle" :aria-pressed="showMastered" @click="showMastered=!showMastered">{{ showMastered ? '隐藏已掌握' : '显示已掌握（'+masteredFolded+'）' }}</button></div>
+    <div class="section-head plan-head"><h2>复习计划</h2><button v-if="masteredFolded && (tab==='PENDING'||tab==='DUE') && !calendarDate" type="button" class="secondary mastered-toggle" :aria-pressed="showMastered" @click="showMastered=!showMastered">{{ showMastered ? '隐藏已掌握' : '显示已掌握（'+masteredFolded+'）' }}</button></div>
     <div class="segments"><button :class="{chosen:tab==='PENDING'&&!calendarDate}" @click="viewTab('PENDING')">待复习</button><button :class="{chosen:tab==='DUE'&&!calendarDate}" @click="viewTab('DUE')">已到期</button><button :class="{chosen:tab==='MASTERED'&&!calendarDate}" @click="viewTab('MASTERED')">已巩固</button><button :class="{chosen:tab==='EXAM'&&!calendarDate}" @click="viewTab('EXAM')">考前复习</button></div>
     <form v-if="tab==='EXAM'" class="exam-row" @submit.prevent="selectExam"><label>考试日期<input v-model="examDate" type="date" required /></label><button class="secondary">查看考前任务</button></form>
     <ReviewCalendar :items="items" :selected="calendarDate" @select="viewCalendar" />
@@ -461,6 +461,8 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
   .review-overview strong{font-size:1.18rem}
   .review-overview span{font-size:.72rem;line-height:1.35}
   .mastered-toggle{width:100%;margin-left:0}
+  .plan-head{flex-wrap:wrap;gap:.5rem}
+  .plan-head h2{flex:1 1 auto}
   .row-more{width:100%}
   .row-more>summary{width:100%}
   .more-menu{position:static;min-width:0;margin-top:.35rem;box-shadow:none;background:var(--soft)}
