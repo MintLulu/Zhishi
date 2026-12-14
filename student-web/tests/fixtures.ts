@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 type TokenPair = { accessToken: string }
 type Class = { id: string; name: string }
@@ -107,8 +107,7 @@ export async function adminExitClass(page: Page) {
   await page.getByRole('button',{name:'返回平台管理'}).click()
   await expect(page.getByRole('heading',{name:'班级管理'}).first()).toBeVisible()
 }
-export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {
-  return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
+export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {  return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
     classId: scope.classId, sourceType: options.teacher ? 'TEACHER_CLASS' : 'STUDENT_PERSONAL',
     visibility: options.teacher ? 'CLASS' : 'OWNER_AND_TEACHERS', title: options.title,
     course: options.course, content:'班级验收材料正文', parseMode:'MANUAL', points: options.points || ['知识点定义'],
@@ -120,4 +119,28 @@ export async function completeRecitation(request: APIRequestContext, headers: Sc
   await api(request, '/recitations/'+id+'/assessments', 'PUT', {items:points.map(point=>({knowledgePointId:point.id,result:'MASTERED'}))}, headers)
   await api(request, '/recitations/'+id+'/complete', 'POST', undefined, headers)
   return id
+}
+
+/** 展开复习中心按材料折叠的分组（只有一个分组时界面会自动展开）。 */
+export async function expandReviewGroups(page: Page) {
+  const groups = page.locator('details.review-group')
+  for (let index = 0; index < await groups.count(); index++) {
+    const group = groups.nth(index)
+    if (!await group.evaluate(element => (element as HTMLDetailsElement).open))
+      await group.locator('summary').first().click()
+  }
+}
+
+/** 打开复习任务行的「更多」菜单，供随后点击查看历史、卡壳档案等次级操作。 */
+export async function openReviewActions(row: Locator) {
+  const more = row.locator('details.row-more')
+  if (!await more.evaluate(element => (element as HTMLDetailsElement).open))
+    await more.locator('summary').click()
+}
+
+/** 本地时区的今天（yyyy-mm-dd），用于复习日期输入。 */
+export function todayIso() {
+  const value = new Date()
+  const pad = (number: number) => String(number).padStart(2, '0')
+  return value.getFullYear() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate())
 }

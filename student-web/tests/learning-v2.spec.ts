@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { joinClass, openLibraryMaterialImport, registerAndLogin } from './fixtures'
+import { expandReviewGroups, joinClass, openLibraryMaterialImport, openReviewActions, registerAndLogin } from './fixtures'
 
 test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})=>{
   const run=Math.random().toString(36).slice(2,9)
@@ -41,6 +41,8 @@ test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})
   await page.getByRole('button',{name:'存疑',exact:true}).click()
   await page.getByRole('button',{name:'确认并完成'}).click()
   await page.getByRole('link',{name:'查看复习计划'}).click()
+  await expandReviewGroups(page)
+  await openReviewActions(page.locator('.review-row').first())
   await page.getByRole('button',{name:'卡壳档案'}).click()
   const archive=page.getByRole('dialog',{name:'卡壳档案'})
   await archive.getByLabel('卡壳笔记').fill('补充撤销是怎样出栈的')
