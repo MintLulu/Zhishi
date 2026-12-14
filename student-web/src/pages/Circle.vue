@@ -49,6 +49,7 @@ const error=ref('')
 const notice=ref('')
 const modalError=ref('')
 const detailNotice=ref('')
+const imageNotice=ref('')
 let requestId=newId()
 let commentId=newId()
 let feedRevision=0
@@ -74,7 +75,7 @@ async function compose(post?:CirclePost) {
       if(matched?.state==='HIDDEN') { error.value='这条记录的分享已被下架';return }
       const published=new Set(ownPosts.filter(item=>item.state!=='WITHDRAWN').map(item=>item.kind+':'+item.recordId))
       records.value=[
-        ...recitations.filter(row=>row.state==='COMPLETE').map(row=>({
+        ...recitations.filter(row=>row.state==='COMPLETE' || row.state==='COMPLETED').map(row=>({
           key:'RECITATION:'+row.id,
           label:row.title+' · '+dateLabel(row.updated),
           suggestedCard:buildAutoResultCard('RECITATION',row.title,'V'+row.version),
@@ -100,6 +101,7 @@ async function compose(post?:CirclePost) {
     sharedCourse.value=post?.course==='未分类'?'':post?.course||picked?.suggestedCourse||''
     resultCard.value=post?.resultCard||picked?.suggestedCard||''
     tags.value=post?.tags.join('、')||''
+    imageNotice.value=''
     images.value=post?[...post.images]:[]
     editing.value=post||null
     if(!post&&recordId.value) await loadPublishClasses()
@@ -143,13 +145,16 @@ async function save() {
     const [kind,id]=recordId.value.split(':')
     const body={id:requestId,kind,recordId:id,classId:publishClassId.value||session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
       tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
-    const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
-    notice.value=editing.value?'成果已更新':'成果已发布'
+    const row=await api<CirclePost & {filtered?:boolean}>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
+    notice.value=(editing.value?'成果已更新':'成果已发布')+(row.filtered?'，敏感内容已替换为 ***':'')
     editing.value=undefined
     detail.value=undefined
     await load()
     await loadCourses()
-    if (row.state==='VISIBLE') await open(row.id)
+    if (row.state==='VISIBLE') {
+      await open(row.id)
+      if(row.filtered) detailNotice.value=notice.value
+    }
   })
 }
 async function upload(event:Event) {
@@ -160,8 +165,9 @@ async function upload(event:Event) {
   try {
     for(const file of files.slice(0,4-images.value.length)){
       const data=new FormData();data.set('file',file)
-      const response=await api<{id:string}>('/images','POST',data)
-      images.value.push(response.id)
+      const response=await api<{id:string,scanState:string}>('/images','POST',data)
+      if(!images.value.includes(response.id)) images.value.push(response.id)
+      if(response.scanState==='BLURRED') imageNotice.value='图片含敏感文字，已对整张图片做模糊处理。'
     }
   } catch(e){modalError.value=message(e)}
   finally{uploading.value=false}
@@ -177,7 +183,8 @@ async function open(id:string) {
 }
 async function sendComment() {
   await act(async()=>{
-    detail.value=await api('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    const sent=await api<CirclePost & {filtered?:boolean}>('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    detail.value=sent;detailNotice.value=sent.filtered?'评论中的敏感内容已替换为 ***':''
     comment.value='';replyTo.value=undefined;commentId=newId();await load()
   })
 }
@@ -237,12 +244,13 @@ async function sendReport() {
     detailNotice.value='举报已提交，可在通知中查看处理结果'
   })
 }
-async function setVisibility(next:'PUBLIC'|'PRIVATE') {
-  if(!detail.value)return
-  if(!window.confirm(next==='PRIVATE'?'设为非公开后，其他同学将看不到这条成果。继续？':'恢复公开后，本班同学可以再次看到这条成果。继续？'))return
+async function toggleVisibility(post:CirclePost) {
+  const visibility=post.visibility==='PRIVATE'?'PUBLIC':'PRIVATE'
+  if(visibility==='PUBLIC'&&!window.confirm('确认向当前班级公开这条成果？'))return
   await act(async()=>{
-    detail.value=await api('/posts/'+detail.value?.id+'/visibility','PUT',{visibility:next})
-    notice.value=next==='PRIVATE'?'成果已设为非公开':'成果已恢复公开'
+    await api('/posts/'+post.id+'/visibility','PUT',{visibility})
+    detail.value=undefined
+    notice.value=visibility==='PUBLIC'?'成果已公开':'成果已设为非公开'
     await load()
   })
 }
@@ -281,21 +289,21 @@ onMounted(async()=>{
     </form>
     <p v-if="loading" class="empty">正在载入成果…</p>
     <div v-else-if="!posts.length" class="empty"><Users :size="34" /><h3>{{ mode==='bookmarks'?'暂无符合条件的收藏':'暂无符合条件的成果' }}</h3><button v-if="publishingOpen && mode!=='bookmarks'" class="link" @click="compose()">发布学习成果 <ArrowUpRight :size="16" /></button></div>
-    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id) || !publishingOpen"
+    <CirclePostCard v-for="post in posts" :key="post.id" :post="post" :bookmarks-enabled="settings.bookmarksEnabled" :likes-enabled="settings.likesEnabled" :pending="markers.has(post.id) || !publishingOpen"
       @tag="tag=$event;load()" @course="course=$event;load()" @open="focusedComment='';open(post.id)" @like="mark(post,'likes')" @bookmark="mark(post,'bookmark')" />
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
-      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="selectRecord"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
-      <label v-if="!editing">发布到班级<select v-model="publishClassId" required :disabled="classLoading||!recordId"><option value="" disabled>{{ classLoading?'正在读取可发布班级…':'请选择发布班级' }}</option><option v-for="item in publishClasses" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <p v-if="classError" class="error" role="alert">{{ classError }}</p>
+      <p>发布班级 · {{session.classes.find(c=>c.id===session.classId)?.name}}</p>
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
       <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
       <button v-if="!editing && recordId" type="button" class="link suggest-btn" @click="applySuggestedCard(true)"><Sparkles :size="14" /> 按所选记录自动生成战报卡标题</button>
       <label>标签<input v-model="tags" placeholder="使用逗号分隔，最多 8 个" /></label>
       <div v-if="images.length" class="upload-grid"><div v-for="id in images" :key="id"><Media :id="id" /><button type="button" class="icon-button" aria-label="移除图片" @click="images=images.filter(image=>image!==id)"><X :size="16" /></button></div></div>
-      <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
+      <p v-if="imageNotice" class="notice" role="status">{{ imageNotice }}</p>
+      <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传并检测…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
       <p v-if="modalError" class="error">{{ modalError }}</p>
       <button class="primary" :disabled="busy||uploading||(!editing&&(!publishClassId||classLoading))">{{ editing?'保存修改':'确认发布' }}</button>
     </form>
@@ -307,12 +315,8 @@ onMounted(async()=>{
     <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
     <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
     <div class="actions">
-      <button v-if="publishingOpen" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
-      <template v-if="detail.mine">
-        <span v-if="detail.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
-        <button v-else class="link" @click="setVisibility(detail.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ detail.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
-        <button v-if="detail.state!=='HIDDEN'" class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button>
-      </template>
+      <button v-if="publishingOpen && detail.visibility!=='PRIVATE' && (settings.bookmarksEnabled!==false||detail.saved)" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
+      <template v-if="detail.mine"><button v-if="publishingOpen || detail.visibility!=='PRIVATE'" class="link" @click="toggleVisibility(detail)">{{detail.visibility==='PRIVATE'?'设为公开':'设为非公开'}}</button><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
       <button v-else-if="publishingOpen && settings.reportsEnabled" class="link danger" @click="report(detail.id)"><Flag :size="15" /> 举报成果</button>
     </div>
     <div class="section-head subhead"><h2>评论</h2><span class="pill">{{ detail.commentCount }} 条</span></div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import JoinClass from '../components/JoinClass.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
 import { api, createRequestGeneration, message, session } from '../api'
@@ -17,11 +18,7 @@ const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
 type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
 const notices=ref<Notice[]>([])
-const loadGeneration = createRequestGeneration()
-const todayTasks=computed(()=>schedule.value?.tasks
-  .filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today)
-  .sort((a,b)=>(a.due||'').localeCompare(b.due||'')||(a.priority==='HIGH'?0:1)-(b.priority==='HIGH'?0:1))
-  .slice(0,5)||[])
+const todayTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5)||[])
 const todayReviews=computed(()=>activity.value?.days.at(-1)?.reviews)
 const due=computed(()=>tasks.value.filter(item=>item.dueNow))
 const todayFocus=computed(()=>activity.value?.days.at(-1)?.focusMs)
@@ -39,14 +36,14 @@ async function load() {
     if (loadGeneration.isCurrent(generation)) update(value)
   }
   const results=await Promise.allSettled([
-    api<Stats>('/overview').then(apply(value=>stats.value=value)),
-    listMaterials().then(apply(value=>materials.value=value)),
-    api<LearningActivity>('/overview/activity').then(apply(value=>activity.value=value)),
-    api<Review[]>('/reviews').then(apply(value=>tasks.value=value)),
-    api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(apply(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS'))),
-    api<Plan>('/learning-plan').then(apply(value=>schedule.value=value)),
-    api<CourseItem[]>('/library/courses').then(apply(value=>courses.value=value)),
-    api<Notice[]>('/notices').then(apply(value=>notices.value=value)).catch(()=>{}),
+    api<Stats>('/overview').then(value=>stats.value=value),
+    listMaterials().then(value=>materials.value=value),
+    api<LearningActivity>('/overview/activity').then(value=>activity.value=value),
+    api<Review[]>('/reviews').then(value=>tasks.value=value.filter(t=>!t.classId || t.classId===session.classId)),
+    api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
+    api<Plan>('/learning-plan').then(value=>schedule.value=value),
+    api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
+    session.classId && api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
   ])
   if (!loadGeneration.isCurrent(generation)) return
   const labels = ['学习概览', '材料', '学习活动', '复习任务', '复述草稿', '学习计划', '课程', '班级消息']
@@ -70,6 +67,7 @@ const actions = [
 </script>
 
 <template>
+  <section v-if="!session.classId" class="panel"><h2>加入班级</h2><JoinClass /></section>
   <div class="page-title home-title"><div><h1>{{ session.user?.name }}，开始学习吧</h1><p>从一次复述开始，把学过的知识留下来。</p></div><div class="date-chip"><CalendarCheck :size="17" /> {{ stats?.today || new Date().toLocaleDateString('zh-CN') }}</div></div>
   <section class="hero home-hero">
     <div class="hero-content">
@@ -84,9 +82,9 @@ const actions = [
   </section>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <section class="home-bottom v3-home-agenda">
-    <div class="panel"><div class="section-head"><h2>今日任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
-      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row" :class="{ 'today-task': task.due===schedule?.today }"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small>{{ task.due }}{{ task.due===schedule?.today?' · 今天截止':'' }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
-      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有到期的学习任务。' }}</p>
+    <div class="panel"><div class="section-head"><h2>近期任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
+      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
+      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有未完成的学习任务。' }}</p>
     </div>
     <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
       <label>确认自习 <span>{{ todayFocus===undefined?'—':(todayFocus/60000).toFixed(1) }} / {{ preferences.focusGoal }} 分钟</span><progress v-if="todayFocus!==undefined" :value="todayFocus/60000" :max="preferences.focusGoal"></progress></label>

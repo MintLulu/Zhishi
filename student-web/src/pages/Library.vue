@@ -48,7 +48,10 @@ async function listLibraryMaterials() {
   return [...new Map(groups.flat().map(item => [item.id, item])).values()]
 }
 const materials=ref<Material[]>([])
-const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
+const courseFilter=ref('')
+watch(courseFilter,()=>{form.value.materialId=''})
+const classCourses=computed(()=>new Map(materials.value.filter(m=>m.sourceType==='TEACHER_CLASS').map(m=>[m.courseNo,m.course])))
+const available=computed(()=>materials.value.filter(item=>(!courseFilter.value||(item.sourceType==="TEACHER_CLASS"&&item.courseNo===courseFilter.value))&&!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
 const coursewareBusy=ref(false)
 const coursewareSummary=ref('')
@@ -219,6 +222,16 @@ async function save() {
   } catch(e) { dialogError.value=message(e) }
   finally { busy.value=false }
 }
+async function deleteCourse(course:Course) {
+  if(!course.archived || !window.confirm('永久删除课程、章节、笔记、卡片及本课程独有的自建材料？已关联的其他材料与历史记录会保留。')) return
+  busy.value=true
+  try {
+    await api('/library/courses/'+course.id,'DELETE')
+    selected.value=undefined
+    await load()
+    notice.value='课程已删除'
+  } catch(e){error.value=message(e)} finally {busy.value=false}
+}
 async function setArchive(kind:'course'|'chapter',item:{id:string;archived:boolean}) {
   if(!item.archived && !window.confirm('归档'+(kind==='course'?'这门课程':'这个章节')+'？可以稍后恢复其中的内容。'))return
   error.value=''
@@ -264,6 +277,7 @@ onMounted(()=>{
         <div class="actions compact">
           <button v-if="!selected.archived" class="secondary" @click="open('course',selected)">编辑课程</button>
           <button class="link" @click="setArchive('course',selected)">{{ selected.archived?'恢复课程':'归档课程' }}</button>
+        <button v-if="selected.archived" class="link danger" :disabled="busy" @click="deleteCourse(selected)">删除课程</button>
         </div>
       </div>
       <div class="panel">
@@ -338,6 +352,7 @@ onMounted(()=>{
   <FlashcardDrill v-if="drillDeck" :title="drillDeck.title" :cards="drillDeck.cards" @close="drillDeck=undefined" />
   <Dialog v-if="edit" :title="modalTitle" @close="edit=undefined">
     <form @submit.prevent="save">
+      <label v-if="edit.kind==='attach' && classCourses.size">当前班级课程<select v-model="courseFilter"><option value="">个人及当前班级全部材料</option><option v-for="[no,name] in classCourses" :key="no" :value="no">{{name}} · {{no}}</option></select></label>
       <label v-if="edit.kind==='attach'">可关联材料<select v-model="form.materialId" required><option value="">{{ busy?'正在载入…':'选择一份材料' }}</option><option v-for="item in available" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
       <template v-else-if="edit.kind==='card'">
         <label>问题<input v-model.trim="form.question" maxlength="400" required /></label>

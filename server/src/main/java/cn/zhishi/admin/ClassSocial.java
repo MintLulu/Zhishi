@@ -20,7 +20,9 @@ public class ClassSocial {
     private final SocialPolicy policy;
     private final Notices notices;
 
-    public ClassSocial(Store db,Circle circle,SocialPolicy policy,Notices notices) {
+    private final cn.zhishi.moderation.SensitiveWords words;
+    public ClassSocial(cn.zhishi.moderation.SensitiveWords words,Store db,Circle circle,SocialPolicy policy,Notices notices) {
+        this.words=words;
         this.db=db;
         this.circle=circle;
         this.policy=policy;
@@ -96,20 +98,21 @@ public class ClassSocial {
     @PostMapping("/announcements") @Transactional
     public Object publish(@RequestBody Map<String,Object> input) {
         String id=identifier(input,"id");
-        String title=str(input,"title",100,true);
-        String body=str(input,"body",2000,true);
+        var batch=words.new Batch();
+        String title=batch.apply(str(input,"title",100,true));
+        String body=batch.apply(str(input,"body",2000,true));
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         var previous=db.find("SELECT title,body FROM notices WHERE id=? AND class_id=?",id,viewer().cohort());
         if (previous.isPresent()) {
             var announcement=previous.get();
             if (!title.equals(announcement.get("title")) || !body.equals(announcement.get("body")))
                 throw conflict("公告编号已使用");
-            return Map.of("id",id);
+            return batch.result(Map.of("id",id));
         }
         db.run("INSERT INTO notices(id,class_id,author_id,title,body,kind) VALUES(?,?,?,?,?,'ANNOUNCEMENT')",
             id,viewer().cohort(),viewer().id(),title,body);
         audit("ANNOUNCEMENT_PUBLISH",id,"发布班级公告");
-        return Map.of("id",id);
+        return batch.result(Map.of("id",id));
     }
 
     @DeleteMapping("/announcements/{id}") @Transactional
@@ -132,10 +135,11 @@ public class ClassSocial {
         db.row("SELECT id FROM school_class WHERE id=? FOR UPDATE",cohort);
         var current=policy.settings();
         var settings=new SocialPolicy.Settings(flag(input,"likesEnabled"),flag(input,"commentsEnabled"),
-            flag(input,"reportsEnabled"),input.containsKey("publishEnabled")?flag(input,"publishEnabled"):current.publishEnabled());
+            flag(input,"reportsEnabled"),input.containsKey("publishEnabled")?flag(input,"publishEnabled"):current.publishEnabled(),
+            input.containsKey("bookmarksEnabled")?flag(input,"bookmarksEnabled"):current.bookmarksEnabled());
         if (settings.equals(current)) return settings;
-        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=?,publish_enabled=? WHERE id=?",
-            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),settings.publishEnabled(),cohort);
+        db.run("UPDATE school_class SET likes_enabled=?,comments_enabled=?,reports_enabled=?,publish_enabled=?,bookmarks_enabled=? WHERE id=?",
+            settings.likesEnabled(),settings.commentsEnabled(),settings.reportsEnabled(),settings.publishEnabled(),settings.bookmarksEnabled(),cohort);
         audit("CIRCLE_SETTINGS",viewer().id(),reason);
         return settings;
     }

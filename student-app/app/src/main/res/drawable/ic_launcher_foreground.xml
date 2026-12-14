@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Smaller mark leaves a wider green margin around the logo. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4"
+            android:pathData="M54,42 C44,34 31,31 20,35 L20,72 C32,68 44,71 54,79 C64,71 76,68 88,72 L88,35 C77,31 64,34 54,42 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.5"
+            android:pathData="M54,42 L54,79 M29,44 C37,43 44,46 48,50 M29,54 C37,53 43,56 48,60 M60,50 C65,46 72,43 79,44 M60,60 C65,56 72,53 79,54" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M77,20 L81,20 L81,28 L77,28 Z M74,23 L84,23 L84,27 L74,27 Z" />
+    </group>
+</vector>

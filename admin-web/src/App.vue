@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { GraduationCap, Eye, EyeOff } from 'lucide-vue-next'
 import Admin from './pages/Admin.vue'
 import Dialog from './components/Dialog.vue'
-import { api, loadClasses, logout as endSession, message, revokeToken, session, setUser, signIn, type Session, type UserProfile } from './api/client'
+import { api, loadClasses, logout as endSession, message, revokeToken, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api/client'
 
 const account = ref('')
 const password = ref('')
@@ -100,17 +100,24 @@ async function logout() {
   catch (cause) { error.value = message(cause) }
 }
 
+const logoutOthersConfirm = ref(false)
+const logoutOthersBusy = ref(false)
+function openLogoutOthersConfirm() { error.value = ''; logoutOthersConfirm.value = true }
+function closeLogoutOthersConfirm() { if (!logoutOthersBusy.value) logoutOthersConfirm.value = false }
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 async function logoutOtherSessions() {
+  if (!logoutOthersConfirm.value || logoutOthersBusy.value) return
   error.value = ''
+  logoutOthersBusy.value = true
   try {
     const res = await api<{ revoked: number }>('/settings/sessions', 'DELETE')
+    logoutOthersConfirm.value = false
     sessionNotice.value = res.revoked > 0 ? `已注销其他 ${res.revoked} 个设备的登录会话` : '当前没有其他在线设备会话'
     if (noticeTimer !== undefined) clearTimeout(noticeTimer)
     noticeTimer = setTimeout(() => { sessionNotice.value = ''; noticeTimer = undefined }, 4000)
   } catch (cause) {
     error.value = message(cause)
-  }
+  } finally { logoutOthersBusy.value = false }
 }
 
 // 管理端闲置自动登出：30 分钟无键鼠操作即退出
@@ -135,14 +142,22 @@ function openPasswordDialog() {
 }
 
 watch(mustChange, value => { if (value && !showPassword.value) openPasswordDialog() })
+watch(() => session.user, user => {
+  if (user) return
+  showPassword.value = false
+  pwdForced.value = false
+  pwdOld.value = pwdNew.value = pwdConfirm.value = ''
+  logoutOthersConfirm.value = false
+  sessionNotice.value = ''
+}, { flush: 'sync' })
 
 async function changePassword() {
   pwdError.value = ''
   pwdBusy.value = true
   try {
-    await api<{ changed: boolean }>('/auth/password', 'PUT', {
-      oldPassword: pwdOld.value, newPassword: pwdNew.value, confirmPassword: pwdConfirm.value,
-    })
+    signIn(await api<Session>('/auth/password', 'PUT', {
+      ...(pwdForced.value ? {} : { oldPassword: pwdOld.value }), newPassword: pwdNew.value, confirmPassword: pwdConfirm.value,
+    }))
     pwdDone.value = true
     try { await endSession() } catch { /* password change already revoked the token; local sign-out still ran */ }
     session.authNotice = '密码已更新，请重新登录'
@@ -154,13 +169,16 @@ async function changePassword() {
   }
 }
 
+let stopSessionMonitor: (() => void) | undefined
 onMounted(() => {
+  stopSessionMonitor = startSessionMonitor()
   void restore()
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const)
     window.addEventListener(type, markActive, { passive: true })
   idleTimer = setInterval(() => void idleLogout(), 60 * 1000)
 })
 onUnmounted(() => {
+  stopSessionMonitor?.()
   if (idleTimer !== undefined) clearInterval(idleTimer)
   if (noticeTimer !== undefined) clearTimeout(noticeTimer)
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const)
@@ -204,13 +222,22 @@ onUnmounted(() => {
       :student-url="studentUrl"
       @open-password="openPasswordDialog"
       @logout="logout"
-      @logout-others="logoutOtherSessions"
+      @logout-others="openLogoutOthersConfirm"
     />
+
+    <Dialog v-if="logoutOthersConfirm" title="注销其他会话" @close="closeLogoutOthersConfirm">
+      <p>此操作将强制退出您在其他设备上的登录，当前浏览器不受影响。是否继续？</p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <div class="dialog-actions-row">
+        <button type="button" class="link" :disabled="logoutOthersBusy" @click="closeLogoutOthersConfirm">取消</button>
+        <button class="danger-button" :disabled="logoutOthersBusy" @click="logoutOtherSessions">{{ logoutOthersBusy ? '正在注销…' : '确认注销' }}</button>
+      </div>
+    </Dialog>
 
     <Dialog v-if="showPassword" :title="pwdForced ? '设置新密码' : '修改密码'" :locked="pwdForced" @close="!pwdForced && (showPassword = false)">
       <form @submit.prevent="changePassword">
         <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（或密码刚被管理员重置）：为保障账号安全，请先设置自己的新密码，完成后即可继续使用后台。</p>
-        <label>原密码
+        <label v-if="!pwdForced">原密码
           <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入当前密码" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><Eye v-if="pwdOldVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
         <label>新密码

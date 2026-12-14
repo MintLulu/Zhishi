@@ -22,7 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public class Circle {
     private static final String POST = """
-        SELECT p.id,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.visibility,p.created_at AS created,p.course,p.result_card AS resultCard,
+        SELECT p.id,p.visibility,p.class_id AS classId,p.text,p.tags,CASE WHEN p.recitation_id IS NULL THEN 'STUDY' ELSE 'RECITATION' END AS kind,CASE WHEN p.state='DELETED' THEN 'WITHDRAWN' WHEN p.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,p.created_at AS created,p.course,p.result_card AS resultCard,
         a.display_name AS author,p.owner_id AS ownerId,COALESCE(p.recitation_id,p.study_id) AS recordId,
         %1$s AS sharedWithClass,
         (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id AND c.state='ACTIVE' AND c.visibility='PUBLIC'
@@ -38,10 +38,12 @@ public class Circle {
     private final ClassScope scope;
     private final ZoneId zone;
     private record PostContent(String text, List<String> tags, List<String> images, String course, String resultCard) {}
-    public Circle(Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,ClassScope scope,
+    private final cn.zhishi.moderation.SensitiveWords words;
+    public Circle(cn.zhishi.moderation.SensitiveWords words,Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,
         @Value("${app.timezone}") String zone) {
         this.db=db; this.studies=studies; this.postImages=postImages; this.policy=policy; this.notices=notices;
-        this.scope=scope; this.zone=ZoneId.of(zone);
+        this.words=words;
+        this.zone=ZoneId.of(zone);
     }
 
     @GetMapping("/posts") @Transactional(readOnly = true)
@@ -139,14 +141,15 @@ public class Circle {
         String kind=choice(input,"kind","RECITATION","STUDY");
         String record=identifier(input,"recordId");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
-        String target="RECITATION".equals(kind) && input.containsKey("classId")
+        String target=input.containsKey("classId")
             ? identifier(input,"classId") : viewer().cohort();
         scope.require(target);
         String reason=shareReason(kind,record,target,true);
         if (reason!=null) throw conflict(reason);
         boolean clientId=input.containsKey("id");
         String id=clientId ? identifier(input,"id") : uuid();
-        PostContent content=content(input);
+        var batch=words.new Batch();
+        PostContent content=content(input,batch);
         var legacy=List.of(content.text(),content.tags(),content.images());
         String fingerprint=digest(db.json("未分类".equals(content.course()) && content.resultCard().isEmpty()
             ? legacy : List.of(legacy,content.course(),content.resultCard())));
@@ -160,7 +163,7 @@ public class Circle {
                 var original=prior.get("request_digest");
                 if(original!=null && !fingerprint.equals(original)) throw conflict("成果请求编号已使用");
                 if ("HIDDEN".equals(prior.get("state"))) throw conflict("该成果已被下架");
-                return view(db.row(POST+" WHERE p.id=? AND p.owner_id=?",id,viewer().id()));
+                return batch.result(view(db.row(POST+" WHERE p.id=? AND p.owner_id=?",id,viewer().id())));
             }
         }
         var existing=db.find("""
@@ -172,7 +175,7 @@ public class Circle {
             if("VISIBLE".equals(saved.get("state"))) {
                 if (!target.equals(saved.get("classId"))) throw conflict("该记录已发布到其他班级");
                 if(clientId) throw conflict("该记录已有成果，请从我的成果打开并编辑");
-                return view(saved);
+                return batch.result(view(saved));
             }
         }
         db.run("""
@@ -181,15 +184,14 @@ public class Circle {
             """,id,viewer().id(),target,"RECITATION".equals(kind)?record:null,"STUDY".equals(kind)?record:null,content.text(),db.json(content.tags()),fingerprint,
                 content.course(),content.resultCard());
         attach(id,content.images());
-        return publicDetail(id,target);
+        return batch.result(publicDetail(id,target));
     }
 
     private String shareReason(String kind,String id,String target,boolean lock) {
         if ("STUDY".equals(kind)) {
-            if (db.find("""
-                    SELECT c.id FROM school_class c JOIN class_membership m ON m.class_id=c.id
-                    WHERE c.id=? AND c.status='ACTIVE' AND c.publish_enabled AND m.user_id=? AND m.state='ACTIVE'
-                    """+(lock?" FOR SHARE":""),target,viewer().id()).isEmpty()) return "本班暂未开放成果发布";
+            if(!Objects.equals(target,viewer().cohort())) return "请切换到目标班级再发布";
+            if (db.find("SELECT id FROM school_class WHERE id=? AND status='ACTIVE' AND publish_enabled"
+                    +(lock?" FOR SHARE":""),target).isEmpty()) return "本班暂未开放成果发布";
             return studies.shareReason(id,lock);
         }
         var record=shareableRecitation(id,lock);
@@ -252,12 +254,22 @@ public class Circle {
         if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='PENDING'",id)>0) {
             throw conflict("成果已有待处理举报，暂不可编辑");
         }
-        PostContent content=content(input);
+        var batch=words.new Batch();
+        PostContent content=content(input,batch);
         db.run("UPDATE posts SET text=?,tags=?,course=COALESCE(?,course),result_card=COALESCE(?,result_card) WHERE id=?",
             content.text(),db.json(content.tags()),input.containsKey("course")?content.course():null,
             input.containsKey("resultCard")?content.resultCard():null,id);
         attach(id,content.images());
-        return detail(id);
+        return batch.result(detail(id));
+    }
+
+    @PutMapping("/posts/{id}/visibility") @Transactional
+    public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String value=choice(input,"visibility","PUBLIC","PRIVATE");
+        own(id);
+        if("PUBLIC".equals(value) && !policy.settings().publishEnabled()) throw conflict("本班暂未开放发布");
+        db.run("UPDATE posts SET visibility=? WHERE id=?",value,id);
+        return ok();
     }
 
     @PutMapping("/posts/{id}/visibility") @Transactional
@@ -280,28 +292,24 @@ public class Circle {
 
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' AND NOT visibility_locked FOR UPDATE",
-            id,viewer().id(),viewer().cohort());
-        if (db.count("SELECT COUNT(*) FROM post_reports WHERE post_id=? AND state='PENDING'",id)>0)
-            throw conflict("成果已有待处理举报，暂不可删除");
-        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state='ACTIVE'",id);
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? FOR UPDATE",id,viewer().id(),viewer().cohort());
+        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state='ACTIVE' AND NOT visibility_locked",id);
         PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
     private void own(String id) {
-        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' AND NOT visibility_locked FOR UPDATE",
-            id,viewer().id(),viewer().cohort());
+        db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' AND NOT visibility_locked FOR UPDATE",id,viewer().id(),viewer().cohort());
     }
-    private PostContent content(Map<String,Object> input) {
-        String course=str(input,"course",80,false);
-        return new PostContent(str(input,"text",6000,true),
-            strings(input,"tags",8,24).stream().distinct().toList(),
+    private PostContent content(Map<String,Object> input,cn.zhishi.moderation.SensitiveWords.Batch batch) {
+        String course=batch.apply(str(input,"course",80,false));
+        return new PostContent(batch.apply(str(input,"text",6000,true)),
+            strings(input,"tags",8,24).stream().map(batch::apply).distinct().toList(),
             strings(input,"images",4,36).stream().map(id->identifier(id,"images")).distinct().sorted().toList(),
-            course.isEmpty()?"未分类":course,str(input,"resultCard",120,false));
+            course.isEmpty()?"未分类":course,batch.apply(str(input,"resultCard",120,false)));
     }
     private void attach(String post,List<String> images) {
         for(String image:images) {
-            db.row("SELECT id FROM images WHERE id=? AND owner_id=? AND (post_id IS NULL OR post_id=?) FOR UPDATE",
+            db.row("SELECT id FROM images WHERE id=? AND owner_id=? AND scan_state IN ('CLEAN','BLURRED') AND (post_id IS NULL OR post_id=?) FOR UPDATE",
                 image,viewer().id(),post);
             db.run("UPDATE images SET post_id=? WHERE id=?",post,image);
         }
@@ -321,7 +329,7 @@ public class Circle {
         Object[] ids=posts.stream().map(row->row.get("id")).toArray();
         String bind=String.join(",",Collections.nCopies(ids.length,"?"));
         var images=new HashMap<Object,List<Object>>();
-        for (var image : db.list("SELECT id,post_id FROM images WHERE post_id IN ("+bind+") ORDER BY id",ids)) {
+        for (var image : db.list("SELECT id,post_id FROM images WHERE scan_state IN ('CLEAN','BLURRED') AND post_id IN ("+bind+") ORDER BY id",ids)) {
             images.computeIfAbsent(image.get("post_id"),key->new ArrayList<>()).add(image.get("id"));
         }
         var liked=marks("LIKE",bind,ids);
@@ -373,7 +381,8 @@ public class Circle {
     public Object comment(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String recipient=(String)policy.lockVisible(id).get("owner_id");
         String comment=identifier(input,"id");
-        String text=str(input,"text",1000,true);
+        var batch=words.new Batch();
+        String text=batch.apply(str(input,"text",1000,true));
         String reply=SocialPolicy.optionalId(input,"replyTo");
         var previous=db.find("SELECT owner_id,post_id,text,reply_to_id FROM comments WHERE id=?",comment);
         if(previous.isPresent()) {
@@ -381,7 +390,7 @@ public class Circle {
             if(!viewer().id().equals(saved.get("owner_id")) || !id.equals(saved.get("post_id"))
                 || !text.equals(saved.get("text")) || !Objects.equals(reply,saved.get("reply_to_id")))
                 throw conflict("评论请求编号冲突");
-            return detail(id);
+            return batch.result(detail(id));
         }
         if(!policy.settings().commentsEnabled()) throw conflict("本班暂未开放评论");
         if(reply!=null) {
@@ -390,7 +399,7 @@ public class Circle {
         }
         db.run("INSERT INTO comments(id,post_id,owner_id,text,reply_to_id) VALUES(?,?,?,?,?)",comment,id,viewer().id(),text,reply);
         notices.comment(recipient,id,comment,reply!=null);
-        return detail(id);
+        return batch.result(detail(id));
     }
 
     @PutMapping("/comments/{id}/visibility") @Transactional
@@ -445,6 +454,7 @@ public class Circle {
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
+        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的成果已下架',? FROM posts WHERE id=?",uuid(),reason,id);
         audit("POST_HIDE",id,reason);
         notices.moderation((String)row.get("ownerId"),id,null,reason);
         return ok();
@@ -478,6 +488,7 @@ public class Circle {
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
+        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的评论已下架',? FROM comments WHERE id=?",uuid(),reason,id);
         audit("COMMENT_HIDE",id,reason);
         notices.moderation((String)row.get("ownerId"),(String)post,id,reason);
         return ok();
@@ -506,7 +517,6 @@ public class Circle {
 
     @PostMapping("/images")
     public Object upload(@RequestParam("file") MultipartFile file) {
-        postImages.ensureCapacity(viewer().id());
         return postImages.save(viewer().id(),PostImages.read(file));
     }
 
@@ -514,7 +524,7 @@ public class Circle {
     public ResponseEntity<byte[]> image(@PathVariable String id) {
         var image=db.row("""
             SELECT i.mime,i.data FROM images i LEFT JOIN posts p ON p.id=i.post_id
-            WHERE i.id=? AND (
+            WHERE i.id=? AND i.scan_state IN ('CLEAN','BLURRED') AND (
                 (i.post_id IS NULL AND i.owner_id=?)
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?

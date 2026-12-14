@@ -456,8 +456,7 @@ public class Recitations {
     public Object delete(@PathVariable String id,@RequestParam(required=false) String flow) {
         if (enhanced(lock(id)) && !F3_FLOW.equals(flow)) throw revision();
         db.run("UPDATE recitation SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",id);
-        db.run("DELETE FROM post_reactions WHERE post_id IN (SELECT id FROM posts WHERE recitation_id=? AND owner_id=?)",id,viewer().id());
-        db.run("UPDATE posts SET state='DELETED' WHERE recitation_id=? AND owner_id=? AND state='ACTIVE'",id,viewer().id());
+        db.run("UPDATE posts SET state='DELETED' WHERE recitation_id=? AND owner_id=? AND state='ACTIVE' AND NOT visibility_locked",id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
         return ok();
     }
@@ -484,7 +483,7 @@ public class Recitations {
         var rows=db.list("""
             WITH latest AS (
                 SELECT p.id AS knowledgePointId,p.point_text AS pointText,m.id AS materialId,
-                       v.title AS materialTitle,v.id AS versionId,v.version_no AS version,p.position_no-1 AS pointIndex,review.id AS reviewId,a.rating AS latestResult,
+                       v.title AS materialTitle,v.id AS versionId,v.version_no AS version,p.position_no-1 AS pointIndex,review.id AS reviewId,CASE WHEN EXISTS (SELECT 1 FROM review_history h WHERE h.review_id=review.id AND h.action='RECALL' AND h.created_at>=r.completed_at) THEN review.rating ELSE a.rating END AS latestResult,
                        a.assessed_at AS lastAssessedAt,r.id AS lastRecitationId,
                        ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY r.completed_at DESC,r.id DESC) AS rank_no
                 FROM self_assessment a JOIN knowledge_point p ON p.id=a.knowledge_point_id

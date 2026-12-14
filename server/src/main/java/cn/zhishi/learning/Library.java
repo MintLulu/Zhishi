@@ -125,6 +125,28 @@ public class Library {
         db.run("UPDATE library_courses SET archived=? WHERE id=?",archived(input),id);
         return course(id,false,false);
     }
+    @DeleteMapping("/courses/{id}") @Transactional
+    public Object deleteCourse(@PathVariable String id) {
+        String owner=viewer().id();
+        db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",owner);
+        if(!Store.bool(course(id,true,false).get("archived"))) throw conflict("请先归档课程");
+        var created=db.list("""
+            SELECT m.id FROM library_chapters ch JOIN library_materials lm ON lm.chapter_id=ch.id
+            JOIN material m ON m.id=lm.material_id
+            WHERE ch.course_id=? AND lm.source='CREATED' AND m.owner_id=? AND m.source_type='STUDENT_PERSONAL'
+            FOR UPDATE
+            """,id,owner);
+        db.run("UPDATE learning_tasks SET course_id=NULL,revision=revision+1 WHERE course_id=? AND owner_id=?",id,owner);
+        db.run("DELETE FROM library_courses WHERE id=? AND owner_id=?",id,owner);
+        for(var row:created) {
+            db.run("""
+                UPDATE material SET state='DELETED' WHERE id=? AND owner_id=?
+                AND NOT EXISTS (SELECT 1 FROM library_materials WHERE material_id=material.id)
+                """,row.get("id"),owner);
+        }
+        return ok();
+    }
+
     @PostMapping("/courses/{id}/chapters") @Transactional
     public Object addChapter(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String chapter=creationId(input), title=str(input,"title",120,true);
@@ -156,11 +178,14 @@ public class Library {
         String request=input.containsKey("requestId")?identifier(input,"requestId"):null;
         if(request!=null) db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         var chapter=chapter(id,true);
+        String signature=cn.zhishi.account.Security.digest(db.json(Arrays.asList(input.get("title"),input.get("content"),
+            input.get("points"),input.get("parseMode"),input.get("source"),input.get("visibility"),input.get("classId"))));
         if(request!=null) {
-            var prior=db.find("SELECT chapter_id,material_id FROM library_imports WHERE owner_id=? AND request_id=?",
+            var prior=db.find("SELECT chapter_id,material_id,request_digest FROM library_imports WHERE owner_id=? AND request_id=?",
                 viewer().id(),request);
             if(prior.isPresent()) {
                 if(!id.equals(prior.get().get("chapter_id"))) throw conflict("请新建一个导入操作");
+                if(!signature.equals(prior.get().get("request_digest"))) throw conflict("原导入已成功，请刷新后查看原材料，或重新打开导入窗口");
                 return materials.detail((String)prior.get().get("material_id"));
             }
         }
@@ -169,8 +194,8 @@ public class Library {
         var material=materials.create(fields);
         db.run("INSERT INTO library_materials(chapter_id,material_id,source) VALUES(?,?,?)",
             id,material.get("id"),"CREATED");
-        if(request!=null) db.run("INSERT INTO library_imports(owner_id,request_id,chapter_id,material_id) VALUES(?,?,?,?)",
-            viewer().id(),request,id,material.get("id"));
+        if(request!=null) db.run("INSERT INTO library_imports(owner_id,request_id,chapter_id,material_id,request_digest) VALUES(?,?,?,?,?)",
+            viewer().id(),request,id,material.get("id"),signature);
         return material;
     }
     @PutMapping("/chapters/{id}/materials/{material}") @Transactional

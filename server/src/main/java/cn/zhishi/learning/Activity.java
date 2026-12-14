@@ -40,14 +40,14 @@ public class Activity {
                 (SELECT COALESCE(SUM(e.millis),0) FROM studies s JOIN study_events e ON e.study_id=s.id
                  WHERE s.owner_id=? AND s.state<>'DELETED' AND e.created_at>=d.starts AND e.created_at<d.ends) AS focusMs,
                 (SELECT COUNT(*) FROM reviews r JOIN review_history h ON h.review_id=r.id
-                 JOIN recitation original ON original.id=h.recitation_id AND original.state='COMPLETED' AND original.deleted=FALSE
-                 WHERE r.owner_id=? AND h.action='PRACTICE' AND h.created_at>=d.starts AND h.created_at<d.ends) AS reviews
+                 LEFT JOIN recitation original ON original.id=h.recitation_id AND original.state='COMPLETED' AND original.deleted=FALSE
+                 WHERE r.owner_id=? AND (h.action='RECALL' OR (h.action='PRACTICE' AND original.id IS NOT NULL)) AND h.created_at>=d.starts AND h.created_at<d.ends) AS reviews
             FROM dates d ORDER BY d.day
             """, owner, owner, owner);
         var days = rows.stream().map(row -> new LearningDay(
             (String)row.get("day"), amount(row,"recitations"), amount(row,"focusMs"), amount(row,"reviews"))).toList();
         var counts = db.row("""
-            SELECT COALESCE(SUM(state='PENDING'),0) AS pending, COALESCE(SUM(state='MASTERED'),0) AS mastered
+            SELECT COALESCE(SUM(rating<>'MASTERED'),0) AS pending, COALESCE(SUM(rating='MASTERED'),0) AS mastered
             FROM reviews WHERE owner_id=?
             """, owner);
         return new LearningActivity(days, amount(counts,"pending"), amount(counts,"mastered"));

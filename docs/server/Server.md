@@ -55,7 +55,7 @@ mvn -B -ntp -f server/pom.xml spring-boot:run
 Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/health'
 ```
 
-返回成功后按 [Web.md](../web/Web.md) 运行 Web 客户端。Flutter 学生端 App 暂停开发，见 [App 状态](../app/App.md)。停止后端使用启动终端的 `Ctrl+C`。
+返回成功后按 [Web.md](../web/Web.md) 运行 Web 客户端。需要运行 Android 学生端时，按 [App 说明](../app/App.md) 导入 `student-app/` 并把入口指向当前 Web 地址。停止后端使用启动终端的 `Ctrl+C`。
 
 ## 账号、班级与学习主线
 

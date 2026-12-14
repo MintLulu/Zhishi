@@ -13,13 +13,10 @@ import org.springframework.web.bind.annotation.*;
 public class Notices {
     private static final String VISIBLE = """
         SELECT n.id,n.kind,
-          CASE n.kind WHEN 'COMMENT' THEN '你的成果收到评论'
-            WHEN 'REPLY' THEN '你的评论收到回复'
-            WHEN 'MODERATION' THEN CASE WHEN n.comment_id IS NULL THEN '你的成果已被下架' ELSE '你的评论已被下架' END
-            ELSE '举报已处理' END AS title,
-          CASE n.kind WHEN 'REPORT_RESULT' THEN
-            COALESCE(NULLIF(n.body,''), CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' WHEN 'DELETED' THEN '相关内容已删除' ELSE '老师已处理该举报' END)
-            WHEN 'MODERATION' THEN NULLIF(n.body,'')
+          CASE n.kind WHEN 'MODERATION' THEN n.title WHEN 'COMMENT' THEN '你的成果收到评论'
+            WHEN 'REPLY' THEN '你的评论收到回复' ELSE '举报已处理' END AS title,
+          CASE n.kind WHEN 'MODERATION' THEN n.body WHEN 'REPORT_RESULT' THEN CONCAT(
+            CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' ELSE '老师已处理该举报' END,' · ',COALESCE(r.resolution_reason,''))
           ELSE NULL END AS body,
           n.created_at AS created,n.post_id AS postId,n.comment_id AS commentId
         FROM notices n
@@ -27,8 +24,7 @@ public class Notices {
         LEFT JOIN comments c ON c.id=n.comment_id AND c.post_id=p.id
         LEFT JOIN post_reports r ON r.id=n.report_id
         WHERE n.recipient_id=? AND (
-          (n.kind='REPORT_RESULT' AND (r.reporter_id=n.recipient_id OR r.publisher_id=n.recipient_id) AND r.state<>'PENDING')
-          OR (n.kind='MODERATION' AND p.class_id=?)
+          n.kind='MODERATION' OR (n.kind='REPORT_RESULT' AND r.reporter_id=n.recipient_id AND r.state<>'PENDING')
           OR (p.class_id=? AND %s AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked)
         )
         UNION ALL

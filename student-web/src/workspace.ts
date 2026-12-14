@@ -7,6 +7,7 @@ export type Preferences = {
 }
 export type CourseItem={id:string;title:string;archived?:boolean;totalMaterials?:number;practicedMaterials?:number}
 export type Task = {
+  assignmentState?:string;classDue?:string;personalDue?:string;className?:string;materialId?:string;classId?:string
   id:string; title:string; notes:string; kind:'TASK'|'EXAM'; priority:'HIGH'|'NORMAL'|'LOW';
   due:string|null; done:boolean|number; completedAt:string|null; parentId:string|null; courseId:string|null; course:string|null;
   sourceKind:'REVIEW'|'FEEDBACK'|'CLASS'|null; sourceId:string|null; sourcePost:string|null; revision:number
@@ -30,7 +31,7 @@ export async function loadPreferences() {
 export function resetPreferences(){applyPreferences(defaults)}
 matchDark.addEventListener('change',()=>applyPreferences())
 // 普通自习在站内其他页面继续计时时，由 App 渲染的悬浮时钟读取这份状态。
-export const studyFloater = reactive({ visible:false, clock:'00:00' })
+export const studyFloater = reactive({ running:false, visible:false, clock:'00:00' })
 export function downloadJson(data:unknown,filename:string) {
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
   const link=document.createElement('a')

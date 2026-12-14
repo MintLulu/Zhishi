@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
-import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, type Session, type UserProfile } from './api'
+import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, signOut, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
 import Focus from './pages/Focus.vue'
@@ -47,6 +47,10 @@ const forced = ref({ current: '', next: '', confirm: '', busy: false, error: '' 
 const forcedVisible = ref({ current: false, next: false, confirm: false })
 // 登录/注册框密码也支持小眼睛切换明文/密文
 const loginVisible = ref(false)
+watch(()=>session.user?.id,()=>{
+  forced.value={current:'',next:'',confirm:'',busy:false,error:''}
+  forcedVisible.value={current:false,next:false,confirm:false}
+},{flush:'sync'})
 async function forcedChange() {
   forced.value.error = ''
   // 先做与后端一致的前端校验，避免把明显不合规的密码发到服务端再被笼统拒绝
@@ -58,22 +62,18 @@ async function forcedChange() {
   }
   forced.value.busy = true
   try {
-    // 强制改密接口会撤销全部旧会话，完成后必须回登录页重新认证。
-    // 校验顺序由服务端保证：原密码错误最优先，其次新密码格式，最后两次一致
-    await api<{ accepted: boolean }>('/auth/password-setup', 'POST', {
+    await api('/auth/password', 'PUT', {
       oldPassword: forced.value.current, newPassword: forced.value.next, confirmPassword: forced.value.confirm,
     })
-    forced.value = { current: '', next: '', confirm: '', busy: false, error: '' }
-    // 改密后服务端已撤销全部会话，必须回到登录页重新认证。
-    try { await endSession() } catch { /* server already revoked the token; logout still clears local state */ }
-    classesFailed.value = false
-    error.value = ''
+    signOut('密码已更新，请重新登录')
   } catch (cause) { forced.value.error = message(cause) }
   finally { forced.value.busy = false }
 }
 watch(()=>session.user?.id,()=>{if(session.user?.role==='STUDENT')void loadPreferences().catch(()=>{});else resetPreferences()},{immediate:true})
 const avatar=computed(()=>avatarLabel[preferences.avatar]||session.user?.name[0]||'学')
 function changeRoute() {
+  if(minimal.value && location.hash.split('?')[0]!=='#focus'){location.replace('#focus');return}
+  if(studyFloater.running && location.hash.split('?')[0]==='#circle'){location.replace('#focus');return}
   path.value = location.hash.slice(1) || 'home'
   if (active.value.id !== 'focus') minimal.value = false
   error.value = ''
@@ -105,6 +105,9 @@ async function restore() {
   }
 }
 onMounted(restore)
+let stopSessionMonitor: (() => void) | undefined
+onMounted(() => { stopSessionMonitor = startSessionMonitor() })
+onUnmounted(() => stopSessionMonitor?.())
 
 async function authenticate() {
   error.value = ''
@@ -143,8 +146,12 @@ async function authenticate() {
     if (result.user.mustChangePassword) forced.value.current = password
     if (!navigation.some(item => item.id === path.value.split('?')[0])) location.hash = 'home'
     await reloadClasses()
-  } catch (cause) { error.value = message(cause) }
-  finally { busy.value = false }
+  } catch (cause) {
+    // 停用状态只在密码正确时由服务端返回；这里固定成用户可读的短提示，避免被通用错误覆盖。
+    error.value = cause instanceof RequestError && cause.code === 'ACCOUNT_DISABLED'
+      ? '账号已停用'
+      : message(cause)
+  } finally { busy.value = false }
 }
 
 async function logout() {
@@ -184,24 +191,17 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     </section>
     <section class="auth-main">
       <form class="auth-form" @submit.prevent="authenticate">
-        <div class="motion-icon"><BookOpen :size="24" /></div>
-        <div class="auth-tabs" role="tablist" aria-label="学生账号">
-          <button type="button" role="tab" :aria-selected="!register && !setup" :class="{ active: !register && !setup }" @click="setAuthMode(false)">登录</button>
-          <button type="button" role="tab" :aria-selected="register" :class="{ active: register }" @click="setAuthMode(true)">注册</button>
-          <button type="button" role="tab" :aria-selected="setup" :class="{ active: setup }" @click="setAuthMode(false, true)">设置初始密码</button>
-        </div>
-        <h2>{{ setup ? '设置登录密码' : register ? '创建学习账号' : '登录学习空间' }}</h2>
-        <p>{{ setup ? '使用教师发给你的一次性口令设置自己的密码，完成后请再登录。' : register ? '用一个账号保存你的学习记录。' : '继续你的复述、专注与复习。' }}</p>
+        <h2>{{ register ? '创建学习账号' : '登录学习空间' }}</h2>
+        <p v-if="register" class="auth-lead">注册成功后回到登录页，用新密码登录。</p>
         <label v-if="register">昵称<input v-model.trim="login.displayName" name="displayName" required maxlength="80" autocomplete="nickname" placeholder="怎么称呼你" /></label>
         <label>账号<input v-model.trim="login.account" name="account" required maxlength="254" autocomplete="username" placeholder="输入账号" /></label>
-        <label v-if="setup">一次性设置口令<span class="pwd-field"><input v-model="login.setupToken" name="setupToken" required :type="loginVisible ? 'text' : 'password'" maxlength="72" autocomplete="one-time-code" placeholder="教师告知的一次性口令" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏口令' : '显示口令'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
-        <label>{{ setup ? '新密码' : '密码' }}<span class="pwd-field"><input v-model="login.password" name="password" required :minlength="register || setup ? 8 : undefined" :type="loginVisible ? 'text' : 'password'" maxlength="72" :autocomplete="register || setup ? 'new-password' : 'current-password'" :placeholder="register || setup ? '至少 8 个字符，最多 72 字节' : '输入密码'" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
-        <label v-if="register || setup">确认密码<span class="pwd-field"><input v-model="login.confirm" name="confirmPassword" required minlength="8" :type="loginVisible ? 'text' : 'password'" maxlength="72" autocomplete="new-password" placeholder="再输入一次密码" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏确认密码' : '显示确认密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
-        <p v-if="register || setup" class="password-hint">{{ passwordHint }}</p>
+        <label>密码<span class="pwd-field"><input v-model="login.password" name="password" required :minlength="register ? 8 : undefined" :type="loginVisible ? 'text' : 'password'" maxlength="72" :autocomplete="register ? 'new-password' : 'current-password'" :aria-describedby="register ? 'password-rule' : undefined" :placeholder="register ? '至少 8 个字符，最多 72 字节' : '输入密码'" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏密码' : '显示密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
+        <label v-if="register">确认密码<span class="pwd-field"><input v-model="login.confirm" name="confirmPassword" required minlength="8" :type="loginVisible ? 'text' : 'password'" maxlength="72" autocomplete="new-password" :aria-describedby="register ? 'password-rule' : undefined" placeholder="再输入一次密码" /><button type="button" class="pwd-eye" :aria-label="loginVisible ? '隐藏确认密码' : '显示确认密码'" @click="loginVisible = !loginVisible"><Eye v-if="loginVisible" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
+        <p v-if="register" id="password-rule" class="password-hint">{{ passwordHint }}</p>
         <p v-if="error || session.authNotice" :class="error ? 'error' : 'notice'" :role="error ? 'alert' : 'status'">{{ error || session.authNotice }}</p>
-        <button class="primary auth-button" :disabled="busy">{{ busy ? (setup ? '正在保存…' : register ? '正在注册…' : '正在验证…') : (setup ? '保存密码' : register ? '注册' : '登录') }} <ArrowRight :size="16" /></button>
+        <button class="primary auth-button" :disabled="busy">{{ busy ? (register ? '正在注册…' : '正在验证…') : (register ? '注册' : '登录') }} <ArrowRight :size="16" /></button>
+        <button class="link auth-mode-switch" type="button" @click="setAuthMode(!register)">{{ register ? '已有账号，去登录' : '没有账号，去注册' }}</button>
         <div class="auth-links">
-          <button type="button" class="link" @click="setAuthMode(!register && !setup)">{{ register || setup ? '已有账号，去登录' : '没有账号，去注册' }}</button>
           <a v-if="adminUrl" :href="adminUrl">管理端入口</a>
         </div>
       </form>
@@ -218,12 +218,12 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
         <p class="password-hint">{{ passwordHint }}</p>
         <label>确认新密码<span class="pwd-field"><input v-model="forced.confirm" required :type="forcedVisible.confirm ? 'text' : 'password'" maxlength="72" autocomplete="new-password" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="forcedVisible.confirm = !forcedVisible.confirm"><Eye v-if="forcedVisible.confirm" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <p v-if="forced.error" class="error" role="alert">{{ forced.error }}</p>
-        <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并进入学习空间' }} <ArrowRight :size="16" /></button>
+        <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并重新登录' }} <ArrowRight :size="16" /></button>
         <button class="link" type="button" @click="logout">退出登录</button>
       </form>
     </section>
   </main>
-  <main v-else-if="!session.classId && (classesFailed || !['library','recite','review','profile'].includes(active.id))" class="loading-screen enrollment">
+  <main v-else-if="!session.classId && (classesFailed || active.id==='circle')" class="loading-screen enrollment">
     <section class="panel">
       <Brand caption="学习工作台" />
       <h1>加入班级</h1>
@@ -240,7 +240,7 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     <aside v-if="!minimal" class="sidebar">
       <a href="#home" class="brand-link"><Brand caption="学习工作台" /></a>
       <nav class="main-nav" aria-label="学习导航">
-        <a v-for="item in navigation" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id }">
+        <a v-for="item in navigation.filter(n=>!studyFloater.running || n.id!=='circle')" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id }">
           <component :is="item.icon" :size="20" /><span>{{ item.name }}</span>
         </a>
       </nav>
@@ -250,9 +250,8 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
       </div>
     </aside>
     <div class="workspace-main">
-      <header class="topbar">
-        <a v-if="minimal" href="#home" class="link"><ArrowLeft :size="17" /> 学习首页</a>
-        <span v-else>{{ active.name }}</span>
+      <header v-if="!minimal" class="topbar">
+        <span>{{ active.name }}</span>
         <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
       <main class="content">

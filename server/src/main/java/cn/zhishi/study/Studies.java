@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/studies")
 public class Studies {
     private static final String SELECT = """
-        SELECT id,mode,goal,state,confirmed_ms AS confirmedMs,last_ms AS lastMs,seq,summary,created_at AS created,updated_at AS updated,ended_at AS endedAt,
+        SELECT id,material_id AS materialId,mode,goal,state,confirmed_ms AS confirmedMs,last_ms AS lastMs,seq,summary,created_at AS created,updated_at AS updated,ended_at AS endedAt,
           timer_kind AS timerKind,course_label AS courseLabel,objective,break_minutes AS breakMinutes,
           planned_rounds AS rounds,current_round AS currentRound,break_until_ms AS breakUntilMs,task_id AS taskId
         FROM studies WHERE owner_id=?
@@ -56,6 +56,7 @@ public class Studies {
         if ((long)goal*rounds>480) throw bad("单次学习计划最长 480 分钟");
         String course=str(input,"courseLabel",80,false);
         String objective=str(input,"objective",160,false);
+        String material=input.get("materialId")==null?null:identifier(input,"materialId");
         String task=str(input,"taskId",36,false).isEmpty()?null:identifier(input,"taskId");
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         var previous=db.find(SELECT+" AND id=?",viewer().id(),id);
@@ -65,18 +66,25 @@ public class Studies {
                 || goal!=((Number)existing.get("goal")).intValue() || !kind.equals(existing.get("timerKind"))
                 || breaks!=((Number)existing.get("breakMinutes")).intValue() || rounds!=((Number)existing.get("rounds")).intValue()
                 || !course.equals(existing.get("courseLabel")) || !objective.equals(existing.get("objective"))
-                || !Objects.equals(task,existing.get("taskId"))) {
+                || !Objects.equals(material,existing.get("materialId")) || !Objects.equals(task,existing.get("taskId"))) {
                 throw conflict("自习请求编号已使用");
             }
             return detail(id);
         }
         if (db.find(SELECT+" AND active_owner=owner_id",viewer().id()).isPresent())
             throw conflict("已有一场自习，请先恢复或结束");
+        if(material!=null) db.row("""
+            SELECT id FROM material WHERE id=? AND state='ACTIVE' AND (owner_id=? OR
+              ((class_id IS NOT NULL OR class_shared) AND EXISTS (
+                SELECT 1 FROM class_membership cm JOIN school_class sc ON sc.id=cm.class_id
+                WHERE cm.class_id=COALESCE(material.class_id,material.context_class_id)
+                AND cm.user_id=? AND cm.state='ACTIVE' AND sc.status='ACTIVE'))) FOR UPDATE
+            """,material,viewer().id(),viewer().id());
         if(task!=null) db.row("SELECT id FROM learning_tasks WHERE id=? AND owner_id=?",task,viewer().id());
         db.run("""
-            INSERT INTO studies(id,owner_id,mode,goal,last_ms,summary,timer_kind,course_label,objective,break_minutes,planned_rounds,task_id)
-            VALUES(?,?,?,?,?,'',?,?,?,?,?,?)
-            """,id,viewer().id(),mode,goal,System.currentTimeMillis(),kind,course,objective,breaks,rounds,task);
+            INSERT INTO studies(id,owner_id,mode,goal,last_ms,summary,timer_kind,course_label,objective,break_minutes,planned_rounds,task_id,material_id)
+            VALUES(?,?,?,?,?,'',?,?,?,?,?,?,?)
+            """,id,viewer().id(),mode,goal,System.currentTimeMillis(),kind,course,objective,breaks,rounds,task,material);
         return detail(id);
     }
 
@@ -112,7 +120,8 @@ public class Studies {
         long breakUntil=((Number)row.get("breakUntilMs")).longValue();
         boolean stopwatch="STOPWATCH".equals(row.get("timerKind"));
         long goal=stopwatch ? 24*60*60_000L : workMs*round;
-        long counted=0;
+        long counted=running && !expired && ("PAUSE".equals(action)||"END".equals(action))
+            ? Math.max(0,Math.min(elapsed,goal-confirmed)) : 0;
         String summary=(String)row.get("summary");
         Timestamp endedAt=null;
 
@@ -153,14 +162,9 @@ public class Studies {
                     action="INTERRUPT_LEASE";
                     reason="确认超时";
                 } else {
-                    counted=Math.min(elapsed,Math.max(0,goal-confirmed));
-                    if (confirmed+counted>=goal) {
-                        state="PAUSED";
-                        if (round<rounds) {
-                            action="BREAK";
-                            breakUntil=now+((Number)row.get("breakMinutes")).longValue()*60_000;
-                        } else action="GOAL";
-                    } else state="PAUSED";
+                    state="PAUSED";
+                    if(confirmed+counted>=goal && round<rounds)
+                        breakUntil=now+((Number)row.get("breakMinutes")).longValue()*60_000;
                 }
             }
             case "INTERRUPT" -> {
@@ -204,7 +208,7 @@ public class Studies {
         db.run("DELETE FROM post_reactions WHERE post_id IN (SELECT id FROM posts WHERE study_id=? AND owner_id=?)",id,viewer().id());
         db.run("""
             UPDATE posts SET state='DELETED'
-            WHERE study_id=? AND owner_id=? AND state='ACTIVE'
+            WHERE study_id=? AND owner_id=? AND state='ACTIVE' AND NOT visibility_locked
             """,id,viewer().id());
         cn.zhishi.social.PostImages.cleanWithdrawn(db,viewer().id());
     }
@@ -217,7 +221,8 @@ public class Studies {
         long elapsed=((Number)row.get("confirmedMs")).longValue();
         String summary=(String)row.get("summary");
         if (!"ENDED".equals(row.get("state"))) return "请先结束自习";
-        if (elapsed<=0) return "至少需要一段已确认的学习时间";
+        // An immediate END can settle a short tail, but cannot by itself qualify a share.
+        if (elapsed<=0 || ((Number)row.get("seq")).intValue()<2) return "至少需要一段已确认的学习时间";
         if (elapsed<minSeconds*1000L) return "有效学习时长至少需要 " + minSeconds + " 秒";
         if (summary.isBlank()) return "请填写自习总结";
         if (summary.codePointCount(0,summary.length())<minSummary) return "自习总结至少需要 " + minSummary + " 个字符";

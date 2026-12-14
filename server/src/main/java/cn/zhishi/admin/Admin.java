@@ -325,6 +325,10 @@ public class Admin {
     public Object updateAdmin(@PathVariable String id, @RequestBody Map<String, Object> input) {
         requireSuper();
         var target = db.row("SELECT id,role,status FROM app_user WHERE id=? AND role IN ('ADMIN','TEACHER') AND status<>'DELETED' FOR UPDATE", id);
+        if (input.containsKey("classIds")) {
+            if (!"TEACHER".equals(target.get("role"))) throw forbidden("仅可为教师分配班级");
+            if (!(input.get("classIds") instanceof List<?>)) throw bad("请指定要分配的班级列表");
+        }
         boolean changed = false;
         if (input.get("displayName") instanceof String name && !name.isBlank()) {
             if ("ADMIN".equals(target.get("role"))) throw forbidden("不能修改超级管理员名称");
@@ -340,6 +344,10 @@ public class Admin {
                 if (!enabled) db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", id);
                 changed = true;
             }
+        }
+        if (input.get("classIds") instanceof List<?> rawList) {
+            syncUserClasses(id, cleanIds(rawList));
+            changed = true;
         }
         if (changed) {
             String reason = str(input, "reason", 500, false);

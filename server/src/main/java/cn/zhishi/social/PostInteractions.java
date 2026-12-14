@@ -42,6 +42,7 @@ public class PostInteractions {
     public Object bookmark(@PathVariable String id,@RequestBody Map<String,Object> input) {
         boolean enabled=flag(input,"enabled");
         policy.lockVisible(id);
+        if(enabled && !policy.settings().bookmarksEnabled()) throw conflict("本班暂未开放收藏");
         updateMark("BOOKMARK",id,enabled);
         return Map.of("saved",enabled);
     }

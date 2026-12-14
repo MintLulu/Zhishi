@@ -22,8 +22,7 @@ public class Materials {
         SELECT m.id,COALESCE(m.class_id,m.context_class_id) AS classId,m.created_by AS ownerId,m.source_type AS sourceType,
                CASE WHEN m.class_shared THEN 'CLASS' WHEN m.visibility='PRIVATE' THEN 'OWNER_AND_TEACHERS' ELSE m.visibility END AS visibility,m.state AS materialState,m.current_version_id AS currentVersionId,m.state='ARCHIVED' AS archived,
                u.display_name AS ownerDisplayName, m.created_at AS createdAt,
-               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,
-               COALESCE(v.course_id,m.course_id) AS courseId,c.name AS course,c.course_no AS courseNo,
+               v.id AS versionId,v.version_no AS versionNo,v.version_no AS version,v.title,c.name AS course,c.course_no AS courseNo,
                v.extracted_text AS content,v.checksum,v.parse_mode AS parseMode,
                v.parse_status AS parseStatus,v.created_at AS created
         FROM material m JOIN material_version v ON v.material_id=m.id

@@ -1,9 +1,27 @@
 // Transport for the inherited V3 scenario scripts. These scenarios assert the
 // original business results while test-integration.mjs exercises the native V1 contract.
+const tokenClasses = new Map();
+const scopeKey = (base, token) => base + '\n' + token;
+
+export async function fixtureClassId(base, token) {
+  const code = base === process.env.TEST_OTHER_COHORT_URL
+    ? process.env.TEST_OTHER_CLASS_JOIN_CODE : process.env.TEST_CLASS_JOIN_CODE;
+  if (!code) throw new Error('Set the isolated test class join code before resolving its scope.');
+  const response = await fetch(base + '/admin/classes', {headers:{Authorization:'Bearer ' + token}});
+  if (!response.ok) throw new Error('Cannot resolve regression class: HTTP ' + response.status);
+  const result = await response.json();
+  const target = result.data.find(row => row.joinCode === code && (!row.status || row.status === 'ACTIVE'));
+  if (!target) throw new Error('Configured regression class is missing or disabled.');
+  return target.id;
+}
+
 export async function fixtureFetch(url, init = {}) {
   const path = new URL(url).pathname.replace(/^\/api\/v1/, '');
   const base = url.slice(0, url.indexOf('/api/v1') + '/api/v1'.length);
   const headers = new Headers(init.headers);
+  const priorToken = headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  const priorClass = priorToken && tokenClasses.get(scopeKey(base, priorToken));
+  if (priorClass && !headers.has('X-Class-Id')) headers.set('X-Class-Id', priorClass);
   const method = init.method ?? 'GET';
   let body = init.body;
   let credentials;
@@ -20,8 +38,8 @@ export async function fixtureFetch(url, init = {}) {
   let payload = result.code === 'OK' ? result.data : result;
   let status = response.status;
 
-  if (response.ok && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
-    let classId;
+  if (response.ok && payload?.accessToken && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
+    let classId = headers.get('X-Class-Id') || priorClass;
     if (path === '/auth/register') {
       // Native registration intentionally returns {accepted:true}; inherited V3
       // scenarios still need a session, so authenticate explicitly before joining.
@@ -42,6 +60,8 @@ export async function fixtureFetch(url, init = {}) {
       classId=(await join.json()).data.class.id;
       status=200;
     }
+    if (!classId && payload.user?.role === 'ADMIN') classId = await fixtureClassId(base, payload.accessToken);
+    if (classId) tokenClasses.set(scopeKey(base, payload.accessToken), classId);
     payload = {
       ...payload,token:payload.accessToken,
       user:payload.user ? {...payload.user,username:payload.user.account,name:payload.user.displayName,cohort:classId} : payload.user

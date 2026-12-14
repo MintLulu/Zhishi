@@ -52,7 +52,7 @@ test('个人中心保存、测试、替换和删除个人 AI 连接', async ({pa
     await route.fulfill({json:{code:'OK', message:'', data}})
   })
 
-  await page.goto('/#profile')
+  await page.goto('/#profile?section=ai')
   const settings = page.getByRole('region', {name:'AI 连接'})
   await expect(settings.getByText('尚未保存 API 密钥')).toBeVisible()
   const key = settings.getByLabel('API 密钥', {exact:true})
@@ -148,7 +148,7 @@ for (const scheme of ['http', 'https']) {
       return route.fulfill({json:{code:'OK',message:'',data}})
     })
 
-    await page.goto(origin + '/#profile')
+    await page.goto(origin + '/#profile?section=ai')
     const settings = page.getByRole('region',{name:'AI 连接'})
     const savedStatus = settings.getByText(stored ? /^已保存 API 密钥/ : '尚未保存 API 密钥')
     await expect(savedStatus).toBeVisible()
@@ -281,7 +281,7 @@ test('HTTP 非回环正常入口封装完整密钥并在失败后保留待提交
     await route.fulfill({json:{code:'OK', message:'', data}})
   })
 
-  await page.goto(origin + '/#profile')
+  await page.goto(origin + '/#profile?section=ai')
   expect(await page.evaluate(() => ({secure:isSecureContext, subtle:!!crypto.subtle, rng:!!crypto.getRandomValues})))
     .toEqual({secure:false,subtle:false,rng:true})
   const settings = page.getByRole('region', {name:'AI 连接'})
@@ -422,7 +422,7 @@ for (const scenario of ['只替换密钥','另填模型','更换服务目标'] a
       await route.fulfill({json:{code:'OK',message:'',data}})
     })
 
-    await page.goto('/#profile')
+    await page.goto('/#profile?section=ai')
     const region = page.getByRole('region',{name:'AI 连接'})
     const key = region.getByLabel('API 密钥',{exact:true})
     const model = region.getByLabel('模型')
@@ -491,7 +491,7 @@ test('密钥无法解密时桌面可输入，复查保留草稿，503 使保存�
     await route.fulfill({json:{code:'OK', message:'', data}})
   })
 
-  await page.goto('/#profile')
+  await page.goto('/#profile?section=ai')
   const settings = page.getByRole('region', {name:'AI 连接'})
   const deleteButton = settings.getByRole('button', {name:'删除连接'})
   await expect(settings.getByText('已保存的 API 密钥不可用')).toBeVisible()
@@ -587,7 +587,7 @@ test.describe('手机触摸', () => {
       await route.fulfill({json:{code:'OK',message:'',data}})
     })
 
-    await page.goto(origin + '/#profile')
+    await page.goto(origin + '/#profile?section=ai')
     const browserState = await page.evaluate(() => ({secure:isSecureContext, touch:navigator.maxTouchPoints > 0}))
     expect(browserState).toEqual({secure:false,touch:true})
     const settings = page.getByRole('region', {name:'AI 连接'})

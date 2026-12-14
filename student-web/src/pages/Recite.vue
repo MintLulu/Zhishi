@@ -25,6 +25,7 @@ const mode = ref('HINT')
 const materialScope = ref<'PERSONAL'|'CLASS'>(session.classId ? 'CLASS' : 'PERSONAL')
 let materialRequest = 0
 const words = ref<string[]>([])
+const keywordEditorVersionId = ref('')
 const category = ref('')
 const archiveView = ref(false)
 const materialFilter = ref('')
@@ -151,7 +152,7 @@ function invalidateWeakCards() {
   flashcardChapterLoading.value = false
 }
 watch(flashcardModal, open => { if (!open) invalidateWeakCards() }, { flush: 'sync' })
-onBeforeUnmount(invalidateWeakCards)
+onBeforeUnmount(()=>{invalidateWeakCards();clearTimeout(timer)})
 const query = new URLSearchParams(props.route.split('?')[1])
 const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
 const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
@@ -255,7 +256,9 @@ function restoreDraft(draft:LocalDraft) {
   text.value = draft.text
   saved.value = '已恢复本地草稿'
 }
+let localSaved=false
 function keepLocal() {
+  localSaved=false
   const item = record.value
   if (!item || !editableDraft.value || draftConflict.value !== undefined) return
   try {
@@ -263,6 +266,7 @@ function keepLocal() {
       mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined,
       title:item.title, version:item.version, stage:item.state, flow:item.flow }))
     localStorage.setItem(item.reviewId ? storage+'.review.'+item.reviewId : storage,item.id)
+    localSaved=true
   } catch { saved.value = '浏览器存储空间不足，请手动同步' }
 }
 function clearLocal() {
@@ -431,6 +435,18 @@ async function openRecord(data: ApiRecitation, reviewId?:string, discardLocal=tr
   if (item.flow === f3Flow) rememberRecord(item.id)
   void loadChallengeWords(item)
 }
+function closeKeywordEditor() {
+  editingWords.value = false
+  currentWords.value = []
+  keywordEditorVersionId.value = ''
+}
+function openKeywordEditor() {
+  const versionId = selected.value?.versionId
+  if (!versionId || mode.value !== 'HINT') return
+  currentWords.value = [...words.value]
+  keywordEditorVersionId.value = versionId
+  editingWords.value = true
+}
 async function loadKeywords(item: Material) {
   words.value = []
   if(item.archived || mode.value === 'CHALLENGE') return
@@ -441,21 +457,25 @@ async function loadKeywords(item: Material) {
   catch(e) { error.value = message(e) }
 }
 async function choose(item: Material) {
+  closeKeywordEditor()
   selected.value = item
   await loadKeywords(item)
 }
 watch(mode, () => {
+  closeKeywordEditor()
   if (selected.value && !record.value) void loadKeywords(selected.value)
 })
 async function saveKeywords() {
   const item = selected.value
-  if (!item || mode.value !== 'HINT') return
+  const versionId = keywordEditorVersionId.value
+  if (!item || mode.value !== 'HINT' || !versionId || item.versionId !== versionId) return
   await act(async () => {
-    const result = await api<{terms:string[]}>('/material-versions/' + item.versionId + '/my-keywords', 'PUT', {
+    const result = await api<{terms:string[]}>('/material-versions/' + versionId + '/my-keywords', 'PUT', {
       terms: currentWords.value.map(term => term.trim()).filter(Boolean),
     })
+    if (selected.value?.versionId !== versionId || mode.value !== 'HINT') return
     words.value = result.terms
-    editingWords.value = false
+    closeKeywordEditor()
   })
 }
 async function changeMaterialScope() {
@@ -530,14 +550,14 @@ async function autosave() {
   try { await sync(); error.value='' }
   catch(e) {
     preserveConflict(e)
-    saved.value = '草稿已保存在本机'
+    saved.value = localSaved ? '草稿已保存在本机' : '草稿未保存，请复制文字备份后重试'
     error.value = message(e)
   }
 }
 function editText() {
   if (!editableDraft.value || draftConflict.value !== undefined) return
   keepLocal()
-  saved.value = '待同步'
+  if(localSaved) saved.value = '待同步'
   clearTimeout(timer)
   timer = setTimeout(autosave,900)
 }
@@ -831,6 +851,7 @@ async function archiveMaterial() {
     materialList.value=materialList.value.filter(row=>row.id!==item.id)
     if(category.value && !categories.value.includes(category.value)) category.value=''
     selected.value=undefined
+    closeKeywordEditor()
   })
 }
 async function remove() {
@@ -908,7 +929,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       </div>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
-      <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
+      <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="openKeywordEditor">编辑关键词</button></div>
       <div v-if="words.length" class="tags"><span v-for="word in words" :key="word" class="pill blue">{{ word }}</span></div>
       <p v-else class="muted">你还没有为此版本设置关键词。</p>
       </template>
@@ -1076,7 +1097,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   </Dialog>
   <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><MarkdownView :content="selected.content" /></Dialog>
   <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><MarkdownView :content="version.content" compact /><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>
-  <Dialog v-if="editingWords" title="编辑提示关键词" @close="editingWords=false">
+  <Dialog v-if="editingWords" title="编辑提示关键词" @close="closeKeywordEditor">
     <form @submit.prevent="saveKeywords">
       <p class="muted">已开始的复述保留原关键词。</p><div v-for="(_,index) in currentWords" :key="index" class="field-row"><input v-model="currentWords[index]" :aria-label="'关键词 '+(index+1)" maxlength="120" /><button type="button" class="secondary" @click="currentWords.splice(index,1)">删除</button></div>
       <p v-if="error" class="error">{{ error }}</p><div class="actions"><button type="button" class="secondary" :disabled="currentWords.length>=30" @click="currentWords.push('')"><Plus :size="16" /> 添加关键词</button><button class="primary" :disabled="busy">保存关键词</button></div>

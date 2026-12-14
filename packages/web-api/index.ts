@@ -285,6 +285,49 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return decode<T>(await request(path, method, data))
   }
 
+  // Server validation also catches revoked sessions in other browsers/devices.
+  // Multiple mounts share one monitor; each caller must release its subscription.
+  let monitorUsers = 0
+  let stopMonitor: (() => void) | undefined
+  let monitorPending: Promise<void> | undefined
+  function startSessionMonitor(): () => void {
+    monitorUsers++
+    if (!stopMonitor) {
+      let active = true
+      const check = () => {
+        if (!active || !state.token || document.visibilityState === 'hidden' || monitorPending) return
+        const generation = sessionGeneration
+        monitorPending = api<UserProfile>('/users/me')
+          .then(async user => {
+          if (!active || generation !== sessionGeneration) return
+          setUser(user)
+          if(user.role==='STUDENT' && !user.mustChangePassword) await loadClasses()
+        })
+          .catch(() => { /* request handles invalid sessions; network failures preserve login */ })
+          .finally(() => { monitorPending = undefined })
+      }
+      window.addEventListener('focus', check)
+      document.addEventListener('visibilitychange', check)
+      const timer = setInterval(check, 15000)
+      stopMonitor = () => {
+        active = false
+        clearInterval(timer)
+        window.removeEventListener('focus', check)
+        document.removeEventListener('visibilitychange', check)
+      }
+      check()
+    }
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--monitorUsers === 0) {
+        stopMonitor?.()
+        stopMonitor = undefined
+      }
+    }
+  }
+
   async function saveAiSettings<T>(path: string, data: object, seal: AiSettingsSealer): Promise<T> {
     if (!/^\/(?:ai\/settings|admin\/classes\/[^/?#]+\/ai\/settings)$/.test(path)) {
       throw new RequestError(0, 'AI 设置地址无效', 'AI_SETTINGS_INSECURE_TRANSPORT')
@@ -354,7 +397,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
+  return { api, startSessionMonitor, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }
