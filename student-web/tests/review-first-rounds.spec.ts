@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { expandReviewGroups, openReviewActions } from './fixtures'
 
 const task = {
   id: 'review-f3', classId: 'class-f3', versionId: 'version-f3', materialId: 'material-f3',
@@ -56,6 +57,8 @@ async function mockReviews(page: Page) {
 test('F3 复习任务卡对照紧邻两次，补充独立显示', async ({page}) => {
   const queries = await mockReviews(page)
   await page.goto('/#review')
+  await expandReviewGroups(page)
+  await openReviewActions(page.locator('.review-row').first())
   await page.getByRole('button',{name:'复述对照'}).click()
   const dialog=page.getByRole('dialog',{name:'薄弱点复述对照'})
   await expect(dialog.getByRole('heading',{name:'独立首轮对照'})).toBeVisible()

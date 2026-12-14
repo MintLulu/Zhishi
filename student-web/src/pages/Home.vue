@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import JoinClass from '../components/JoinClass.vue'
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
+import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3 } from 'lucide-vue-next'
 import { api, message, session } from '../api'
 import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
 import LearningTrend from '../components/LearningTrend.vue'
-import { preferences,type CourseItem,type Plan } from '../workspace'
+import Dialog from '../components/Dialog.vue'
+import { applyPreferences, preferences, type CourseItem, type Preferences, type Plan } from '../workspace'
 const stats = ref<Stats>()
 const activity=ref<LearningActivity>()
 const materials = ref<Material[]>([])
@@ -50,12 +51,27 @@ async function acknowledge(id:string) {
   catch(e){error.value=message(e)}
 }
 onMounted(load)
-const actions = [
-  { title:'知识复述', detail:'用自己的话讲一遍', icon:BookOpen, link:'#recite', tone:'blue' },
-  { title:'自习专注', detail:'安排一段专注时间', icon:Timer, link:'#focus', tone:'cyan' },
-  { title:'复习中心', detail:'复练薄弱点，回看两次复述', icon:CalendarCheck, link:'#review', tone:'amber' },
-  { title:'学习圈子', detail:'发布成果，交流方法', icon:Users, link:'#circle', tone:'violet' },
-]
+const goal=ref(false)
+const goalSaving=ref(false)
+const goalError=ref('')
+const goalFocus=ref(preferences.focusGoal)
+const goalReviews=ref(preferences.reviewGoal)
+function openGoal() {
+  goalError.value=''
+  goalFocus.value=preferences.focusGoal
+  goalReviews.value=preferences.reviewGoal
+  goal.value=true
+}
+async function saveGoal() {
+  goalSaving.value=true
+  goalError.value=''
+  try {
+    const value=await api<Preferences>('/settings','PUT',{...preferences,focusGoal:goalFocus.value,reviewGoal:goalReviews.value})
+    applyPreferences(value)
+    goal.value=false
+  } catch(e) { goalError.value=message(e) }
+  finally { goalSaving.value=false }
+}
 </script>
 
 <template>
@@ -78,18 +94,11 @@ const actions = [
       <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
       <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有未完成的学习任务。' }}</p>
     </div>
-    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
+    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><button class="link" type="button" @click="openGoal">设置目标</button></div>
       <label>确认自习 <span>{{ todayFocus===undefined?'—':(todayFocus/60000).toFixed(1) }} / {{ preferences.focusGoal }} 分钟</span><progress v-if="todayFocus!==undefined" :value="todayFocus/60000" :max="preferences.focusGoal"></progress></label>
       <label>提交复习 <span>{{ todayReviews ?? '—' }} / {{ preferences.reviewGoal }} 项</span><progress v-if="todayReviews!==undefined" :value="todayReviews" :max="preferences.reviewGoal"></progress></label>
       <p v-if="preferences.reminders&&due.length" class="muted">建议先处理 {{ due.length }} 项到期复习。</p>
     </div>
-  </section>
-  <section class="home-section"><div class="section-head"><h2>学习工具</h2></div>
-    <div class="quick-grid"><a v-for="action in actions" :key="action.title" :href="action.link" class="quick-card">
-      <span class="motion-icon" :class="action.tone"><component :is="action.icon" :size="22" /></span>
-      <ChevronRight class="quick-arrow" :size="18" />
-      <strong>{{ action.title }}</strong><small>{{ action.detail }}</small>
-    </a></div>
   </section>
   <section class="home-bottom">
     <div class="panel"><div class="section-head"><h2>最近更新的材料</h2><a class="link" href="#recite">全部材料 <ChevronRight :size="16" /></a></div>
@@ -112,4 +121,22 @@ const actions = [
     <p v-if="!notices.length" class="muted">暂无消息。</p>
     <article v-for="item in notices.slice(0,5)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button v-if="!item.read" class="link" @click="acknowledge(item.id)">标为已读</button></article>
   </div></section>
+  <Dialog v-if="goal" title="设置每日目标" @close="goal=false">
+    <form @submit.prevent="saveGoal">
+      <div class="field-pair goal-fields">
+        <label>确认自习时长（分钟）<input v-model.number="goalFocus" type="number" min="1" max="240" required /></label>
+        <label>提交复习次数（项）<input v-model.number="goalReviews" type="number" min="1" max="100" required /></label>
+      </div>
+      <p class="muted">目标用于首页进度显示，保存后立即刷新。</p>
+      <p v-if="goalError" class="error" role="alert">{{ goalError }}</p>
+      <button class="primary" :disabled="goalSaving">{{ goalSaving ? '保存中…' : '保存目标' }}</button>
+    </form>
+  </Dialog>
 </template>
+
+<style scoped>
+.goal-fields label { margin: 0 }
+@media (max-width: 480px) {
+  .goal-fields { grid-template-columns: 1fr }
+}
+</style>

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, joinClass, registerAndLogin, studentHeaders } from './fixtures'
+import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, expandReviewGroups, joinClass, openReviewActions, registerAndLogin, studentHeaders, todayIso } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
@@ -60,10 +60,12 @@ test('学生闭环 · 版本、挑战、自评、改日、成果图片与评论'
   await page.getByRole('button',{name:'已掌握',exact:true}).last().click()
   await page.getByRole('button',{name:'确认并完成'}).click()
   await page.getByRole('link',{name:'查看复习计划'}).click()
+  await expandReviewGroups(page)
   const missedPoint=page.getByRole('article').filter({has:page.getByRole('heading',{name:'第一点定义',exact:true})})
   await expect(missedPoint).toBeVisible()
+  await openReviewActions(missedPoint)
   await missedPoint.getByRole('button',{name:'调整计划'}).click()
-  await page.getByLabel('复习日期').fill('2025-01-01')
+  await page.getByLabel('复习日期').fill(todayIso())
   await page.getByRole('button',{name:'保存计划'}).click()
   await expect(missedPoint.getByText('已到期',{exact:true})).toBeVisible()
   await missedPoint.getByRole('link',{name:'再次复述'}).click()

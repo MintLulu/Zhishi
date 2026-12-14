@@ -19,7 +19,8 @@ test.beforeEach(async ({page}) => {
 test('个人中心仅摘要班级，设置链接支持刷新和浏览器返回', async ({page}) => {
   await page.goto('/#profile')
   await expect(page.locator('.metric-grid .quick-card')).toHaveCount(4)
-  await expect(page.getByRole('link',{name:'进入学习报告'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'进入学习报告'})).toHaveCount(0)
+  await expect(page.getByRole('navigation',{name:'学习导航'}).getByRole('link',{name:'学习报告',exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'我的班级'})).toBeVisible()
   await expect(page.getByRole('region',{name:'AI 连接'})).toHaveCount(0)
   await expect(page.locator('.profile-trend')).toHaveCount(0)

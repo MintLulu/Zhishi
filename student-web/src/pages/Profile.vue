@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, Settings, Users } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, Settings, Users } from 'lucide-vue-next'
 import { api, message, session, setUser, signOut, type UserProfile } from '../api'
 import type { Stats } from '../types'
 import JoinClass from '../components/JoinClass.vue'
@@ -136,15 +136,6 @@ async function revoke() {
       <div class="quick-card"><Users :size="22" /><strong>{{ stats?.posts ?? '—' }}</strong><small>学习成果</small></div>
     </div>
 
-    <section class="panel report-entry">
-      <span class="motion-icon blue"><BarChart3 :size="20" /></span>
-      <div>
-        <h2>学习报告</h2>
-        <p class="muted">按周查看自习、复述和复习趋势。</p>
-      </div>
-      <a class="primary" href="#report">进入学习报告 <ArrowRight :size="16" /></a>
-    </section>
-
     <section class="panel class-panel">
       <div class="section-head"><h2>我的班级</h2><span v-if="loading" class="pill">载入中</span></div>
       <ul v-if="session.classes.length">
@@ -230,7 +221,5 @@ async function revoke() {
 .class-panel details { margin-top: 20px; }
 @media (max-width: 760px) {
   .account-layout, .settings-shortcuts { grid-template-columns: minmax(0, 1fr); }
-  .report-entry { flex-wrap: wrap; }
-  .report-entry > a { margin-left: 0; }
 }
 </style>
