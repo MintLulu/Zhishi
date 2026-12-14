@@ -3,6 +3,7 @@ import io
 import json
 import os
 import unittest
+from pathlib import Path
 import urllib.request
 from urllib.error import HTTPError
 from PIL import Image, ImageDraw, ImageFont
@@ -29,6 +30,10 @@ class TestOCR(unittest.TestCase):
             text = send(page, fmt=fmt).lower().replace(" ", "")
             self.assertIn("计算机网络", text)
             self.assertIn("computernetwork", text)
+
+    def test_tight_banner(self):
+        with Image.open(Path(__file__).resolve().parents[1] / "scripts/fixtures/match.png") as page:
+            self.assertEqual("buyexamanswers", "".join(send(page).lower().split()))
 
     def test_unauthorized(self):
         with self.assertRaises(HTTPError) as error:

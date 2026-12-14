@@ -1,3 +1,4 @@
+import {readFileSync as loadSample} from 'node:fs';
 import { fixtureFetch } from './test-fixtures.mjs'
 import assert from 'node:assert/strict'
 
@@ -74,7 +75,7 @@ async function imageStatus(image,token,status) {
   if(status===200) assert.match(response.headers.get('content-type'),/^image\//)
 }
 await upload('image/png','invalid bytes',400)
-const image=await upload('image/png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOQirpjtuYOg9maO1JRdwAoAgYdUVO6NwAAAABJRU5ErkJggg==','base64'),200)
+const image=await upload('image/png',loadSample(new URL('./fixtures/lesson.png',import.meta.url)),200)
 await imageStatus(image.id,b,404)
 await imageStatus(image.id,admin,404)
 post.images.push(image.id)

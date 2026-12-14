@@ -29,7 +29,12 @@ def recognize(data):
             page = Image.new("RGB", rgba.size, "white")
             page.paste(rgba, mask=rgba.getchannel("A"))
             pixels = cv2.cvtColor(np.asarray(page), cv2.COLOR_RGB2BGR)
-        rows, _ = engine(pixels)
+        rows, _ = engine(pixels, text_score=0)
+        # Tight banners may leave too little margin for the text detector.
+        if not rows and max(pixels.shape[:2]) <= 2400:
+            padded = cv2.copyMakeBorder(pixels, 40, 40, 40, 40, cv2.BORDER_CONSTANT,
+                                        value=(255, 255, 255))
+            rows, _ = engine(padded, text_score=0)
         if not rows:
             raise HTTPException(422)
         text = "\n".join(row[1] for row in rows).strip()

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public final class OcrClient {
-    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    private final HttpClient http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).build();
     private final Semaphore slot=new Semaphore(1);
     private final ObjectMapper json;
     private final String url;

@@ -286,7 +286,7 @@ public class Circle {
     }
     private void attach(String post,List<String> images) {
         for(String image:images) {
-            db.row("SELECT id FROM images WHERE id=? AND owner_id=? AND (post_id IS NULL OR post_id=?) FOR UPDATE",
+            db.row("SELECT id FROM images WHERE id=? AND owner_id=? AND scan_state IN ('CLEAN','BLURRED') AND (post_id IS NULL OR post_id=?) FOR UPDATE",
                 image,viewer().id(),post);
             db.run("UPDATE images SET post_id=? WHERE id=?",post,image);
         }
@@ -306,7 +306,7 @@ public class Circle {
         Object[] ids=posts.stream().map(row->row.get("id")).toArray();
         String bind=String.join(",",Collections.nCopies(ids.length,"?"));
         var images=new HashMap<Object,List<Object>>();
-        for (var image : db.list("SELECT id,post_id FROM images WHERE post_id IN ("+bind+") ORDER BY id",ids)) {
+        for (var image : db.list("SELECT id,post_id FROM images WHERE scan_state IN ('CLEAN','BLURRED') AND post_id IN ("+bind+") ORDER BY id",ids)) {
             images.computeIfAbsent(image.get("post_id"),key->new ArrayList<>()).add(image.get("id"));
         }
         var liked=marks("LIKE",bind,ids);
@@ -406,7 +406,6 @@ public class Circle {
 
     @PostMapping("/images")
     public Object upload(@RequestParam("file") MultipartFile file) {
-        postImages.ensureCapacity(viewer().id());
         return postImages.save(viewer().id(),PostImages.read(file));
     }
 
@@ -414,7 +413,7 @@ public class Circle {
     public ResponseEntity<byte[]> image(@PathVariable String id) {
         var image=db.row("""
             SELECT i.mime,i.data FROM images i LEFT JOIN posts p ON p.id=i.post_id
-            WHERE i.id=? AND (
+            WHERE i.id=? AND i.scan_state IN ('CLEAN','BLURRED') AND (
                 (i.post_id IS NULL AND i.owner_id=?)
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?

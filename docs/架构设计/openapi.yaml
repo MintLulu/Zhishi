@@ -8827,7 +8827,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /posts
       operationId: postposts
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 公开文本命中敏感词时替换为「***」，并返回 data.filtered=true。需要有效认证，且必须通过资源归属和班级权限校验。
       parameters:
       - name: X-Request-Id
         in: header
@@ -9073,7 +9073,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: PUT /posts/{id}
       operationId: putposts_id
-      description: 仅本人可见成果；存在 OPEN 举报时正文编辑返回 409。存在任何举报历史时，移除原有图片也返回 409，以保留审核证据。
+      description: 公开文本命中敏感词时替换为「***」，并返回 data.filtered=true。仅本人可见成果；存在 OPEN 举报时正文编辑返回 409。存在任何举报历史时，移除原有图片也返回 409，以保留审核证据。
       parameters:
       - name: id
         in: path
@@ -9240,7 +9240,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /posts/{id}/comments
       operationId: postposts_id_comments
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 公开文本命中敏感词时替换为「***」，并返回 data.filtered=true。需要有效认证，且必须通过资源归属和班级权限校验。
       parameters:
       - name: id
         in: path
@@ -9549,7 +9549,10 @@ paths:
                     type: string
                   data:
                     type: object
-                    properties: *id002
+                    required: [id, scanState]
+                    properties:
+                      id: {type: string, format: uuid}
+                      scanState: {type: string, enum: [CLEAN, BLURRED]}
                   requestId:
                     type: string
                 required:
@@ -9573,9 +9576,10 @@ paths:
           $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
+        '503': {description: 识别服务不可用，未公开，可重新上传}
       summary: POST /images
       operationId: postimages
-      description: 需要有效认证，且必须通过资源归属和班级权限校验。
+      description: 学生上传，检测通过后返回。BLURRED 只提供整图模糊副本。空结果或低可信度返回 422，重复检测中返回 409。
       parameters:
       - name: X-Request-Id
         in: header
@@ -10330,7 +10334,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: POST /admin/announcements
       operationId: postadmin_announcements
-      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员。
+      description: 公开文本命中敏感词时替换为「***」，并返回 data.filtered=true。TEACHER、ADMIN；教师必须是所选班级有效教师成员。
       parameters:
       - name: X-Request-Id
         in: header
