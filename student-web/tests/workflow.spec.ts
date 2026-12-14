@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, joinClass, registerAndLogin, studentHeaders } from './fixtures'
 
@@ -88,9 +89,9 @@ test('学生闭环 · 版本、挑战、自评、改日、成果图片与评论'
   const caption='分享 '+suffix()
   await page.getByLabel('公开文案').fill(caption)
   await page.getByRole('dialog').getByLabel('标签',{exact:true}).fill('验收')
-  await page.locator('input[type=file]').setInputFiles({name:'pixel.png',mimeType:'image/png',buffer:Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOQirpjtuYOg9maO1JRdwAoAgYdUVO6NwAAAABJRU5ErkJggg==','base64')})
-  await expect(page.getByAltText('成果配图')).toBeVisible()
+  const lessonImage=fileURLToPath(new URL('../../scripts/fixtures/lesson.png',import.meta.url))
+  await page.locator('input[type=file]').setInputFiles(lessonImage)
+  await expect(page.getByAltText('成果配图')).toBeVisible({timeout:25_000})
   await page.getByRole('button',{name:'确认发布'}).click()
   await expect(page.getByRole('dialog')).toContainText(caption)
   await page.getByLabel('添加评论').fill('学习方法很清楚')

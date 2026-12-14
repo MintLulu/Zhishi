@@ -45,6 +45,7 @@ const error=ref('')
 const notice=ref('')
 const modalError=ref('')
 const detailNotice=ref('')
+const imageNotice=ref('')
 let requestId=newId()
 let commentId=newId()
 let feedRevision=0
@@ -94,6 +95,7 @@ async function compose(post?:CirclePost) {
     sharedCourse.value=post?.course==='未分类'?'':post?.course||picked?.suggestedCourse||''
     resultCard.value=post?.resultCard||picked?.suggestedCard||''
     tags.value=post?.tags.join('、')||''
+    imageNotice.value=''
     images.value=post?[...post.images]:[]
     editing.value=post||null
   } catch(e) {error.value=message(e)}
@@ -115,13 +117,16 @@ async function save() {
     const [kind,id]=recordId.value.split(':')
     const body={id:requestId,kind,recordId:id,classId:session.classId,text:caption.value,course:sharedCourse.value,resultCard:resultCard.value,
       tags:tags.value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean),images:images.value}
-    const row=await api<CirclePost>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
-    notice.value=editing.value?'成果已更新':'成果已发布'
+    const row=await api<CirclePost & {filtered?:boolean}>(editing.value?'/posts/'+editing.value.id:'/posts',editing.value?'PUT':'POST',body)
+    notice.value=(editing.value?'成果已更新':'成果已发布')+(row.filtered?'，敏感内容已替换为 ***':'')
     editing.value=undefined
     detail.value=undefined
     await load()
     await loadCourses()
-    if (row.state==='VISIBLE') await open(row.id)
+    if (row.state==='VISIBLE') {
+      await open(row.id)
+      if(row.filtered) detailNotice.value=notice.value
+    }
   })
 }
 async function upload(event:Event) {
@@ -132,8 +137,9 @@ async function upload(event:Event) {
   try {
     for(const file of files.slice(0,4-images.value.length)){
       const data=new FormData();data.set('file',file)
-      const response=await api<{id:string}>('/images','POST',data)
-      images.value.push(response.id)
+      const response=await api<{id:string,scanState:string}>('/images','POST',data)
+      if(!images.value.includes(response.id)) images.value.push(response.id)
+      if(response.scanState==='BLURRED') imageNotice.value='图片含敏感文字，已对整张图片做模糊处理。'
     }
   } catch(e){modalError.value=message(e)}
   finally{uploading.value=false}
@@ -149,7 +155,8 @@ async function open(id:string) {
 }
 async function sendComment() {
   await act(async()=>{
-    detail.value=await api('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    const sent=await api<CirclePost & {filtered?:boolean}>('/posts/'+detail.value?.id+'/comments','POST',{text:comment.value,id:commentId,replyTo:replyTo.value?.id})
+    detail.value=sent;detailNotice.value=sent.filtered?'评论中的敏感内容已替换为 ***':''
     comment.value='';replyTo.value=undefined;commentId=newId();await load()
   })
 }
@@ -251,7 +258,8 @@ onMounted(async()=>{
       <button v-if="!editing && recordId" type="button" class="link suggest-btn" @click="applySuggestedCard(true)"><Sparkles :size="14" /> 按所选记录自动生成战报卡标题</button>
       <label>标签<input v-model="tags" placeholder="使用逗号分隔，最多 8 个" /></label>
       <div v-if="images.length" class="upload-grid"><div v-for="id in images" :key="id"><Media :id="id" /><button type="button" class="icon-button" aria-label="移除图片" @click="images=images.filter(image=>image!==id)"><X :size="16" /></button></div></div>
-      <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
+      <p v-if="imageNotice" class="notice" role="status">{{ imageNotice }}</p>
+      <label v-if="images.length<4" class="upload-label"><ImagePlus :size="18" /> {{ uploading?'正在上传并检测…':'添加图片（PNG / JPEG）' }}<input type="file" accept="image/png,image/jpeg" multiple :disabled="uploading" @change="upload" /></label>
       <p v-if="modalError" class="error">{{ modalError }}</p>
       <button class="primary" :disabled="busy||uploading">{{ editing?'保存修改':'确认发布' }}</button>
     </form>

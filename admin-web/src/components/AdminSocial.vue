@@ -52,8 +52,8 @@ function compose(){
 async function publish(){
   if(currentClassDisabled.value||busy.value)return
   await change(async()=>{
-    await api('/admin/announcements','POST',draft.value)
-    draft.value=undefined;notice.value='班级公告已发送';await load()
+    const sent=await api<{filtered?:boolean}>('/admin/announcements','POST',draft.value)
+    draft.value=undefined;notice.value=sent.filtered?'班级公告已发送，敏感内容已替换为 ***':'班级公告已发送';await load()
   })
 }
 async function remove(){

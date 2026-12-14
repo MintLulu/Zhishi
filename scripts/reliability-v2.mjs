@@ -1,3 +1,4 @@
+import {readFileSync as loadSample} from 'node:fs';
 import { fixtureFetch } from './test-fixtures.mjs'
 import assert from 'node:assert/strict'
 
@@ -87,7 +88,7 @@ await event(4,'END',{summary:'本周完成数组练习'})
 await event(4,'END',{summary:'同序号但变化了总结'},409)
 assert.equal((await call(gate,'GET',undefined,owner)).eligible,true)
 
-const data = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOQirpjtuYOg9maO1JRdwAoAgYdUVO6NwAAAABJRU5ErkJggg==','base64')
+const data = loadSample(new URL('./fixtures/lesson.png',import.meta.url))
 async function upload(token) {
   const form = new FormData()
   form.set('file',new Blob([data],{type:'image/png'}),'sample.png')
