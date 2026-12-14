@@ -1,15 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { dayOffsetIso, todayIso } from './fixtures'
 
-const today = new Date()
-const pad = (value: number) => String(value).padStart(2, '0')
-const todayIso = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate())
-const plus = (days: number) => {
-  const value = new Date(today.getFullYear(), today.getMonth(), today.getDate() + days)
-  return value.getFullYear() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate())
-}
+const plus = dayOffsetIso
+const today = todayIso()
 const review = {
   id: 'r1', classId: 'c1', versionId: 'v1', materialId: 'm1', title: '第1章 软件发展史', point: '软件危机的表现',
-  version: 1, pointIndex: 0, due: todayIso, dueNow: true, state: 'PENDING', rating: 'MISSED', stage: 0,
+  version: 1, pointIndex: 0, due: today, dueNow: true, state: 'PENDING', rating: 'MISSED', stage: 0,
 }
 const mastered = { ...review, id: 'r2', point: '软件工程的定义', rating: 'MASTERED', due: plus(6), dueNow: false }
 const preferences = { theme: 'LIGHT', fontSize: 'NORMAL', avatar: 'INITIAL', focusGoal: 25, reviewGoal: 3, reminders: true }
@@ -30,9 +26,9 @@ async function mock(page: Page) {
     } else if (path === '/classes/mine') {
       data = [{ class: { id: 'c1', name: '24计科01班' } }]
     } else if (path === '/overview') {
-      data = { recitations: 3, studies: 1, focusMs: 600000, due: 1, posts: 0, today: todayIso }
+      data = { recitations: 3, studies: 1, focusMs: 600000, due: 1, posts: 0, today }
     } else if (path === '/overview/activity') {
-      data = { days: [{ day: todayIso, recitations: 1, focusMs: 600000, reviews: 1 }], pending: 2, mastered: 5 }
+      data = { days: [{ day: today, recitations: 1, focusMs: 600000, reviews: 1 }], pending: 2, mastered: 5 }
     } else if (path === '/reviews') {
       data = [review, mastered]
     } else if (path === '/weak-points') {
@@ -40,7 +36,7 @@ async function mock(page: Page) {
     } else if (path === '/materials') {
       data = { items: [], total: 0, page: 1, size: 100 }
     } else if (path === '/learning-plan') {
-      data = { today: todayIso, tasks: [] }
+      data = { today, tasks: [] }
     } else if (path === '/library/courses') {
       data = [{ id: 'co1', title: '软件工程', description: '', archived: false }]
     } else if (path === '/library/courses/co1') {
@@ -86,7 +82,7 @@ test('复习中心按材料折叠、更多菜单收纳、已掌握默认折叠',
   await row.getByRole('button', { name: '调整计划' }).click()
   const dialog = page.getByRole('dialog', { name: '调整复习计划' })
   const due = dialog.getByLabel('复习日期')
-  await expect(due).toHaveAttribute('min', todayIso)
+  await expect(due).toHaveAttribute('min', today)
   await expect(due).toHaveAttribute('max', plus(15))
   await expect(dialog).toContainText('系统推荐')
   await expect(dialog).toContainText(plus(1))

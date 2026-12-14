@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { calendarDateIso } from '../../packages/web-api/analytics'
 
 type TokenPair = { accessToken: string }
 type Class = { id: string; name: string }
@@ -138,9 +139,16 @@ export async function openReviewActions(row: Locator) {
     await more.locator('summary').click()
 }
 
-/** 本地时区的今天（yyyy-mm-dd），用于复习日期输入。 */
+/**
+ * 应用日历口径的“今天”（yyyy-mm-dd）。
+ * 前端与后端统一使用 APP_CALENDAR_ZONE（Asia/Shanghai）判定复习是否到期，
+ * 这里必须复用同一口径，否则在 UTC 机器上（CI 16:00-24:00 UTC）会比应用少一天。
+ */
 export function todayIso() {
-  const value = new Date()
-  const pad = (number: number) => String(number).padStart(2, '0')
-  return value.getFullYear() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate())
+  return calendarDateIso()
+}
+
+/** 应用日历口径的今天 + days 天。 */
+export function dayOffsetIso(days: number) {
+  return calendarDateIso(new Date(Date.now() + days * 86400000))
 }
