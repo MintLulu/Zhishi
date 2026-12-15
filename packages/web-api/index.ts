@@ -3,6 +3,9 @@ import type { AiSettingsChallenge, AiSettingsSealer, AiSettingsTransport } from 
 export { createRequestGeneration } from './async'
 export type { RequestGeneration } from './async'
 export type { AiProtocol, AiSettings } from './ai-settings'
+import type { ExtractBatch, ExtractMode } from './extract'
+export type { ExtractBatch, ExtractBlock, ExtractBlockKind, ExtractMode } from './extract'
+export { EXTRACT_ACCEPT } from './extract'
 
 export type User = {
   id: string
@@ -285,6 +288,37 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return decode<T>(await request(path, method, data))
   }
 
+  // 材料解析预览单批请求：multipart 上传，服务端最长 35 秒，支持外部取消。
+  async function extractBatch(file: File, mode: ExtractMode, offset: number, signal?: AbortSignal): Promise<ExtractBatch> {
+    const generation = sessionGeneration
+    const body = new FormData()
+    body.set('file', file, file.name)
+    body.set('mode', mode)
+    body.set('offset', String(offset))
+    const sendBatch = async () => {
+      const headers = new Headers({ Accept: 'application/json' })
+      if (state.token) headers.set('Authorization', 'Bearer ' + state.token)
+      if (state.classId) headers.set('X-Class-Id', state.classId)
+      const timeout = AbortSignal.timeout(45000)
+      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+      try {
+        return await fetch(apiUrl('/materials/extract'), { method: 'POST', headers, body, signal: combined })
+      } catch (error) {
+        if (signal?.aborted) throw error
+        const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
+        throw new RequestError(0, timedOut ? '解析超时，请稍后重试' : '网络连接失败，请联网后重试')
+      }
+    }
+    let response = await sendBatch()
+    if (response.status === 401 && state.token && generation === sessionGeneration) {
+      await refresh(state.token)
+      if (generation !== sessionGeneration) throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
+      response = await sendBatch()
+    }
+    if (!response.ok) throw await responseError(response)
+    return decode<ExtractBatch>(response)
+  }
+
   // Server validation also catches revoked sessions in other browsers/devices.
   // Multiple mounts share one monitor; each caller must release its subscription.
   let monitorUsers = 0
@@ -397,7 +431,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     return result
   }
 
-  return { api, startSessionMonitor, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
+  return { api, extractBatch, startSessionMonitor, aiSettingsTransport, saveAiSettings, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass }
 }
 
 export function message(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试' }
