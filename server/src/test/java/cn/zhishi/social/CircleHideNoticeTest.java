@@ -34,7 +34,7 @@ class CircleHideNoticeTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(ClassScope.class.getName() + ".scope", CID);
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        circle = new Circle(db, mock(Studies.class), mock(PostImages.class), mock(SocialPolicy.class),
+        circle = new Circle(new cn.zhishi.moderation.SensitiveWords(java.util.List.of("刷单返现")), db, mock(Studies.class), mock(PostImages.class), mock(SocialPolicy.class),
             notices, mock(ClassScope.class), "Asia/Shanghai");
         when(db.run(anyString(), any(Object[].class))).thenReturn(1);
     }

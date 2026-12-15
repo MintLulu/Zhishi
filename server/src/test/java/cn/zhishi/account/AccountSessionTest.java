@@ -14,7 +14,7 @@ class AccountSessionTest {
     private final Store db = mock(Store.class);
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder(4);
     private final TransactionTemplate tx = mock(TransactionTemplate.class);
-    private final AuthService auth = new AuthService(db, passwords, tx, 15, 7);
+    private final AuthService auth = new AuthService(db, passwords, tx, mock(cn.zhishi.common.AccountLockout.class), 15, 7);
 
     @SuppressWarnings("unchecked")
     private void user(String role, boolean mustChange, String password) {
@@ -47,7 +47,7 @@ class AccountSessionTest {
 
     @Test void normalPasswordChangeRequiresCorrectOldPasswordAndRotatesAllSessions() {
         user("TEACHER", false, "OldPassword123!");
-        auth.changePassword("u", Map.of("oldPassword", "OldPassword123!", "newPassword", "NewPassword123!"));
+        auth.changePassword("u", Map.of("oldPassword", "OldPassword123!", "newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!"));
         verify(db).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
     }
 
@@ -61,7 +61,7 @@ class AccountSessionTest {
         var order = inOrder(db);
         order.verify(db).find(startsWith("SELECT user_id"), eq(Tokens.sha256("revoked-refresh")));
         order.verify(db).row("SELECT id FROM app_user WHERE id=? FOR UPDATE", "u");
-        order.verify(db).find(contains("s.revoked=FALSE"), eq(Tokens.sha256("revoked-refresh")));
+        order.verify(db).find(contains("SELECT s.id,s.user_id"), eq(Tokens.sha256("revoked-refresh")));
         verify(db, never()).run(startsWith("INSERT INTO auth_session"), any());
     }
 
