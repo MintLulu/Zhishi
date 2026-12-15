@@ -9,14 +9,15 @@ from urllib.error import HTTPError
 from PIL import Image, ImageDraw, ImageFont
 
 
-def send(image, token=None, fmt="PNG"):
+def send(image, token=None, fmt="PNG", details=False):
     data = io.BytesIO()
     image.save(data, fmt, quality=65)
     req = urllib.request.Request("http://127.0.0.1:8091/v1/recognize", data=data.getvalue(),
         headers={"Authorization": "Bearer " + (token or os.environ["OCR_TOKEN"]),
                  "Content-Type": "image/" + fmt.lower()})
     with urllib.request.urlopen(req, timeout=25) as result:
-        return json.load(result)["text"]
+        payload = json.load(result)
+        return payload if details else payload["text"]
 
 
 class TestOCR(unittest.TestCase):
@@ -30,6 +31,22 @@ class TestOCR(unittest.TestCase):
             text = send(page, fmt=fmt).lower().replace(" ", "")
             self.assertIn("计算机网络", text)
             self.assertIn("computernetwork", text)
+
+    def test_review_threshold_and_numbering(self):
+        from service import format_result
+        rows = [(None, "标题", 0.85), (None, " ", 0.9),
+                (None, "  Computer Network ", 0.84), (None, "小字", 0.62)]
+        result = format_result(rows)
+        self.assertEqual("标题\nComputer Network\n小字", result["text"])
+        self.assertEqual(3, result["lines"])
+        self.assertEqual([2, 3], result["reviewLines"])
+        self.assertEqual(0.62, result["confidence"])
+
+    def test_review_metadata(self):
+        result = send(self.page, details=True)
+        self.assertEqual(len(result["text"].splitlines()), result["lines"])
+        self.assertEqual(sorted(set(result["reviewLines"])), result["reviewLines"])
+        self.assertTrue(all(1 <= n <= result["lines"] for n in result["reviewLines"]))
 
     def test_tight_banner(self):
         with Image.open(Path(__file__).resolve().parents[1] / "scripts/fixtures/match.png") as page:

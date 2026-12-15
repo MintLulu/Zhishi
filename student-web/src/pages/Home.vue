@@ -6,7 +6,8 @@ import { api, createRequestGeneration, message, session } from '../api'
 import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
 import LearningTrend from '../components/LearningTrend.vue'
-import { preferences,type CourseItem,type Plan } from '../workspace'
+import Dialog from '../components/Dialog.vue'
+import { applyPreferences, preferences, type CourseItem, type Preferences, type Plan } from '../workspace'
 const loadGeneration = createRequestGeneration()
 const stats = ref<Stats>()
 const activity=ref<LearningActivity>()
@@ -65,6 +66,27 @@ const actions = [
   { title:'知识库', detail:'管理课程与学习材料', icon:Layers3, link:'#library', tone:'violet' },
   { title:'学习圈子', detail:'发布成果，交流方法', icon:Users, link:'#circle', tone:'violet' },
 ]
+const goal=ref(false)
+const goalSaving=ref(false)
+const goalError=ref('')
+const goalFocus=ref(preferences.focusGoal)
+const goalReviews=ref(preferences.reviewGoal)
+function openGoal() {
+  goalError.value=''
+  goalFocus.value=preferences.focusGoal
+  goalReviews.value=preferences.reviewGoal
+  goal.value=true
+}
+async function saveGoal() {
+  goalSaving.value=true
+  goalError.value=''
+  try {
+    const value=await api<Preferences>('/settings','PUT',{...preferences,focusGoal:goalFocus.value,reviewGoal:goalReviews.value})
+    applyPreferences(value)
+    goal.value=false
+  } catch(e) { goalError.value=message(e) }
+  finally { goalSaving.value=false }
+}
 </script>
 
 <template>
@@ -87,7 +109,7 @@ const actions = [
       <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
       <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有未完成的学习任务。' }}</p>
     </div>
-    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
+    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><button class="link" type="button" @click="openGoal">设置目标</button></div>
       <label>确认自习 <span>{{ todayFocus===undefined?'—':(todayFocus/60000).toFixed(1) }} / {{ preferences.focusGoal }} 分钟</span><progress v-if="todayFocus!==undefined" :value="todayFocus/60000" :max="preferences.focusGoal"></progress></label>
       <label>提交复习 <span>{{ todayReviews ?? '—' }} / {{ preferences.reviewGoal }} 项</span><progress v-if="todayReviews!==undefined" :value="todayReviews" :max="preferences.reviewGoal"></progress></label>
       <p v-if="preferences.reminders&&due.length" class="muted">建议先处理 {{ due.length }} 项到期复习。</p>
@@ -121,6 +143,17 @@ const actions = [
     <p v-if="!notices.length" class="muted">暂无消息。</p>
     <article v-for="item in notices.slice(0,5)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button v-if="!item.read" class="link" @click="acknowledge(item.id)">标为已读</button></article>
   </div></section>
+  <Dialog v-if="goal" title="设置每日目标" @close="goal=false">
+    <form @submit.prevent="saveGoal">
+      <div class="field-pair goal-fields">
+        <label>确认自习时长（分钟）<input v-model.number="goalFocus" type="number" min="1" max="240" required /></label>
+        <label>提交复习次数（项）<input v-model.number="goalReviews" type="number" min="1" max="100" required /></label>
+      </div>
+      <p class="muted">目标用于首页进度显示，保存后立即刷新。</p>
+      <p v-if="goalError" class="error" role="alert">{{ goalError }}</p>
+      <button class="primary" :disabled="goalSaving">{{ goalSaving ? '保存中…' : '保存目标' }}</button>
+    </form>
+  </Dialog>
 </template>
 
 <style scoped>
@@ -130,4 +163,8 @@ a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
 .today-task{border-left:3px solid #e19a45;background:#fffaf3}
 .home-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:720px){.home-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.goal-fields label { margin: 0 }
+@media (max-width: 480px) {
+  .goal-fields { grid-template-columns: 1fr }
+}
 </style>

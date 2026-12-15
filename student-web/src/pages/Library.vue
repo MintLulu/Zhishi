@@ -57,11 +57,14 @@ const coursewareBusy=ref(false)
 const coursewareSummary=ref('')
 const coursewareWarning=ref('')
 let coursewareRequest=0
+const selectedFile=ref('')
+const fileInput=ref<HTMLInputElement>()
 function resetCourseware() {
   ++coursewareRequest
   coursewareBusy.value=false
   coursewareSummary.value=''
   coursewareWarning.value=''
+  selectedFile.value=''
 }
 watch(edit,resetCourseware,{flush:'sync'})
 onBeforeUnmount(resetCourseware)
@@ -139,11 +142,19 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
     listLibraryMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
   }
 }
+function pickFile() {
+  if(fileInput.value) fileInput.value.value=''
+  fileInput.value?.click()
+}
+function clearFile() {
+  if(fileInput.value) fileInput.value.value=''
+  selectedFile.value=''
+}
 async function readFile(event:Event) {
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
-  input.value=''
   if(!file)return
+  selectedFile.value=file.name
   const request=++coursewareRequest
   coursewareBusy.value=true
   coursewareSummary.value='';coursewareWarning.value='';dialogError.value=''
@@ -359,7 +370,15 @@ onMounted(()=>{
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
-        <label v-if="edit.kind==='import' || edit.kind==='version'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
+        <div v-if="edit.kind==='import' || edit.kind==='version'" class="file-field">
+          <span class="file-label">文件（TXT / MD / PDF / DOCX / PPTX）</span>
+          <div class="file-picker">
+            <button type="button" class="secondary" :disabled="busy" @click="pickFile">选择文件</button>
+            <span class="file-name" :class="{muted:!selectedFile}" role="status">{{ selectedFile || '未选择文件' }}</span>
+            <button v-if="selectedFile" type="button" class="link" @click="clearFile">清除</button>
+          </div>
+          <input ref="fileInput" class="sr-only" type="file" tabindex="-1" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" aria-label="材料文件" @change="readFile" />
+        </div>
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
         <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
@@ -392,6 +411,10 @@ onMounted(()=>{
 .entry details { margin-top:.65rem }
 .entry summary { cursor:pointer }
 .card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem }
+.file-field { display:grid; gap:.4rem; margin:15px 0; font-size:13px; font-weight:650 }
+.file-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem }
+.file-name { min-width:0; overflow-wrap:anywhere; font-weight:500; color:var(--ink) }
+.file-name.muted { font-weight:500 }
 @media(max-width:740px) { .library-layout{grid-template-columns:1fr} .card-grid{grid-template-columns:1fr} }
 @media(max-width:440px) { .resource-title{min-width:65%}.course-head{align-items:flex-start}.course-nav .material-row{padding:.45rem} }
 </style>
