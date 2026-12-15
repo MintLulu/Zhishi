@@ -8,19 +8,19 @@ export type CircleComment = Comment & {
 }
 
 export type CirclePost = Omit<Post,'comments'> & {
+  visibility:'PUBLIC'|'PRIVATE'
   course:string
   resultCard:string
-  visibility:'PUBLIC'|'PRIVATE'
   likeCount:number
   liked:boolean
   saved:boolean
   comments?:CircleComment[]
 }
 
-export type CircleSettings = { likesEnabled:boolean; commentsEnabled:boolean; reportsEnabled:boolean; publishEnabled?:boolean }
+export type CircleSettings = { likesEnabled:boolean; commentsEnabled:boolean; reportsEnabled:boolean; bookmarksEnabled?:boolean; publishEnabled?:boolean }
 export type CircleNotice = {
   id:string
-  kind:'ANNOUNCEMENT'|'COMMENT'|'REPLY'|'REPORT_RESULT'
+  kind:'ANNOUNCEMENT'|'COMMENT'|'REPLY'|'REPORT_RESULT'|'MODERATION'
   title:string
   body:string|null
   created:string

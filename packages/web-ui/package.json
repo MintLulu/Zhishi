@@ -1,0 +1,13 @@
+{
+  "name": "@zhishi/web-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    "./Dialog.vue": "./Dialog.vue"
+  },
+  "peerDependencies": {
+    "lucide-vue-next": "0.468.0",
+    "vue": "3.5.14"
+  }
+}

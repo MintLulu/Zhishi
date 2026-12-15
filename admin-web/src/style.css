@@ -544,3 +544,51 @@ button { font: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Compact mobile workspace: keep navigation usable without spending the whole
+   viewport on a wrapped sidebar. The nav remains horizontally scrollable so
+   every module keeps a comfortable touch target. */
+@media (max-width: 960px) {
+  .admin-layout { display: block; }
+  .admin-sidebar {
+    position: sticky;
+    top: 0;
+    height: auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 12px 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .sidebar-brand { min-width: 0; padding: 0 4px; border-bottom: 0; }
+  .sidebar-brand small, .sidebar-section-title { display: none; }
+  .sidebar-back, .sidebar-context-chip { width: auto; margin: 0; }
+  .sidebar-back { padding: 8px 10px; }
+  .sidebar-context-chip { min-width: 0; max-width: min(42vw, 280px); overflow: hidden; }
+  .sidebar-nav {
+    grid-column: 1 / -1;
+    flex: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0 4px;
+    scrollbar-width: thin;
+  }
+  .sidebar-nav button { width: auto; flex: 0 0 auto; min-height: 42px; padding: 9px 12px; white-space: nowrap; }
+  .sidebar-footer { margin: 0; padding: 0; border-top: 0; }
+  .avatar-meta { display: none; }
+  .avatar-trigger { min-height: 40px; padding: 2px; }
+  .admin-stage { min-width: 0; }
+}
+@media (max-width: 600px) {
+  .admin-sidebar { padding-inline: 10px; }
+  .sidebar-brand strong { font-size: 14px; }
+  .sidebar-context-chip { max-width: 46vw; }
+  .sidebar-nav button { min-height: 44px; padding-inline: 13px; }
+  .topbar-right { max-width: 100%; overflow-x: auto; }
+}

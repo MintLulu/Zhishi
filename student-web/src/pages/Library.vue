@@ -48,17 +48,23 @@ async function listLibraryMaterials() {
   return [...new Map(groups.flat().map(item => [item.id, item])).values()]
 }
 const materials=ref<Material[]>([])
-const available=computed(()=>materials.value.filter(item=>!chapter.value?.materials.some(link=>link.id===item.id)))
+const courseFilter=ref('')
+watch(courseFilter,()=>{form.value.materialId=''})
+const classCourses=computed(()=>new Map(materials.value.filter(m=>m.sourceType==='TEACHER_CLASS').map(m=>[m.courseNo,m.course])))
+const available=computed(()=>materials.value.filter(item=>(!courseFilter.value||(item.sourceType==="TEACHER_CLASS"&&item.courseNo===courseFilter.value))&&!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
 const coursewareBusy=ref(false)
 const coursewareSummary=ref('')
 const coursewareWarning=ref('')
 let coursewareRequest=0
+const selectedFile=ref('')
+const fileInput=ref<HTMLInputElement>()
 function resetCourseware() {
   ++coursewareRequest
   coursewareBusy.value=false
   coursewareSummary.value=''
   coursewareWarning.value=''
+  selectedFile.value=''
 }
 watch(edit,resetCourseware,{flush:'sync'})
 onBeforeUnmount(resetCourseware)
@@ -136,11 +142,19 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
     listLibraryMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
   }
 }
+function pickFile() {
+  if(fileInput.value) fileInput.value.value=''
+  fileInput.value?.click()
+}
+function clearFile() {
+  if(fileInput.value) fileInput.value.value=''
+  selectedFile.value=''
+}
 async function readFile(event:Event) {
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
-  input.value=''
   if(!file)return
+  selectedFile.value=file.name
   const request=++coursewareRequest
   coursewareBusy.value=true
   coursewareSummary.value='';coursewareWarning.value='';dialogError.value=''
@@ -219,6 +233,16 @@ async function save() {
   } catch(e) { dialogError.value=message(e) }
   finally { busy.value=false }
 }
+async function deleteCourse(course:Course) {
+  if(!course.archived || !window.confirm('永久删除课程、章节、笔记、卡片及本课程独有的自建材料？已关联的其他材料与历史记录会保留。')) return
+  busy.value=true
+  try {
+    await api('/library/courses/'+course.id,'DELETE')
+    selected.value=undefined
+    await load()
+    notice.value='课程已删除'
+  } catch(e){error.value=message(e)} finally {busy.value=false}
+}
 async function setArchive(kind:'course'|'chapter',item:{id:string;archived:boolean}) {
   if(!item.archived && !window.confirm('归档'+(kind==='course'?'这门课程':'这个章节')+'？可以稍后恢复其中的内容。'))return
   error.value=''
@@ -264,6 +288,7 @@ onMounted(()=>{
         <div class="actions compact">
           <button v-if="!selected.archived" class="secondary" @click="open('course',selected)">编辑课程</button>
           <button class="link" @click="setArchive('course',selected)">{{ selected.archived?'恢复课程':'归档课程' }}</button>
+        <button v-if="selected.archived" class="link danger" :disabled="busy" @click="deleteCourse(selected)">删除课程</button>
         </div>
       </div>
       <div class="panel">
@@ -338,13 +363,22 @@ onMounted(()=>{
   <FlashcardDrill v-if="drillDeck" :title="drillDeck.title" :cards="drillDeck.cards" @close="drillDeck=undefined" />
   <Dialog v-if="edit" :title="modalTitle" @close="edit=undefined">
     <form @submit.prevent="save">
+      <label v-if="edit.kind==='attach' && classCourses.size">当前班级课程<select v-model="courseFilter"><option value="">个人及当前班级全部材料</option><option v-for="[no,name] in classCourses" :key="no" :value="no">{{name}} · {{no}}</option></select></label>
       <label v-if="edit.kind==='attach'">可关联材料<select v-model="form.materialId" required><option value="">{{ busy?'正在载入…':'选择一份材料' }}</option><option v-for="item in available" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
       <template v-else-if="edit.kind==='card'">
         <label>问题<input v-model.trim="form.question" maxlength="400" required /></label>
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
-        <label v-if="edit.kind==='import' || edit.kind==='version'">文件（TXT / MD / PDF / DOCX / PPTX）<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readFile" /></label>
+        <div v-if="edit.kind==='import' || edit.kind==='version'" class="file-field">
+          <span class="file-label">文件（TXT / MD / PDF / DOCX / PPTX）</span>
+          <div class="file-picker">
+            <button type="button" class="secondary" :disabled="busy" @click="pickFile">选择文件</button>
+            <span class="file-name" :class="{muted:!selectedFile}" role="status">{{ selectedFile || '未选择文件' }}</span>
+            <button v-if="selectedFile" type="button" class="link" @click="clearFile">清除</button>
+          </div>
+          <input ref="fileInput" class="sr-only" type="file" tabindex="-1" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" aria-label="材料文件" @change="readFile" />
+        </div>
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
         <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
@@ -377,6 +411,10 @@ onMounted(()=>{
 .entry details { margin-top:.65rem }
 .entry summary { cursor:pointer }
 .card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem }
+.file-field { display:grid; gap:.4rem; margin:15px 0; font-size:13px; font-weight:650 }
+.file-picker { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem }
+.file-name { min-width:0; overflow-wrap:anywhere; font-weight:500; color:var(--ink) }
+.file-name.muted { font-weight:500 }
 @media(max-width:740px) { .library-layout{grid-template-columns:1fr} .card-grid{grid-template-columns:1fr} }
 @media(max-width:440px) { .resource-title{min-width:65%}.course-head{align-items:flex-start}.course-nav .material-row{padding:.45rem} }
 </style>

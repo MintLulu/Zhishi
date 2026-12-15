@@ -24,12 +24,12 @@ class LoginRulesTest {
     }
 
     @Test
-    void disabledAccountWithCorrectPasswordExplainsWhy() {
+    void disabledAccountLooksTheSameAsWrongPassword() {
         ApiProblem problem = assertThrows(ApiProblem.class,
             () -> LoginRules.requireActive(true, true, "DISABLED"));
         assertEquals(401, problem.status);
-        assertEquals("ACCOUNT_DISABLED", problem.code);
-        assertEquals("账号已停用，无法登录", problem.getMessage());
+        assertEquals("INVALID_CREDENTIALS", problem.code);
+        assertEquals("账号或密码错误", problem.getMessage());
     }
 
     @Test

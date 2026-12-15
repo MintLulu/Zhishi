@@ -46,8 +46,8 @@ class CirclePublishGuardTest {
         });
         when(db.list(anyString(), any(Object[].class))).thenReturn(List.of());
         when(db.find(anyString(), any(Object[].class))).thenReturn(Optional.empty());
-        circle = new Circle(db, new Studies(db, 60_000, 10, 8), mock(PostImages.class),
-            new SocialPolicy(db), mock(Notices.class), "Asia/Shanghai");
+        circle = new Circle(new cn.zhishi.moderation.SensitiveWords(java.util.List.of("刷单返现")), db, new Studies(db, 60_000, 10, 8), mock(PostImages.class),
+            new SocialPolicy(db), mock(Notices.class), mock(ClassScope.class), "Asia/Shanghai");
     }
 
     @AfterEach void logout() {
@@ -99,11 +99,11 @@ class CirclePublishGuardTest {
     }
 
     @Test void withdrawMarksPublicCopyDeletedWithoutTouchingRecitation() {
-        when(db.row(startsWith("SELECT id FROM posts WHERE id=? AND owner_id=?"), eq(POST_ID), eq(OWNER)))
+        when(db.row(startsWith("SELECT id FROM posts WHERE id=? AND owner_id=?"), eq(POST_ID), eq(OWNER), eq(CLASS_ID)))
             .thenReturn(Map.of("id", POST_ID));
         circle.withdraw(POST_ID);
         assertTrue(writes.stream().anyMatch(sql ->
-            sql.contains("UPDATE posts SET state='DELETED'") && sql.contains("visibility='PUBLIC'")));
+            sql.contains("UPDATE posts SET state='DELETED'") && sql.contains("NOT visibility_locked")));
         assertFalse(writes.stream().anyMatch(sql -> sql.toLowerCase().contains("recitation")));
     }
 

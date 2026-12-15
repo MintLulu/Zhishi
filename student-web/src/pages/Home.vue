@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import JoinClass from '../components/JoinClass.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
-import { api, message, session } from '../api'
+import { api, createRequestGeneration, message, session } from '../api'
 import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
 import LearningTrend from '../components/LearningTrend.vue'
-import { preferences,type CourseItem,type Plan } from '../workspace'
+import Dialog from '../components/Dialog.vue'
+import { applyPreferences, preferences, type CourseItem, type Preferences, type Plan } from '../workspace'
+const loadGeneration = createRequestGeneration()
 const stats = ref<Stats>()
 const activity=ref<LearningActivity>()
 const materials = ref<Material[]>([])
@@ -17,10 +20,7 @@ const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
 type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
 const notices=ref<Notice[]>([])
-const todayTasks=computed(()=>schedule.value?.tasks
-  .filter(task=>!task.done&&!task.parentId&&task.due&&task.due<=schedule.value!.today)
-  .sort((a,b)=>(a.due||'').localeCompare(b.due||'')||(a.priority==='HIGH'?0:1)-(b.priority==='HIGH'?0:1))
-  .slice(0,5)||[])
+const todayTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5)||[])
 const todayReviews=computed(()=>activity.value?.days.at(-1)?.reviews)
 const due=computed(()=>tasks.value.filter(item=>item.dueNow))
 const todayFocus=computed(()=>activity.value?.days.at(-1)?.focusMs)
@@ -31,20 +31,26 @@ const next=computed(()=>due.value.length
   : draft.value ? {label:'继续复述',href:'#recite?record='+draft.value.id}
   : {label:'开始复述',href:'#recite'})
 async function load() {
+  const generation = loadGeneration.next()
   loading.value=true
   error.value = ''
+  const apply = <T>(update: (value: T) => void) => (value: T) => {
+    if (loadGeneration.isCurrent(generation)) update(value)
+  }
   const results=await Promise.allSettled([
     api<Stats>('/overview').then(value=>stats.value=value),
     listMaterials().then(value=>materials.value=value),
     api<LearningActivity>('/overview/activity').then(value=>activity.value=value),
-    api<Review[]>('/reviews').then(value=>tasks.value=value),
+    api<Review[]>('/reviews').then(value=>tasks.value=value.filter(t=>!t.classId || t.classId===session.classId)),
     api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
     api<Plan>('/learning-plan').then(value=>schedule.value=value),
     api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
-    api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
+    session.classId && api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
   ])
-  const failed=results.find(result=>result.status==='rejected')
-  if(failed?.status==='rejected') error.value=message(failed.reason)
+  if (!loadGeneration.isCurrent(generation)) return
+  const labels = ['学习概览', '材料', '学习活动', '复习任务', '复述草稿', '学习计划', '课程', '班级消息']
+  const failed = results.flatMap((result, index) => result.status === 'rejected' ? [labels[index]] : [])
+  if (failed.length) error.value = `部分内容加载失败：${failed.join('、')}。点击重试可再次读取。`
   loading.value=false
 }
 async function acknowledge(id:string) {
@@ -60,9 +66,31 @@ const actions = [
   { title:'知识库', detail:'管理课程与学习材料', icon:Layers3, link:'#library', tone:'violet' },
   { title:'学习圈子', detail:'发布成果，交流方法', icon:Users, link:'#circle', tone:'violet' },
 ]
+const goal=ref(false)
+const goalSaving=ref(false)
+const goalError=ref('')
+const goalFocus=ref(preferences.focusGoal)
+const goalReviews=ref(preferences.reviewGoal)
+function openGoal() {
+  goalError.value=''
+  goalFocus.value=preferences.focusGoal
+  goalReviews.value=preferences.reviewGoal
+  goal.value=true
+}
+async function saveGoal() {
+  goalSaving.value=true
+  goalError.value=''
+  try {
+    const value=await api<Preferences>('/settings','PUT',{...preferences,focusGoal:goalFocus.value,reviewGoal:goalReviews.value})
+    applyPreferences(value)
+    goal.value=false
+  } catch(e) { goalError.value=message(e) }
+  finally { goalSaving.value=false }
+}
 </script>
 
 <template>
+  <section v-if="!session.classId" class="panel"><h2>加入班级</h2><JoinClass /></section>
   <div class="page-title home-title"><div><h1>{{ session.user?.name }}，开始学习吧</h1><p>从一次复述开始，把学过的知识留下来。</p></div><div class="date-chip"><CalendarCheck :size="17" /> {{ stats?.today || new Date().toLocaleDateString('zh-CN') }}</div></div>
   <section class="hero home-hero">
     <div class="hero-content">
@@ -77,11 +105,11 @@ const actions = [
   </section>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <section class="home-bottom v3-home-agenda">
-    <div class="panel"><div class="section-head"><h2>今日任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
-      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row" :class="{ 'today-task': task.due===schedule?.today }"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small>{{ task.due }}{{ task.due===schedule?.today?' · 今天截止':'' }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
-      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有到期的学习任务。' }}</p>
+    <div class="panel"><div class="section-head"><h2>近期任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
+      <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
+      <p v-if="!todayTasks.length" class="muted">{{ loading?'正在载入…':'目前没有未完成的学习任务。' }}</p>
     </div>
-    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><a href="#profile" class="link">设置目标</a></div>
+    <div class="panel goal-panel"><div class="section-head"><h2>每日目标</h2><button class="link" type="button" @click="openGoal">设置目标</button></div>
       <label>确认自习 <span>{{ todayFocus===undefined?'—':(todayFocus/60000).toFixed(1) }} / {{ preferences.focusGoal }} 分钟</span><progress v-if="todayFocus!==undefined" :value="todayFocus/60000" :max="preferences.focusGoal"></progress></label>
       <label>提交复习 <span>{{ todayReviews ?? '—' }} / {{ preferences.reviewGoal }} 项</span><progress v-if="todayReviews!==undefined" :value="todayReviews" :max="preferences.reviewGoal"></progress></label>
       <p v-if="preferences.reminders&&due.length" class="muted">建议先处理 {{ due.length }} 项到期复习。</p>
@@ -115,6 +143,17 @@ const actions = [
     <p v-if="!notices.length" class="muted">暂无消息。</p>
     <article v-for="item in notices.slice(0,5)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button v-if="!item.read" class="link" @click="acknowledge(item.id)">标为已读</button></article>
   </div></section>
+  <Dialog v-if="goal" title="设置每日目标" @close="goal=false">
+    <form @submit.prevent="saveGoal">
+      <div class="field-pair goal-fields">
+        <label>确认自习时长（分钟）<input v-model.number="goalFocus" type="number" min="1" max="240" required /></label>
+        <label>提交复习次数（项）<input v-model.number="goalReviews" type="number" min="1" max="100" required /></label>
+      </div>
+      <p class="muted">目标用于首页进度显示，保存后立即刷新。</p>
+      <p v-if="goalError" class="error" role="alert">{{ goalError }}</p>
+      <button class="primary" :disabled="goalSaving">{{ goalSaving ? '保存中…' : '保存目标' }}</button>
+    </form>
+  </Dialog>
 </template>
 
 <style scoped>
@@ -124,4 +163,8 @@ a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
 .today-task{border-left:3px solid #e19a45;background:#fffaf3}
 .home-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:720px){.home-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.goal-fields label { margin: 0 }
+@media (max-width: 480px) {
+  .goal-fields { grid-template-columns: 1fr }
+}
 </style>

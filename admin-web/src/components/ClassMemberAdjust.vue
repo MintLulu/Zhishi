@@ -55,7 +55,12 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    const result = await api<{ affected: number }>('/admin/classes/' + props.classId + '/members/batch', 'POST', { action: action.value, userIds })
+    const result = await api<{ affected: number; items?: Array<{ success: boolean; message: string }> }>('/admin/classes/' + props.classId + '/members/batch', 'POST', { action: action.value, userIds })
+    const failures = result.items?.filter(item => !item.success) || []
+    if (failures.length) {
+      error.value = failures.map(item => item.message).join('；')
+      return
+    }
     emit('changed', `已${action.value === 'ADD' ? '添加' : '移出'} ${result.affected} 位成员`)
     emit('close')
   } catch (cause) {

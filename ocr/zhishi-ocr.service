@@ -1,0 +1,19 @@
+[Unit]
+Description=Zhishi local OCR
+After=network.target
+
+[Service]
+User=zhishi-ocr
+WorkingDirectory=/opt/zhishi-ocr
+EnvironmentFile=/etc/zhishi-ocr.env
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/zhishi-ocr/.venv/bin/uvicorn service:app --host ${OCR_BIND} --port 8091 --workers 1 --no-access-log
+Restart=on-failure
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=1100M
+
+[Install]
+WantedBy=multi-user.target

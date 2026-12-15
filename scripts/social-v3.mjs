@@ -36,6 +36,10 @@ await call('/recitations/'+record+'/complete','POST',{ratings:['MASTERED']},auth
 const post = {id:id(),kind:'RECITATION',recordId:record,text:'公开交流成果',tags:['测试'],images:[],course,resultCard:'练习成果'}
 const resource = '/posts/'+post.id
 await call('/posts','POST',post,author)
+await call(resource+'/visibility','PUT',{visibility:'PRIVATE'},author)
+await call(resource,'GET',undefined,peer,404)
+assert.equal((await call(resource,'GET',undefined,author)).visibility,'PRIVATE')
+await call(resource+'/visibility','PUT',{visibility:'PUBLIC'},author)
 const filtered = await call('/posts?course='+encodeURIComponent(course),'GET',undefined,peer)
 assert.equal(filtered.length,1)
 assert.equal(filtered[0].resultCard,'练习成果')
@@ -76,7 +80,8 @@ await call('/admin/reports/'+report.id+'/resolve','PUT',resolution,admin)
 const moderated=await call(resource,'GET',undefined,peer)
 assert.ok(!moderated.comments.some(item=>item.id===comment.id))
 assert.equal(moderated.comments.find(item=>item.id===reply.id).replyAuthor,null)
-assert.ok((await call('/notices','GET',undefined,author)).some(item=>item.kind==='REPORT_RESULT'))
+assert.ok((await call('/notices','GET',undefined,author)).some(item=>item.kind==='REPORT_RESULT'&&item.body.includes(resolution.reason)))
+assert.ok((await call('/notices','GET',undefined,peer)).some(item=>item.kind==='MODERATION'&&item.body===resolution.reason))
 
 const announcement={id:id(),title:'班级学习提醒',body:'复习时可以与同学交流。'}
 await call('/admin/announcements','POST',announcement,admin)

@@ -77,7 +77,7 @@ public class ApiSupport {
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
-    ResponseEntity<?> upload() { return problem(new ApiProblem(413, "UPLOAD_TOO_LARGE", "图片不得超过 5 MB")); }
+    ResponseEntity<?> upload() { return problem(new ApiProblem(413, "UPLOAD_TOO_LARGE", "文件过大，请检查上传大小限制")); }
 
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
         org.springframework.web.bind.ServletRequestBindingException.class,
@@ -98,7 +98,10 @@ public class ApiSupport {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<?> unexpected(Exception e) {
-        log.error("Request failed", e);
+        var attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        var request = attrs == null ? null : attrs.getRequest();
+        log.error("Request failed requestId={} method={} path={}", requestId(),
+            request == null ? "-" : request.getMethod(), request == null ? "-" : request.getRequestURI(), e);
         return problem(new ApiProblem(500, "INTERNAL_ERROR", "服务暂时不可用"));
     }
 }

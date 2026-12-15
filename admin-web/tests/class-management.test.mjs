@@ -18,6 +18,7 @@ function setup(file, responses = {}, role = 'ADMIN', disabled = false) {
     ...icons, Map, Set, computed, ref, reactive, watch, onMounted() {}, onBeforeUnmount() {},
     defineProps: () => ({ view: 'class', classId: 'c1', className: '一班', disabled }), defineEmits: () => () => {},
     session, currentClassDisabled: computed(() => session.classes[0].status === 'DISABLED'),
+    createRequestGeneration: () => { let current = 0; return { next: () => ++current, isCurrent: generation => generation === current, invalidate: () => ++current } },
     api: async (path, method, data) => { calls.push({ path, method, data }); const value = responses[path]; if (value instanceof Error) throw value; return value ?? [] },
     loadClasses: async () => {}, newId: () => 'new', message: e => e.message,
     setTimeout: () => 1, clearTimeout() {}, URLSearchParams,

@@ -125,15 +125,35 @@ jobs:
             student-web/package-lock.json
             admin-web/package-lock.json
       - run: mvn -B -ntp -f server/pom.xml package -DskipTests
+      - name: Validate clean Flyway migration on MySQL 8
+        shell: pwsh
+        env:
+          MYSQL_PWD: ci-root-only
+        run: ./scripts/test-migrations.ps1 -Port 3306 -User root
       - name: Generate isolated database encryption key
         shell: bash
         run: printf 'AI_BYOK_MASTER_KEY=%s\n' "$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ocr/requirements.txt
+      - name: Start private bilingual OCR for image lifecycle tests
+        run: |
+          python -m pip install -r ocr/requirements-test.txt
+          python ocr/test_courseware.py
+          export OCR_TOKEN=$(openssl rand -hex 32)
+          echo "::add-mask::$OCR_TOKEN"
+          echo "OCR_TOKEN=$OCR_TOKEN" >> "$GITHUB_ENV"
+          echo "OCR_URL=http://127.0.0.1:8091/v1/recognize" >> "$GITHUB_ENV"
+          python -m uvicorn service:app --app-dir ocr --host 127.0.0.1 --port 8091 --no-access-log > "$RUNNER_TEMP/ocr.log" 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8091/health
       - name: Start isolated API
         shell: bash
         run: |
           java -jar server/target/zhishi-server-*.jar > "$RUNNER_TEMP/api.log" 2>&1 &
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8080/api/v1/health; then exit 0; fi
+            if curl --fail --silent http://127.0.0.1:8080/api/v1/ready; then exit 0; fi
             sleep 1
           done
           cat "$RUNNER_TEMP/api.log"
@@ -169,7 +189,10 @@ jobs:
       - run: node scripts/test-regression.mjs
       - run: node scripts/test-image-lifecycle.mjs
       - run: npm --prefix student-web ci && npm --prefix admin-web ci
+      - run: node scripts/test-api-contract.mjs
+      - run: npm --prefix admin-web test
       - run: node scripts/test-web-keepalive.mjs
+      - run: node scripts/test-session-monitor.mjs
       - run: node scripts/test-courseware-parser.mjs
       - run: node scripts/test-dev-launcher.mjs
       - run: node scripts/test-phase1-workbench.mjs
@@ -181,6 +204,8 @@ jobs:
         working-directory: student-web
       - run: npm run test:e2e -- --project=Chrome
         working-directory: student-web
+      - name: Verify real account password and session lifecycle
+        run: node scripts/test-account-sessions.mjs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

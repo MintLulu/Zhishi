@@ -24,9 +24,15 @@ async function api(path, { method = 'GET', body, token, status = 200 } = {}) {
 }
 
 async function student(code) {
-  const auth = await api('/auth/register', {
+  const account = 'contract-' + crypto.randomUUID();
+  const password = 'ci-only-Password7!';
+  await api('/auth/register', {
     method: 'POST', status: 201,
-    body: { account: 'contract-' + crypto.randomUUID(), displayName: 'Contract Test', password: 'ci-only-Password7!' }
+    body: { account, displayName: 'Contract Test', password }
+  });
+  const auth = await api('/auth/login', {
+    method: 'POST', status: 200,
+    body: { account, password }
   });
   const membership = await api('/classes/join', {
     method: 'POST', token: auth.accessToken, body: { joinCode: code }

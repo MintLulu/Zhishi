@@ -1,5 +1,5 @@
 import { expect,test } from '@playwright/test'
-import { joinClass, registerAndLogin } from './fixtures'
+import { expandReviewGroups, joinClass, openReviewActions, registerAndLogin } from './fixtures'
 
 test('移动端 · V3 知识库到复述和复习',async ({page})=>{
   const unique=Math.random().toString(36).slice(2,9)
@@ -85,7 +85,9 @@ test('移动端 · V3 知识库到复述和复习',async ({page})=>{
   await page.getByRole('button',{name:'导出复述'}).click()
   await expect((await downloaded).suggestedFilename()).toMatch(/-复述\.md$/)
   await page.getByRole('link',{name:'查看复习计划'}).click()
+  await expandReviewGroups(page)
   const point=page.locator('.review-row').filter({has:page.getByRole('heading',{name:'新版栈顶操作解释',exact:true})})
+  await openReviewActions(point)
   await point.getByRole('button',{name:'复习设置'}).click()
   await page.getByRole('dialog',{name:'复习设置'}).getByRole('combobox').selectOption('HIGH')
   await page.getByLabel('复习周期（天）').fill('2, 5, 10')

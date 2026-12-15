@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Activity, AlertCircle, ArrowRight, Award, BookOpen, CalendarCheck, Clock3, Flame, ListChecks } from 'lucide-vue-next'
-import { api, message, session, type Page } from '../api'
+import { dateLabel, api, message, session, type Page } from '../api'
 import type { LearningActivity, Review } from '../types'
 import type { Plan } from '../workspace'
 import { preferences } from '../workspace'
@@ -10,6 +10,21 @@ import LearningTrend from '../components/LearningTrend.vue'
 
 type WeakPoint = { knowledgePointId: string; pointText: string; materialTitle: string; latestResult: string; lastRecitationId: string }
 
+const historyRows=ref<{id:string;kind:'recitation'|'study'|'review'|'post';label:string;happened:string}[]>([])
+const historyPage=ref(0)
+const historyBusy=ref(false)
+const historyError=ref('')
+const labels={recitation:'复述',study:'自习',review:'复习',post:'本班分享'}
+const results:Record<string,string>={HINT:'提示模式',CHALLENGE:'挑战模式',MASTERED:'掌握',UNSURE:'存疑',MISSED:'遗漏'}
+async function historyPageLoad(page:number) {
+  historyBusy.value=true
+  historyError.value=''
+  try {
+    historyRows.value=await api('/settings/history?page='+page)
+    historyPage.value=page
+  } catch(e){historyError.value=message(e)}
+  finally{historyBusy.value=false}
+}
 const series = ref<LearningActivity>()
 const quarter = ref<LearningActivity>()
 const plan = ref<Plan>()
@@ -61,7 +76,7 @@ const courseTotal = computed(() => courses.value.reduce((sum, course) => sum + c
 const heat = computed(() => quarter.value?.days.map(day => ({ ...day, size: day.recitations + day.reviews + Math.floor(day.focusMs / 300000) + (day.focusMs > 0 ? 1 : 0) })) || [])
 const streaks = computed(() => computeStreaks(quarter.value?.days || []))
 const materialMastery = computed(() => summarizeMaterialMastery(reviews.value))
-const overallMastered = computed(() => reviews.value.filter(item => item.state === 'MASTERED').length)
+const overallMastered = computed(() => reviews.value.filter(item => item.rating === 'MASTERED').length)
 const overallRate = computed(() => reviews.value.length ? Math.round((overallMastered.value / reviews.value.length) * 100) : 0)
 const activityDay = ref('')
 const activeHeat = computed(() => heat.value.find(day => day.day === activityDay.value))
@@ -78,6 +93,17 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <p v-if="loading && !series" class="panel empty">正在统计学习记录…</p>
   <template v-if="series">
+    <section class="panel">
+      <div class="section-head"><h2>学习历史</h2><button class="link" :disabled="historyBusy" @click="historyPageLoad(1)">{{historyBusy?'正在加载…':historyPage?'刷新':'查看记录'}}</button></div>
+      <p v-if="historyError" class="error">{{historyError}}</p>
+      <p v-if="historyPage && !historyRows.length" class="muted">还没有学习记录</p>
+      <a v-for="row in historyRows.slice(0,20)" :key="row.kind+row.id" class="progress-row"
+         :href="({recitation:'#recite?record='+row.id,study:'#focus?record='+row.id,review:'#review',post:'#circle?post='+row.id})[row.kind]">
+        <span>{{labels[row.kind]}} · {{results[row.label]||row.label}}</span><small>{{dateLabel(row.happened)}}</small>
+      </a>
+      <button v-if="historyPage>1" class="link" :disabled="historyBusy" @click="historyPageLoad(historyPage-1)">上一页</button>
+      <button v-if="historyRows.length>20" class="link" :disabled="historyBusy" @click="historyPageLoad(historyPage+1)">下一页</button>
+    </section>
     <div class="quick-grid metric-grid">
       <div class="quick-card"><Clock3 :size="20" /><strong>{{ Math.floor(total('focusMs') / 60000) }}</strong><small>确认自习分钟</small></div>
       <div class="quick-card"><BookOpen :size="20" /><strong>{{ total('recitations') }}</strong><small>完成复述</small></div>
@@ -91,16 +117,16 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
         <div class="streak-metrics">
           <div><strong>{{ streaks.current }}</strong><small>当前连续天数</small></div>
           <div><strong>{{ streaks.longest }}</strong><small>历史最长连击</small></div>
-          <div><strong>{{ overallRate }}%</strong><small>复习点巩固率</small></div>
+          <div><strong>{{ overallRate }}%</strong><small>最近评估掌握率</small></div>
         </div>
       </section>
       <section class="panel mastery-ring-card">
         <div class="mastery-ring" :style="{ '--rate': overallRate + '%' }">
-          <div><strong>{{ overallRate }}%</strong><small>已巩固</small></div>
+          <div><strong>{{ overallRate }}%</strong><small>已掌握</small></div>
         </div>
         <div class="mastery-copy">
           <h3>知识点掌握健康度</h3>
-          <p class="muted">已跟踪 {{ reviews.length }} 个复习知识点，其中 {{ overallMastered }} 个已巩固，{{ reviews.length - overallMastered }} 个待继续强化。</p>
+          <p class="muted">已跟踪 {{ reviews.length }} 个复习知识点，其中 {{ overallMastered }} 个已掌握，{{ reviews.length - overallMastered }} 个待继续强化。</p>
           <a href="#review" class="link">前往复习中心 <ArrowRight :size="15" /></a>
         </div>
       </section>
@@ -124,7 +150,7 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
             <span class="pill" :class="row.rate >= 80 ? 'cyan' : row.rate >= 50 ? 'blue' : 'amber'">{{ row.rate }}%</span>
           </div>
           <div class="mastery-bar" aria-hidden="true"><i :style="{ width: row.rate + '%' }"></i></div>
-          <small class="muted">已巩固 {{ row.mastered }} / {{ row.total }}<template v-if="row.dueNow"> · 到期 {{ row.dueNow }} 项</template></small>
+          <small class="muted">已掌握 {{ row.mastered }} / {{ row.total }}<template v-if="row.dueNow"> · 到期 {{ row.dueNow }} 项</template></small>
         </div>
       </section>
 

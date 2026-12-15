@@ -70,7 +70,7 @@ class GlobalMaterialsTest {
         assertTrue(second.get("message").toString().contains("已删除"));
         assertFalse((Boolean)third.get("success"));
         verify(db).run(startsWith("UPDATE material SET state='DELETED'"),eq("00000000-0000-0000-0000-000000000001"));
-        verify(db).run(contains("INSERT INTO audit"),eq("admin-1"),eq("MATERIAL_DELETE"),eq("00000000-0000-0000-0000-000000000001"),eq("清理重复材料"),eq("00000000-0000-0000-0000-000000000010"),eq("SUCCESS"));
+        verify(db).run(contains("INSERT INTO audit"),eq("admin-1"),eq("MATERIAL_DELETE"),eq("MATERIAL"),eq("00000000-0000-0000-0000-000000000001"),eq("清理重复材料"),eq("00000000-0000-0000-0000-000000000010"),eq("SUCCESS"));
     }
 
     @Test void batchDeleteRequiresAndAuditsTheSubmittedReason() {
@@ -81,7 +81,7 @@ class GlobalMaterialsTest {
             "sourceType","TEACHER_CLASS","state","ACTIVE"));
         when(db.run(startsWith("UPDATE material SET state='DELETED'"),eq(id))).thenReturn(1);
         controller.batchDelete(Map.of("ids",List.of(id),"reason","按要求清理"));
-        verify(db).run(contains("INSERT INTO audit"),eq("admin-1"),eq("MATERIAL_DELETE"),eq(id),
+        verify(db).run(contains("INSERT INTO audit"),eq("admin-1"),eq("MATERIAL_DELETE"),eq("MATERIAL"),eq(id),
             eq("按要求清理"),eq("00000000-0000-0000-0000-000000000010"),eq("SUCCESS"));
     }
 

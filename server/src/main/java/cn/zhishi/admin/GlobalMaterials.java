@@ -63,16 +63,18 @@ public class GlobalMaterials {
     @ResponseStatus(HttpStatus.OK)
     public Map<String,Object> batchDelete(@RequestBody Map<String,Object> input) {
         requireAdmin();
-        if (!(input.get("ids") instanceof List<?> submitted) || submitted.size()>100)
-            throw bad("材料列表数量无效");
+        if (!(input.get("ids") instanceof List<?> submitted) || submitted.isEmpty() || submitted.size()>100)
+            throw bad("材料列表数量须在 1 至 100 之间");
         String reason=str(input,"reason",500,true);
         var results=new ArrayList<Map<String,Object>>();
+        var seen=new HashSet<String>();
         for (Object item:submitted) {
             String submittedId=item instanceof String id?id:"";
             String id;
             try {
                 if (!(item instanceof String)) throw bad("材料 ID 列表无效");
                 id=identifier(submittedId,"id");
+                if (!seen.add(id)) throw conflict("材料 ID 重复");
             } catch (ApiProblem problem) {
                 auditFailureSeparately(null,reason);
                 results.add(result(submittedId,false,problem.getMessage()));
@@ -122,14 +124,15 @@ public class GlobalMaterials {
     private void auditFailureSeparately(String id,String reason) {
         try {
             transactions.execute(status->{audit(id,null,reason,"FAILED"); return null;});
-        } catch (RuntimeException ignored) {
-            // Keep the per-item result even if the audit store is temporarily unavailable.
+        } catch (RuntimeException error) {
+            // An unlogged failure must abort the batch rather than look like a safe result.
+            throw error;
         }
     }
 
     private void audit(String id,String classId,String reason,String result) {
-        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,?)",
-            current().id(),"MATERIAL_DELETE",id,reason,classId,result);
+        db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,?,?,?,?,?)",
+            current().id(),"MATERIAL_DELETE","MATERIAL",id,reason,classId,result);
     }
 
     private Map<String,Object> result(String id,boolean success,String message) {

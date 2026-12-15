@@ -19,7 +19,7 @@ test('移动端 · V3 学习计划、报告和主题保存',async({page})=>{
   await page.getByRole('button',{name:'完成 周末复述练习',exact:true}).click()
   await nav.getByRole('link',{name:'个人中心',exact:true}).click()
   await page.getByRole('button',{name:'账号设置',exact:true}).click()
-  await page.locator('details.settings-more').filter({hasText:'学习偏好'}).locator('summary').click()
+  await page.getByRole('button',{name:/学习偏好/}).click()
   await page.getByLabel('主题',{exact:true}).selectOption('DARK')
   await page.getByRole('button',{name:'保存偏好'}).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')

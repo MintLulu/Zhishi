@@ -1,9 +1,12 @@
 package cn.zhishi.account;
 
+import static cn.zhishi.common.ApiSupport.validation;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.util.HexFormat;
+import java.util.Locale;
 
 public final class Tokens {
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -25,6 +28,16 @@ public final class Tokens {
     }
 
     public static String accountNorm(String account) {
-        return account == null ? "" : account.strip().toLowerCase();
+        if (account == null) return "";
+        return Normalizer.normalize(account, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
+    }
+
+    public static String requireAccount(String account) {
+        String normalized = accountNorm(account);
+        if (normalized.isEmpty()) throw validation("account", "不能为空");
+        if (normalized.codePoints().anyMatch(cp -> cp < 0x20 || Character.isISOControl(cp) || cp == 0x7F)) {
+            throw validation("account", "不能包含控制字符");
+        }
+        return normalized;
     }
 }

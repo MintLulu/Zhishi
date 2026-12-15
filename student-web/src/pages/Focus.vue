@@ -23,7 +23,7 @@ const minutes=ref(preferences.focusGoal)
 const timerKind=ref<NonNullable<Study['timerKind']>>('COUNTDOWN')
 const breaks=ref(5)
 const rounds=ref(4)
-const query = new URLSearchParams(props.route.split('?')[1])
+let query = new URLSearchParams(props.route.split('?')[1])
 const course=ref('')
 const objective=ref('')
 const studyMaterials=ref<Material[]>([])
@@ -59,7 +59,7 @@ let unmounted = false
 let queuedInterruption = ''
 let admitting = false
 let operation: Promise<void> | undefined
-let creation: { id:string;mode:Study['mode'];goal:number;timerKind:string;courseLabel:string;objective:string;breakMinutes:number;rounds:number;taskId:string } | undefined
+let creation: { materialId?:string;id:string;mode:Study['mode'];goal:number;timerKind:string;courseLabel:string;objective:string;breakMinutes:number;rounds:number;taskId:string } | undefined
 const running = computed(() => item.value?.state === 'RUNNING' && !localInterrupted.value)
 const visibleState = computed(() => localInterrupted.value && item.value?.state === 'RUNNING' ? 'INTERRUPTED' : item.value?.state || '')
 const kind=computed(()=>item.value?.timerKind||timerKind.value)
@@ -108,15 +108,24 @@ async function act(work:()=>Promise<void>) {
   catch(e) { error.value=message(e) }
   finally { busy.value=false }
 }
-async function start() {
-  // 专注模式在用户点击“开始自习”的手势内请求全屏，避免异步请求后失去授权。
-  if (mode.value==='FOCUS' && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-    void document.documentElement.requestFullscreen().catch(()=>{})
+watch(()=>props.route,route=>{
+  query=new URLSearchParams(route.split('?')[1])
+  if(item.value && item.value.state!=='ENDED') {
+    if(query.has('task')) feedback.value='已有自习进行中，请先结束后再开始新任务。'
+    return
   }
+  item.value=undefined
+  linkedMaterialId.value=query.get('material')||''
+  applyMaterialTarget()
+  if(query.has('record')) void load()
+})
+watch(running,value=>{studyFloater.running=value},{flush:'sync'})
+async function start() {
+  if(mode.value==='FOCUS' && !document.fullscreenElement) void fullscreen()
   await act(async()=>{
     ended.value=undefined
     feedback.value=''
-    const request={mode:mode.value,goal:minutes.value,timerKind:timerKind.value,courseLabel:course.value,
+    const request={materialId:linkedMaterialId.value||undefined,mode:mode.value,goal:minutes.value,timerKind:timerKind.value,courseLabel:course.value,
       objective:objective.value,breakMinutes:breaks.value,rounds:rounds.value,taskId:query.get('task')||''}
     if(creation && Object.entries(request).some(([key,value])=>creation?.[key as keyof typeof request]!==value)) {
       await load()
@@ -133,7 +142,7 @@ async function start() {
       set(next)
       creation=undefined
       summary.value=''
-      localInterrupted.value=!!queuedInterruption || (document.hidden && next.mode==='FOCUS') || !navigator.onLine
+      localInterrupted.value=!!queuedInterruption || document.hidden || !navigator.onLine
     } finally { admitting=false }
     if(localInterrupted.value) {
       const reason=queuedInterruption || '开场时页面不可见或连接中断'
@@ -155,7 +164,7 @@ async function send(action:string,reason='') {
       if (!unmounted) {
         set(next)
         if (action==='RESUME') {
-          if(!queuedInterruption && ((document.hidden && next.mode==='FOCUS') || !navigator.onLine)) queuedInterruption='恢复时页面不可见或连接中断'
+          if(!queuedInterruption && (document.hidden || !navigator.onLine)) queuedInterruption='恢复时页面不可见或连接中断'
           localInterrupted.value=!!queuedInterruption
         }
         if (next.state==='ENDED') {
@@ -196,13 +205,9 @@ async function interrupt(reason:string) {
   if(operation) { queuedInterruption=reason; return }
   try { await send('INTERRUPT',reason) } catch { /* last confirmation remains authoritative */ }
 }
-function visibility() {
-  // 需求 5.5/3.4：普通模式和专注模式进入后台都必须暂停，后台时间不计入有效时长。
-  if(document.hidden && item.value?.state==='RUNNING') void interrupt('页面切至后台')
-}
+function visibility() { if(document.hidden && item.value?.state==='RUNNING') void interrupt('页面切至后台') }
 function fullscreenChange() {
-  // 强制退出全屏时保留会话并暂停；结束计时主动退出全屏时不触发。
-  if(!unmounted && !document.fullscreenElement && item.value?.mode==='FOCUS' && item.value.state==='RUNNING') void interrupt('退出全屏')
+  if (!unmounted && !document.fullscreenElement && item.value?.mode==='FOCUS' && item.value.state==='RUNNING') void interrupt('退出全屏')
 }
 function offline() { void interrupt('网络连接断开') }
 function pageHide() {
@@ -224,7 +229,10 @@ async function control(action:string) {
         interruptedNow = true
       }
     }
-    if(action==='RESUME') queuedInterruption=''
+    if(action==='RESUME') {
+      if(stage.value && !document.fullscreenElement) await fullscreen()
+      queuedInterruption=''
+    }
     if (item.value?.state!=='ENDED' && !(interruptedNow && action==='PAUSE')) await send(action)
     else endDialog.value=false
   })
@@ -376,18 +384,18 @@ onMounted(()=>{
   },150)
   window.addEventListener('hashchange',syncHash)
   document.addEventListener('visibilitychange',visibility)
-  document.addEventListener('fullscreenchange',fullscreenChange)
   window.addEventListener('offline',offline)
   window.addEventListener('pagehide',pageHide)
+  document.addEventListener('fullscreenchange',fullscreenChange)
 })
 onBeforeUnmount(()=>{
-  pageHide(); unmounted=true; emit('minimal',false); studyFloater.visible=false
+  studyFloater.running=false; pageHide(); unmounted=true; emit('minimal',false); studyFloater.visible=false
   if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
   clearTimeout(heartbeat); clearInterval(animation)
   document.removeEventListener('visibilitychange',visibility)
-  document.removeEventListener('fullscreenchange',fullscreenChange)
   window.removeEventListener('hashchange',syncHash)
   window.removeEventListener('offline',offline); window.removeEventListener('pagehide',pageHide)
+  document.removeEventListener('fullscreenchange',fullscreenChange)
   stopNoise()
   if(audio)void audio.close().catch(()=>{})
 })

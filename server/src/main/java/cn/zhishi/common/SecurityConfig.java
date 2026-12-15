@@ -55,8 +55,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(rules->rules
                 .requestMatchers(HttpMethod.GET,"/api/v1/health").permitAll()
                 .requestMatchers(HttpMethod.HEAD,"/api/v1/health").permitAll()
-                .requestMatchers(HttpMethod.POST,"/api/v1/auth/register","/api/v1/auth/login","/api/v1/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/auth/register","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/password-setup").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("TEACHER","ADMIN")
+                .requestMatchers(HttpMethod.DELETE,"/api/v1/settings/sessions").authenticated()
                 .requestMatchers(HttpMethod.POST,"/api/v1/images").hasRole("STUDENT")
                 .requestMatchers("/api/v1/recitations","/api/v1/recitations/**","/api/v1/weak-points","/api/v1/studies","/api/v1/studies/**",
                     "/api/v1/posts/**","/api/v1/library/**","/api/v1/learning-plan/**","/api/v1/reviews/**",
@@ -79,8 +80,9 @@ public class SecurityConfig {
                                 new UsernamePasswordAuthenticationToken(user,null,
                                     List.of(new SimpleGrantedAuthority("ROLE_"+user.role())))));
                     }
+                    String path=RequestPaths.withinContext(req);
                     boolean mustChange=current.map(user->user.mustChangePassword()).orElse(false)
-                        && !PASSWORD_CHANGE_ALLOWED.contains(req.getMethod()+" "+req.getRequestURI());
+                        && !PASSWORD_CHANGE_ALLOWED.contains(req.getMethod()+" "+path);
                     if (mustChange) {
                         write(json,res,403,"PASSWORD_CHANGE_REQUIRED","密码已被重置，请先设置新密码");
                         return;

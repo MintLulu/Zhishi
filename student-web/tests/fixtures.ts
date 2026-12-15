@@ -1,4 +1,5 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { calendarDateIso } from '../../packages/web-api/analytics'
 
 type TokenPair = { accessToken: string }
 type Class = { id: string; name: string }
@@ -29,7 +30,7 @@ export async function joinClass(page: Page) {
 }
 /** 学生 Web 注册后不自动登录：先断言回登录页提示，再用同一密码登录。 */
 export async function registerAndLogin(page: Page, account: string, password: string, nickname = '验收学习者') {
-  await page.getByRole('tab', {name: '注册'}).click()
+  await page.getByRole('button', {name: '没有账号，去注册'}).click()
   await page.getByLabel('昵称').fill(nickname)
   await page.getByLabel('账号', {exact: true}).fill(account)
   await page.getByLabel('密码', {exact: true}).fill(password)
@@ -108,8 +109,7 @@ export async function adminExitClass(page: Page) {
   await page.getByRole('button',{name:'返回平台管理'}).click()
   await expect(page.getByRole('heading',{name:'班级管理'}).first()).toBeVisible()
 }
-export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {
-  return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
+export function createMaterial(request: APIRequestContext, scope: Scope, options: {title: string; course: string; points?: string[]; teacher?: boolean}) {  return api<{id:string; currentVersionId:string}>(request, '/materials', 'POST', {
     classId: scope.classId, sourceType: options.teacher ? 'TEACHER_CLASS' : 'STUDENT_PERSONAL',
     visibility: options.teacher ? 'CLASS' : 'OWNER_AND_TEACHERS', title: options.title,
     course: options.course, content:'班级验收材料正文', parseMode:'MANUAL', points: options.points || ['知识点定义'],
@@ -121,4 +121,35 @@ export async function completeRecitation(request: APIRequestContext, headers: Sc
   await api(request, '/recitations/'+id+'/assessments', 'PUT', {items:points.map(point=>({knowledgePointId:point.id,result:'MASTERED'}))}, headers)
   await api(request, '/recitations/'+id+'/complete', 'POST', undefined, headers)
   return id
+}
+
+/** 展开复习中心按材料折叠的分组（只有一个分组时界面会自动展开）。 */
+export async function expandReviewGroups(page: Page) {
+  const groups = page.locator('details.review-group')
+  for (let index = 0; index < await groups.count(); index++) {
+    const group = groups.nth(index)
+    if (!await group.evaluate(element => (element as HTMLDetailsElement).open))
+      await group.locator('summary').first().click()
+  }
+}
+
+/** 打开复习任务行的「更多」菜单，供随后点击查看历史、卡壳档案等次级操作。 */
+export async function openReviewActions(row: Locator) {
+  const more = row.locator('details.row-more')
+  if (!await more.evaluate(element => (element as HTMLDetailsElement).open))
+    await more.locator('summary').click()
+}
+
+/**
+ * 应用日历口径的“今天”（yyyy-mm-dd）。
+ * 前端与后端统一使用 APP_CALENDAR_ZONE（Asia/Shanghai）判定复习是否到期，
+ * 这里必须复用同一口径，否则在 UTC 机器上（CI 16:00-24:00 UTC）会比应用少一天。
+ */
+export function todayIso() {
+  return calendarDateIso()
+}
+
+/** 应用日历口径的今天 + days 天。 */
+export function dayOffsetIso(days: number) {
+  return calendarDateIso(new Date(Date.now() + days * 86400000))
 }
