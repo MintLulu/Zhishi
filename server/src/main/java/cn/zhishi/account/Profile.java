@@ -35,8 +35,7 @@ public class Profile {
     public Map<String,Object> update(@RequestBody Map<String,Object> input) {
         String field=input.containsKey("displayName")?"displayName":"name";
         String name=str(input,field,80,true);
-        if ("ADMIN".equals(current().role()) && !"超级管理员".equals(name))
-            throw cn.zhishi.common.ApiSupport.forbidden("超级管理员昵称不可修改");
+        DisplayNames.require(name, current().role());
         db.run("UPDATE app_user SET display_name=? WHERE id=?",name,current().id());
         return get();
     }

@@ -2,7 +2,7 @@ import { reactive } from 'vue'
 import { createClient, initialState, RequestError } from '../../packages/web-api'
 import type { AiProtocol, AiSettings } from '../../packages/web-api'
 import { sealAiSettings } from '../../packages/web-api/ai-envelope'
-export { RequestError, dateLabel, message, newId } from '../../packages/web-api'
+export { RequestError, createRequestGeneration, dateLabel, message, newId } from '../../packages/web-api'
 export type { AiProtocol, AiSettings, Classroom, Membership, Page, Session, User, UserProfile } from '../../packages/web-api'
 
 const key = 'zhishi.student'

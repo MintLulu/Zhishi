@@ -39,7 +39,7 @@ public class Notices {
         var rows=db.list("SELECT v.*,r.notice_id IS NOT NULL AS readFlag FROM ("+VISIBLE+"""
             ) v LEFT JOIN notice_reads r ON r.notice_id=v.id AND r.user_id=?
             ORDER BY v.created DESC,v.id DESC LIMIT 100
-            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().id());
+            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),viewer().id());
         for (var row : rows) {
             Object flag=row.remove("readFlag");
             row.put("read",flag instanceof Number number ? number.intValue()!=0 : Boolean.TRUE.equals(flag));
@@ -50,7 +50,7 @@ public class Notices {
     @PutMapping("/{id}/read") @Transactional
     public Object read(@PathVariable String id) {
         db.row("SELECT v.id FROM ("+VISIBLE+") v WHERE v.id=?",
-            viewer().id(),viewer().cohort(),viewer().cohort(),id);
+            viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),id);
         String account=viewer().id();
         db.run("""
             INSERT INTO notice_reads(user_id,notice_id) VALUES(?,?)
@@ -65,8 +65,18 @@ public class Notices {
             uuid(),recipient,reply?"REPLY":"COMMENT",post,comment);
     }
 
-    public void report(String recipient,String report) {
-        db.run("INSERT INTO notices(id,recipient_id,kind,report_id,title,body) VALUES(?,?,'REPORT_RESULT',?,'','')",
-            uuid(),recipient,report);
+    public void report(String recipient,String report,String reason) {
+        if (recipient == null || recipient.isBlank()) return;
+        db.run("""
+            INSERT INTO notices(id,recipient_id,kind,report_id,title,body) VALUES(?,?,'REPORT_RESULT',?,'举报处理结果',?)
+            ON DUPLICATE KEY UPDATE body=VALUES(body),title=VALUES(title)
+            """,uuid(),recipient,report,reason);
+    }
+
+    public void moderation(String recipient,String post,String comment,String reason) {
+        if (recipient == null || recipient.isBlank() || viewer().id().equals(recipient)) return;
+        String title = comment == null ? "你的成果已被下架" : "你的评论已被下架";
+        db.run("INSERT INTO notices(id,recipient_id,kind,post_id,comment_id,title,body) VALUES(?,?,'MODERATION',?,?,?,?)",
+            uuid(),recipient,post,comment,title,reason == null ? "" : reason);
     }
 }

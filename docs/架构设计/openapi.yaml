@@ -79,12 +79,32 @@ paths:
           type: string
           maxLength: 128
         description: 可选请求标识；响应回传，服务端校验格式。
+  /ready:
+    get:
+      tags: [HealthController]
+      security: []
+      summary: 服务就绪检查
+      responses:
+        '200':
+          description: API 已连接数据库并可接受请求
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ready]
+        '503':
+          description: 数据库或迁移尚未就绪
+      operationId: getready
   /auth/register:
     post:
       tags:
       - AuthController
       security: []
-      summary: 学生注册
+      summary: 学生注册（注册成功后需单独登录）
       requestBody:
         required: true
         content:
@@ -110,7 +130,7 @@ paths:
                   format: password
       responses:
         '201':
-          description: 请求成功。data 结构如下。
+          description: 请求成功。data 结构如下；注册成功后需使用账号密码单独登录。
           headers:
             X-Request-Id:
               schema:
@@ -128,7 +148,7 @@ paths:
                   message:
                     type: string
                   data:
-                    $ref: '#/components/schemas/TokenPair'
+                    $ref: '#/components/schemas/RegistrationAccepted'
                   requestId:
                     type: string
                 required:
@@ -698,6 +718,13 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+      - name: scope
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [PERSONAL, CLASS]
+        description: PERSONAL 查询本人材料；CLASS 查询所选班级材料。
       - name: classId
         in: query
         required: false
@@ -708,6 +735,7 @@ paths:
         required: false
         schema:
           type: string
+          enum: [STUDENT_PERSONAL, TEACHER_CLASS]
       - name: archived
         in: query
         required: false
@@ -725,14 +753,14 @@ paths:
         required: false
         schema:
           type: integer
-          minimum: 0
+          minimum: 1
           default: 1
       - name: size
         in: query
         required: false
         schema:
           type: integer
-          minimum: 0
+          minimum: 1
           default: 20
       responses:
         '200':
@@ -838,9 +866,18 @@ paths:
                   items:
                     type: string
                     maxLength: 500
+                courseId:
+                  type: string
+                  format: uuid
+                  description: 选择已有启用课程时使用；与 courseName 互斥。
+                courseName:
+                  type: string
+                  maxLength: 120
+                  description: 明确创建新课程时使用；与 courseId 互斥。
                 course:
                   type: string
                   maxLength: 80
+                  description: 旧客户端兼容字段，新的客户端应使用 courseId 或 courseName。
               required:
               - title
               - content
@@ -1084,9 +1121,16 @@ paths:
                   items:
                     type: string
                     maxLength: 500
+                courseId:
+                  type: string
+                  format: uuid
+                courseName:
+                  type: string
+                  maxLength: 120
                 course:
                   type: string
                   maxLength: 80
+                  description: 旧客户端兼容字段。
                 expectedVersionId: *id001
               required:
               - title
@@ -3219,6 +3263,146 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /admin/admins:
+    get:
+      tags: [Admin]
+      summary: 查询教师与管理员账号
+      operationId: getadmin_admins
+      responses:
+        '200': {description: 账号列表及已分配班级。}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    post:
+      tags: [Admin]
+      summary: 创建教师账号
+      operationId: postadmin_admins
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account, displayName]
+              properties:
+                account: {type: string, maxLength: 254}
+                displayName: {type: string, maxLength: 80}
+                classIds:
+                  type: array
+                  items: *id001
+      responses:
+        '201': {description: 创建成功并返回一次性设置口令。}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /admin/admins/{id}:
+    put:
+      tags: [Admin]
+      summary: 更新教师账号状态或昵称
+      operationId: putadmin_admins_id
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: {type: string, maxLength: 80}
+                enabled: {type: boolean}
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: 更新成功。}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    delete:
+      tags: [Admin]
+      summary: 逻辑删除教师账号
+      operationId: deleteadmin_admins_id
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      - {name: reason, in: query, required: false, schema: {type: string, maxLength: 500}}
+      responses:
+        '200': {description: 删除成功。}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /admin/admins/{id}/password:
+    put:
+      tags: [Admin]
+      summary: 重置教师密码
+      operationId: putadmin_admins_id_password
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      responses:
+        '200': {description: 返回一次性设置口令。}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /admin/admins/{id}/classes:
+    put:
+      tags: [Admin]
+      summary: 分配教师可管理班级
+      operationId: putadmin_admins_id_classes
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [classIds]
+              properties:
+                classIds:
+                  type: array
+                  items: *id001
+      responses:
+        '200': {description: 分配成功。}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /admin/global/materials:
+    get:
+      tags: [Admin]
+      summary: 查询全局班级材料
+      operationId: getadmin_global_materials
+      parameters:
+      - {name: classId, in: query, required: false, schema: *id001}
+      - {name: courseNo, in: query, required: false, schema: {type: string, maxLength: 40}}
+      - {name: name, in: query, required: false, schema: {type: string, maxLength: 160}}
+      responses:
+        '200': {description: 全局班级材料列表。}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /admin/global/materials/batch-delete:
+    post:
+      tags: [Admin]
+      summary: 批量删除全局班级材料
+      operationId: postadmin_global_materials_batch_delete
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, reason]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: *id001
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: 逐项删除结果。}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
   /admin/classes:
     get:
       tags:
@@ -3286,6 +3470,80 @@ paths:
         required: false
         schema: *id001
         description: 班级作用域；未提供时使用首个授权班级，服务端重新校验。
+  /admin/classes/{classId}:
+    put:
+      tags: [Admin]
+      summary: 更新班级或重置入班码
+      operationId: putadmin_classes_classId
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 120}
+                joinCode: {type: string, minLength: 6, maxLength: 32}
+                resetJoinCode: {type: boolean}
+                status: {type: string, enum: [ACTIVE, DISABLED]}
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: 班级更新结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code: {type: string, enum: [OK]}
+                  message: {type: string}
+                  data:
+                    type: object
+                    properties:
+                      id: *id001
+                      joinCode: {type: string}
+                  requestId: {type: string}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      tags: [Admin]
+      summary: 逻辑删除班级
+      operationId: deleteadmin_classes_classId
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: *id001
+      - name: reason
+        in: query
+        required: false
+        schema: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code: {type: string, enum: [OK]}
+                  message: {type: string}
+                  data: {type: object}
+                  requestId: {type: string}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /admin/classes/{classId}/members:
     get:
       tags:
@@ -5561,6 +5819,11 @@ paths:
                   items:
                     type: string
                     maxLength: 500
+                  description: MANUAL 时可提供知识点；AUTO 可省略或为空。
+                parseMode:
+                  type: string
+                  enum: [MANUAL, AUTO]
+                  default: MANUAL
                 source:
                   type: string
                   maxLength: 120
@@ -5568,7 +5831,6 @@ paths:
               required:
               - title
               - content
-              - points
   /library/chapters/{id}/materials/{material}:
     put:
       tags:
@@ -9334,6 +9596,82 @@ paths:
               required:
               - id
               - text
+  /comments/{id}/visibility:
+    put:
+      tags: [Circle]
+      summary: 修改评论可见性
+      operationId: putcomments_id_visibility
+      description: 仅评论作者可修改；管理员锁定的评论不能自行恢复公开。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      - name: X-Class-Id
+        in: header
+        required: false
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibility]
+              properties:
+                visibility:
+                  type: string
+                  enum: [PUBLIC, PRIVATE]
+      responses:
+        '200':
+          description: 评论所属成果的最新详情
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code: {type: string, enum: [OK]}
+                  message: {type: string}
+                  data: {$ref: '#/components/schemas/Post'}
+                  requestId: {type: string}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /comments/{id}:
+    delete:
+      tags: [Circle]
+      summary: 删除自己的评论
+      operationId: deletecomments_id
+      description: 软删除评论；存在待处理举报时拒绝删除。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      - name: X-Class-Id
+        in: header
+        required: false
+        schema: *id001
+      responses:
+        '200':
+          description: 评论所属成果的最新详情
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, requestId]
+                properties:
+                  code: {type: string, enum: [OK]}
+                  message: {type: string}
+                  data: {$ref: '#/components/schemas/Post'}
+                  requestId: {type: string}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /posts/{id}/likes:
     put:
       tags:
@@ -10689,6 +11027,29 @@ paths:
       responses:
         '200': {description: 已保存的默认来源及 eligibleClasses。}
         '403': {description: 该班级来源当前不可用。}
+  /admin/classes/{classId}/ai/daily-usage:
+    parameters:
+      - {name: classId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: 查看班级每日 AI 用量
+      responses:
+        '200': {description: data 含 dailyLimit、todayCalls 和剩余用量。}
+        '403': {description: 无该班级管理权限。}
+    put:
+      summary: 设置班级每日 AI 调用上限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dailyLimit]
+              properties:
+                dailyLimit: {type: integer, minimum: 1, maximum: 10000, nullable: true}
+      responses:
+        '200': {description: 已保存的每日调用上限。}
+        '400': {description: dailyLimit 无效。}
+        '403': {description: 无该班级管理权限。}
   /admin/classes/{classId}/ai/student-access:
     parameters:
       - {name: classId, in: path, required: true, schema: {type: string}}
@@ -11487,6 +11848,14 @@ components:
       - displayName
       - role
       - status
+    RegistrationAccepted:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+          enum: [true]
+      required:
+      - accepted
     TokenPair:
       type: object
       properties:
@@ -11716,9 +12085,13 @@ components:
           maxLength: 160000
         checksum:
           type: string
+        courseId: *id001
+        courseNo:
+          type: string
+          maxLength: 40
         course:
           type: string
-          maxLength: 80
+          maxLength: 120
         versionId: *id001
         currentVersionId: *id001
         versionNo:

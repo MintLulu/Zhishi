@@ -17,6 +17,7 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
       <div class="card-labels">
         <button class="pill tag-button card-course" @click="$emit('course',post.course)">{{ post.course }}</button>
         <span class="pill blue"><component :is="post.kind==='STUDY'?Timer:BookOpen" :size="15" /> {{ post.kind==='STUDY'?'自习':'复述' }}</span>
+        <span v-if="post.visibility==='PRIVATE' && post.state==='VISIBLE'" class="pill amber">仅自己可见</span>
       </div>
     </div>
     <div v-if="post.resultCard" class="result-card">

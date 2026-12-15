@@ -12,7 +12,7 @@ const announcements=ref<ClassAnnouncement[]>([])
 const settings=ref<CircleSettings>()
 const settingReason=ref('')
 const draft=ref<{id:string;title:string;body:string}>()
-const chosen=ref<{row:CircleReport;action:'HIDE'|'DISMISS'}>()
+const chosen=ref<{row:CircleReport;action:'HIDE'|'DELETE'|'DISMISS'}>()
 const withdraw=ref<ClassAnnouncement>()
 const reason=ref('')
 const loading=ref(true)
@@ -20,7 +20,7 @@ const busy=ref(false)
 const error=ref('')
 const modalError=ref('')
 const notice=ref('')
-const states={OPEN:'待处理',HIDDEN:'已下架',DISMISSED:'已结束'}
+const states={OPEN:'待处理',HIDDEN:'已下架',DELETED:'已删除',DISMISSED:'已结束'}
 let loadNumber=0
 
 async function load() {
@@ -63,7 +63,7 @@ async function remove(){
     withdraw.value=undefined;notice.value='公告已撤回';await load()
   })
 }
-function resolve(row:CircleReport,action:'HIDE'|'DISMISS'){
+function resolve(row:CircleReport,action:'HIDE'|'DELETE'|'DISMISS'){
   if(currentClassDisabled.value)return
   chosen.value={row,action};reason.value='';modalError.value=''
 }
@@ -103,7 +103,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
       <p v-if="row.resolution" class="muted pre">{{ row.resolution }}</p>
       <div class="actions">
         <button v-if="row.postId" class="link" @click="emit('openPost',row.postId)">查看成果与讨论</button>
-        <template v-if="row.state==='OPEN' && !currentClassDisabled"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="danger-button" @click="resolve(row,'HIDE')">下架内容</button></template>
+        <template v-if="row.state==='OPEN' && !currentClassDisabled"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="secondary" @click="resolve(row,'HIDE')">下架内容</button><button v-if="row.postId" class="danger-button" @click="resolve(row,'DELETE')">删除内容</button></template>
       </div>
     </article>
   </section>
@@ -142,7 +142,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
     <p>撤回后学生的通知列表将隐藏「{{ withdraw.title }}」。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="danger-button" :disabled="busy" @click="remove">确认撤回</button>
   </Dialog>
-  <Dialog v-if="chosen" :title="chosen.action==='HIDE'?'下架举报内容':'结束举报处理'" @close="chosen=undefined">
+  <Dialog v-if="chosen" :title="chosen.action==='HIDE'?'下架举报内容':chosen.action==='DELETE'?'删除举报内容':'结束举报处理'" @close="chosen=undefined">
     <form @submit.prevent="saveDecision"><label>处理原因<textarea v-model.trim="reason" maxlength="500" rows="4" required></textarea></label>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reason">确认处理</button>
     </form>

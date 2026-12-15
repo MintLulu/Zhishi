@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { Search } from 'lucide-vue-next'
-import { api, currentClassDisabled, dateLabel, message, session, type Page } from '../api/client'
+import { api, createRequestGeneration, currentClassDisabled, dateLabel, message, session, type Page } from '../api/client'
 import Dialog from './Dialog.vue'
 import ClassMemberAdjust from './ClassMemberAdjust.vue'
 
@@ -31,8 +31,10 @@ const className = computed(() => session.classes.find(row => row.id === session.
 const modalError = ref('')
 const pendingAction = ref<{ title: string; detail: string; danger?: boolean; run: () => Promise<void> } | null>(null)
 const resultDialog = ref<{ title: string; lines: string[] } | null>(null)
+const loadGeneration = createRequestGeneration()
 
 const isManager = computed(() => session.user?.role === 'ADMIN' || session.user?.role === 'TEACHER')
+const canToggleStudent = computed(() => session.user?.role === 'ADMIN')
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 function flash(text: string) {
@@ -43,6 +45,7 @@ function flash(text: string) {
 
 async function load() {
   if (!session.classId) return
+  const generation = loadGeneration.next()
   loading.value = true
   error.value = ''
   try {
@@ -52,11 +55,12 @@ async function load() {
     if (statusFilter.value !== 'ALL') params.set('status', statusFilter.value)
     const qs = params.toString() ? '?' + params.toString() : ''
     const result = await api<ClassMember[] | Page<ClassMember>>('/admin/classes/' + session.classId + '/members' + qs)
+    if (!loadGeneration.isCurrent(generation)) return
     members.value = Array.isArray(result) ? result : result.items
   } catch (cause) {
-    error.value = message(cause)
+    if (loadGeneration.isCurrent(generation)) error.value = message(cause)
   } finally {
-    loading.value = false
+    if (loadGeneration.isCurrent(generation)) loading.value = false
   }
 }
 
@@ -87,15 +91,15 @@ function askResetStudentPwd(row: ClassMember) {
   pendingAction.value = {
     title: '重置学生密码',
     danger: true,
-    detail: `确认将学生「${row.displayName}（${row.account}）」的密码重置为默认密码 12345678？此操作将影响该账号所在的全部班级，重置后对方当前登录会话全部失效。`,
+    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，影响该账号所在的全部班级，当前会话全部失效。`,
     run: async () => {
-      await api('/admin/users/' + row.id + '/password', 'PUT')
+      const res = await api<{ setupToken: string }>('/admin/users/' + row.id + '/password', 'PUT')
       resultDialog.value = {
         title: '学生密码重置成功',
         lines: [
           `学生账号：${row.account}（${row.displayName}）`,
-          '默认密码：12345678',
-          '请通知学生立即使用默认密码登录，并按页面提示设置新密码。',
+          `一次性设置口令：${res.setupToken}`,
+          '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
         ],
       }
       await load()
@@ -170,7 +174,7 @@ onMounted(() => void load())
       <ElTableColumn label="操作" min-width="165" fixed="right">
         <template #default="{ row }">
           <template v-if="isManager && row.role === 'STUDENT' && !currentClassDisabled">
-            <ElButton link :type="row.status === 'ACTIVE' ? 'danger' : 'primary'" @click="askToggleStudent(row)">{{ row.status === 'ACTIVE' ? '停用' : '恢复' }}</ElButton>
+            <ElButton v-if="canToggleStudent" link :type="row.status === 'ACTIVE' ? 'danger' : 'primary'" @click="askToggleStudent(row)">{{ row.status === 'ACTIVE' ? '停用' : '恢复' }}</ElButton>
             <ElButton link type="warning" :disabled="row.status !== 'ACTIVE'" @click="askResetStudentPwd(row)">重置密码</ElButton>
           </template>
           <span v-else class="muted">{{ currentClassDisabled ? '只读' : '本班教师' }}</span>

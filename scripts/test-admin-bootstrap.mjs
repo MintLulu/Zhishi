@@ -4,7 +4,7 @@
 const BASE = (process.env.TEST_URL || 'http://127.0.0.1:8081/api/v1').replace(/\/$/, '')
 const ADMIN_ACCOUNT = process.env.TEST_ADMIN_ACCOUNT || 'dengyunqing'
 const ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD || 'Zhishi2026Local'
-const DEFAULT_PASSWORD = '12345678'
+const NEW_PASSWORD = 'Teacher-2026-Ok!'
 
 let passed = 0, failed = 0
 function check(label, cond, extra) {
@@ -49,22 +49,20 @@ const teacherCreated = await request('/admin/admins', {
   method: 'POST', token: superToken,
   body: { account: teacherAccount, displayName: '普通管理员回归' },
 })
-check('super admin creates an ordinary admin (TEACHER)', teacherCreated.code === 'OK' && teacherCreated.data?.initialPassword === '12345678', teacherCreated)
+check('super admin creates an ordinary admin (TEACHER)', teacherCreated.code === 'OK' && typeof teacherCreated.data?.setupToken === 'string' && teacherCreated.data.setupToken.length >= 8, teacherCreated)
 const adminsAfterCreate = await request('/admin/admins', { token: superToken })
 const createdEntry = (adminsAfterCreate.data || []).find(row => row.account === teacherAccount)
 check('created administrator appears in the list as TEACHER', !!createdEntry && createdEntry.role === 'TEACHER' && createdEntry.mustChangePassword === true, createdEntry)
 const teacherId = createdEntry?.id
 
-const teacherLogin1 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: DEFAULT_PASSWORD } })
-check('ordinary admin signs in with the default password', teacherLogin1.code === 'OK' && teacherLogin1.data?.user?.mustChangePassword === true, teacherLogin1)
-const teacherToken1 = teacherLogin1.data?.accessToken
-
-const changed = await request('/auth/password', {
-  method: 'PUT', token: teacherToken1,
-  body: { oldPassword: DEFAULT_PASSWORD, newPassword: 'Teacher-2026-Ok!', confirmPassword: 'Teacher-2026-Ok!' },
+const teacherLoginBlocked = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: teacherCreated.data?.setupToken } })
+check('setup token cannot be used as a login password', teacherLoginBlocked.code === 'INVALID_CREDENTIALS' || teacherLoginBlocked.status === 401, teacherLoginBlocked)
+const teacherSetup = await request('/auth/password-setup', {
+  method: 'POST',
+  body: { account: teacherAccount, setupToken: teacherCreated.data?.setupToken, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
 })
-check('ordinary admin sets a new password on first login', changed.code === 'OK', changed)
-const teacherLogin2 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: 'Teacher-2026-Ok!' } })
+check('ordinary admin completes password setup without logging in', teacherSetup.code === 'OK' && teacherSetup.data?.accepted === true && !teacherSetup.data?.accessToken, teacherSetup)
+const teacherLogin2 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: NEW_PASSWORD } })
 check('ordinary admin re-signs in after the password change', teacherLogin2.code === 'OK' && teacherLogin2.data?.user?.mustChangePassword === false, teacherLogin2)
 const teacherToken = teacherLogin2.data?.accessToken
 
@@ -117,8 +115,14 @@ const reset = await request('/admin/admins/' + teacherId + '/password', { method
 check('super admin resets the ordinary admin password', reset.code === 'OK', reset)
 const staleToken = await request('/users/me', { token: teacherToken })
 check('sessions are revoked after the reset', staleToken.status === 401 || staleToken.status === 403, staleToken)
-const teacherLogin3 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: DEFAULT_PASSWORD } })
-check('ordinary admin signs in with the reset default password', teacherLogin3.code === 'OK' && teacherLogin3.data?.user?.mustChangePassword === true, teacherLogin3)
+check('reset returns a one-time setup token', typeof reset.data?.setupToken === 'string' && reset.data.setupToken.length >= 8, reset)
+const teacherLogin3 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: NEW_PASSWORD } })
+check('old password stops working after reset', teacherLogin3.code === 'INVALID_CREDENTIALS' || teacherLogin3.status === 401, teacherLogin3)
+const teacherSetup2 = await request('/auth/password-setup', {
+  method: 'POST',
+  body: { account: teacherAccount, setupToken: reset.data?.setupToken, newPassword: 'Teacher-2026-New!', confirmPassword: 'Teacher-2026-New!' },
+})
+check('ordinary admin can complete setup after reset', teacherSetup2.code === 'OK', teacherSetup2)
 
 // --- audit trail (super admin only) ---
 const audit = await request('/admin/audit', { token: superToken })

@@ -32,13 +32,14 @@ const navigation = [
 const path = ref(location.hash.slice(1) || 'home')
 const active = computed(() => navigation.find(item => item.id === path.value.split('?')[0]) || navigation[0])
 const register = ref(false)
+const setup = ref(false)
 const busy = ref(false)
 const loading = ref(!!session.token)
 const classesFailed = ref(false)
 const error = ref('')
 const online = ref(navigator.onLine)
 const minimal = ref(false)
-const login = ref({ account: '', password: '', confirm: '', displayName: '' })
+const login = ref({ account: '', password: '', confirm: '', displayName: '', setupToken: '' })
 // 密码被管理员重置后，登录必须先设置新密码才能进入工作台
 const mustChange = computed(() => session.user?.mustChangePassword === true)
 const forced = ref({ current: '', next: '', confirm: '', busy: false, error: '' })
@@ -111,21 +112,27 @@ onUnmounted(() => stopSessionMonitor?.())
 async function authenticate() {
   error.value = ''
   session.authNotice = ''
-  const { account, password, displayName } = login.value
-  if (register.value) {
+  const { account, password, displayName, setupToken } = login.value
+  if (register.value || setup.value) {
     const invalid = invalidNewPassword(password)
     if (invalid) { error.value = invalid; return }
     if (password !== login.value.confirm) { error.value = '两次输入的密码不一致。'; return }
   }
   busy.value = true
   try {
+    if (setup.value) {
+      await api('/auth/password-setup', 'POST', {
+        account, setupToken, newPassword: password, confirmPassword: login.value.confirm,
+      })
+      setup.value = false
+      login.value = { account, password: '', confirm: '', displayName: '', setupToken: '' }
+      session.authNotice = '密码已设置，请登录'
+      return
+    }
     if (register.value) {
-      const created = await api<Session>('/auth/register', 'POST', { account, password, displayName })
-      // 注册接口仍返回 TokenPair 供 API 客户端兼容使用；学生 Web 不自动登录，
-      // 立刻撤销这次注册产生的会话，回登录页让用户用新密码登录。
-      void revokeToken(created.accessToken)
+      await api('/auth/register', 'POST', { account, password, displayName })
       register.value = false
-      login.value = { account, password: '', confirm: '', displayName: '' }
+      login.value = { account, password: '', confirm: '', displayName: '', setupToken: '' }
       session.authNotice = '注册成功，请登录'
       return
     }
@@ -158,12 +165,14 @@ function switchClass(event: Event) {
   location.hash = 'home'
 }
 
-function setAuthMode(toRegister: boolean) {
+function setAuthMode(toRegister: boolean, toSetup = false) {
   register.value = toRegister
+  setup.value = toSetup
   error.value = ''
   session.authNotice = ''
   login.value.password = ''
   login.value.confirm = ''
+  login.value.setupToken = ''
   loginVisible.value = false
 }
 </script>

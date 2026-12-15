@@ -1,5 +1,6 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.CredentialsIssuer;
 import cn.zhishi.account.CurrentUser;
 import cn.zhishi.classes.ClassScope;
 import cn.zhishi.common.ApiSupport.ApiProblem;
@@ -12,7 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
+
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -29,7 +30,7 @@ class ClassManagementBoundaryTest {
     private static final String UID = "00000000-0000-0000-0000-000000000020";
     private final Store db = mock(Store.class);
     private final ClassScope scope = new ClassScope(db);
-    private final Admin admin = new Admin(db, scope, mock(Materials.class), mock(PasswordEncoder.class));
+    private final Admin admin = new Admin(db, scope, mock(Materials.class), mock(CredentialsIssuer.class));
 
     @BeforeEach void setup() { auth("ADMIN"); }
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
@@ -72,7 +73,7 @@ class ClassManagementBoundaryTest {
         classroom("DISABLED");
         var tx = mock(PlatformTransactionManager.class);
         when(tx.getTransaction(any())).thenAnswer(inv -> new SimpleTransactionStatus());
-        var imports = new AccountImport(db, mock(PasswordEncoder.class), tx);
+        var imports = new AccountImport(db, mock(CredentialsIssuer.class), tx);
         var input = Map.<String,Object>of("rows", List.of(Map.of("account", "new-user", "displayName", "新用户", "classCodes", "CODE")));
         var result = "STUDENT".equals(role) ? imports.importStudents(input) : imports.importTeachers(input);
         assertEquals(0, result.get("succeeded"));
@@ -120,33 +121,33 @@ class ClassManagementBoundaryTest {
         assertThrows(ApiProblem.class, () -> interceptor.preHandle(unsupported, new MockHttpServletResponse(), new Object()));
     }
     @Test void customCodeIsNormalizedAndDuplicatesRejected() {
-        @SuppressWarnings("unchecked") var result = (Map<String,Object>)admin.createClass(Map.of("name", "测试班", "joinCode", " custom12 "));
-        assertEquals("CUSTOM12", result.get("joinCode"));
-        when(db.run(contains("INSERT INTO school_class"), anyString(), anyString(), eq("TAKEN123")))
+        @SuppressWarnings("unchecked") var result = (Map<String,Object>)admin.createClass(Map.of("name", "测试班", "joinCode", " hacker23 "));
+        assertEquals("HACKER23", result.get("joinCode"));
+        when(db.run(contains("INSERT INTO school_class"), anyString(), anyString(), eq("TAKEN234")))
             .thenThrow(new DataIntegrityViolationException("duplicate"));
-        assertEquals(409, assertThrows(ApiProblem.class, () -> admin.createClass(Map.of("name", "测试班", "joinCode", "taken123"))).status);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> admin.createClass(Map.of("name", "测试班", "joinCode", "taken234"))).status);
     }
     @Test void blankCodeGeneratesRandomCodeAndTeacherCannotCustomize() {
         @SuppressWarnings("unchecked") var result = (Map<String,Object>)admin.createClass(Map.of("name", "测试班", "joinCode", " "));
-        assertTrue(result.get("joinCode").toString().matches("[A-Z2-9]{8}"));
+        assertTrue(result.get("joinCode").toString().matches("[A-HJ-NP-Z2-9]{8}"));
         auth("TEACHER");
-        assertThrows(ApiProblem.class, () -> admin.createClass(Map.of("name", "测试班", "joinCode", "CUSTOM12")));
-        assertThrows(ApiProblem.class, () -> admin.updateClass(CID, Map.of("joinCode", "CUSTOM12")));
+        assertThrows(ApiProblem.class, () -> admin.createClass(Map.of("name", "测试班", "joinCode", "HACKER23")));
+        assertThrows(ApiProblem.class, () -> admin.updateClass(CID, Map.of("joinCode", "HACKER23")));
     }
     @Test void adminCanCustomizeActiveClassCodeAndDuplicatesAreRejected() {
         classroom("ACTIVE");
-        @SuppressWarnings("unchecked") var custom = (Map<String,Object>)admin.updateClass(CID, Map.of("joinCode", " custom12 "));
-        assertEquals("CUSTOM12", custom.get("joinCode"));
-        when(db.run(contains("UPDATE school_class SET class_code"), eq("TAKEN123"), eq(CID)))
+        @SuppressWarnings("unchecked") var custom = (Map<String,Object>)admin.updateClass(CID, Map.of("joinCode", " hacker23 "));
+        assertEquals("HACKER23", custom.get("joinCode"));
+        when(db.run(contains("UPDATE school_class SET class_code"), eq("TAKEN234"), eq(CID)))
             .thenThrow(new DataIntegrityViolationException("duplicate"));
-        assertEquals(409, assertThrows(ApiProblem.class, () -> admin.updateClass(CID, Map.of("joinCode", "taken123"))).status);
+        assertEquals(409, assertThrows(ApiProblem.class, () -> admin.updateClass(CID, Map.of("joinCode", "taken234"))).status);
         @SuppressWarnings("unchecked") var random = (Map<String,Object>)admin.updateClass(CID, Map.of("resetJoinCode", true));
-        assertTrue(random.get("joinCode").toString().matches("[A-Z2-9]{8}"));
+        assertTrue(random.get("joinCode").toString().matches("[A-HJ-NP-Z2-9]{8}"));
     }
     @Test void disabledClassCanOnlyBeRestoredWithoutChangingItsData() {
         classroom("DISABLED");
-        for (Map<String,Object> input : List.<Map<String,Object>>of(Map.of("joinCode", "CHANGED1"), Map.of("resetJoinCode", true),
-                Map.of("name", "修改名"), Map.of("status", "ACTIVE", "joinCode", "CHANGED1"))) {
+        for (Map<String,Object> input : List.<Map<String,Object>>of(Map.of("joinCode", "CHANGED2"), Map.of("resetJoinCode", true),
+                Map.of("name", "修改名"), Map.of("status", "ACTIVE", "joinCode", "CHANGED2"))) {
             assertThrows(ApiProblem.class, () -> admin.updateClass(CID, input));
         }
         assertThrows(ApiProblem.class, () -> admin.deleteClass(CID, ""));
@@ -174,7 +175,11 @@ class ClassManagementBoundaryTest {
     @ParameterizedTest @ValueSource(strings={"ADD", "REMOVE"})
     void teacherCanAdjustStudentsInActiveManagedClass(String action) {
         classroom("ACTIVE"); auth("TEACHER");
-        when(db.find(contains("FROM class_membership"), eq(CID), eq(UID))).thenReturn(Optional.of(Map.of("id", "teaching")));
+        when(db.find(contains("FROM class_membership"), eq(CID), eq(UID))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("a.role='TEACHER'")) return Optional.of(Map.of("id", "teaching"));
+            return "ADD".equals(action) ? Optional.empty() : Optional.of(Map.of("id", "member"));
+        });
         when(db.find(contains("FROM app_user"), eq(UID))).thenReturn(Optional.of(Map.of("id", UID, "role", "STUDENT")));
         @SuppressWarnings("unchecked") var result = (Map<String,Object>)admin.batchClassMembers(CID, Map.of("action", action, "userIds", List.of(UID)));
         assertEquals(1, result.get("affected"));

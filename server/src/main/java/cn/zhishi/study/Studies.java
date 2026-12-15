@@ -169,10 +169,12 @@ public class Studies {
             }
             case "INTERRUPT" -> {
                 if(!running) throw conflict("自习已暂停");
+                if (!expired) counted=Math.min(elapsed,Math.max(0,goal-confirmed));
                 state="INTERRUPTED";
             }
             case "END" -> {
                 summary=submittedSummary;
+                if (running && !expired) counted=Math.min(elapsed,Math.max(0,goal-confirmed));
                 state="ENDED";
                 breakUntil=0;
                 endedAt=Timestamp.from(Instant.ofEpochMilli(now));
@@ -203,6 +205,7 @@ public class Studies {
         return ok();
     }
     private void retract(String id) {
+        db.run("DELETE FROM post_reactions WHERE post_id IN (SELECT id FROM posts WHERE study_id=? AND owner_id=?)",id,viewer().id());
         db.run("""
             UPDATE posts SET state='DELETED'
             WHERE study_id=? AND owner_id=? AND state='ACTIVE' AND NOT visibility_locked

@@ -2,6 +2,7 @@ package cn.zhishi.social;
 
 import static cn.zhishi.account.Security.digest;
 import static cn.zhishi.account.Security.viewer;
+import static cn.zhishi.common.ApiSupport.forbidden;
 import static cn.zhishi.core.Api.*;
 import static cn.zhishi.social.SocialPolicy.PUBLIC_POST;
 import static cn.zhishi.social.SocialPolicy.READABLE_POST;
@@ -34,6 +35,7 @@ public class Circle {
     private final PostImages postImages;
     private final SocialPolicy policy;
     private final Notices notices;
+    private final ClassScope scope;
     private final ZoneId zone;
     private record PostContent(String text, List<String> tags, List<String> images, String course, String resultCard) {}
     private final cn.zhishi.moderation.SensitiveWords words;
@@ -125,6 +127,8 @@ public class Circle {
                               @RequestParam(required=false) String classId) {
         kind=choice(Map.of("kind",kind),"kind","RECITATION","STUDY");
         String target=classId==null?ClassScope.selectedClass().orElse(null):identifier(classId,"classId");
+        if (target == null) throw forbidden("请先选择班级");
+        scope.require(target);
         String reason=shareReason(kind,identifier(recordId,"recordId"),target,false);
         var result=new LinkedHashMap<String,Object>();
         result.put("eligible",reason==null);
@@ -139,6 +143,7 @@ public class Circle {
         db.row("SELECT id FROM app_user WHERE id=? FOR UPDATE",viewer().id());
         String target=input.containsKey("classId")
             ? identifier(input,"classId") : viewer().cohort();
+        scope.require(target);
         String reason=shareReason(kind,record,target,true);
         if (reason!=null) throw conflict(reason);
         boolean clientId=input.containsKey("id");
@@ -267,6 +272,24 @@ public class Circle {
         return ok();
     }
 
+    @PutMapping("/posts/{id}/visibility") @Transactional
+    public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String next=choice(input,"visibility","PUBLIC","PRIVATE");
+        var row=db.row("""
+            SELECT class_id AS classId,recitation_id AS recitationId,study_id AS studyId,visibility_locked
+            FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' FOR UPDATE
+            """,id,viewer().id(),viewer().cohort());
+        if (Store.bool(row.get("visibility_locked"))) throw conflict("该成果已被管理员设为非公开，需管理员恢复");
+        if ("PUBLIC".equals(next)) {
+            String kind=row.get("recitationId") == null ? "STUDY" : "RECITATION";
+            String record=(String)(row.get("recitationId") == null ? row.get("studyId") : row.get("recitationId"));
+            String reason=shareReason(kind,record,(String)row.get("classId"),true);
+            if (reason != null) throw conflict(reason);
+        }
+        db.run("UPDATE posts SET visibility=? WHERE id=?",next,id);
+        return detail(id);
+    }
+
     @DeleteMapping("/posts/{id}") @Transactional
     public Object withdraw(@PathVariable String id) {
         db.row("SELECT id FROM posts WHERE id=? AND owner_id=? AND class_id=? FOR UPDATE",id,viewer().id(),viewer().cohort());
@@ -335,17 +358,21 @@ public class Circle {
     }
 
     private Object comments(String post,boolean includeHidden,boolean shared) {
-        var parentFilter=shared ? "" : " AND parent.owner_id=c.owner_id";
-        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked";
-        if (!shared) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
+        boolean staff=Set.of("ADMIN","TEACHER").contains(viewer().role());
+        var parentFilter=shared || staff ? "" : " AND parent.owner_id=c.owner_id";
+        var visible=includeHidden ? "" : " AND c.state='ACTIVE' AND ((c.visibility='PUBLIC' AND NOT c.visibility_locked) OR c.owner_id=?)";
+        if (!shared && !staff) visible+=" AND c.owner_id=(SELECT p.owner_id FROM posts p WHERE p.id=c.post_id)";
+        var args=new ArrayList<Object>();
+        args.add(post);
+        if(!includeHidden) args.add(viewer().id());
         var rows=db.list("""
-            SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
+            SELECT c.id,c.text,c.created_at AS created,CASE WHEN c.state='DELETED' THEN 'WITHDRAWN' WHEN c.visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state,c.visibility,a.display_name AS author,parent.id AS replyTo,replyAuthor.display_name AS replyAuthor,
                 c.owner_id AS ownerId
             FROM comments c JOIN app_user a ON a.id=c.owner_id
             LEFT JOIN comments parent ON parent.id=c.reply_to_id AND parent.post_id=c.post_id AND parent.state='ACTIVE' AND parent.visibility='PUBLIC' AND NOT parent.visibility_locked %s
             LEFT JOIN app_user replyAuthor ON replyAuthor.id=parent.owner_id
             WHERE c.post_id=?
-            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",post);
+            """.formatted(parentFilter)+visible+" ORDER BY c.created_at,c.id LIMIT 150",args.toArray());
         for (var row : rows) row.put("mine",viewer().id().equals(row.remove("ownerId")));
         return rows;
     }
@@ -375,16 +402,78 @@ public class Circle {
         return batch.result(detail(id));
     }
 
+    @PutMapping("/comments/{id}/visibility") @Transactional
+    public Object commentVisibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String next=choice(input,"visibility","PUBLIC","PRIVATE");
+        var row=db.row("""
+            SELECT c.post_id AS postId,c.visibility_locked AS locked FROM comments c
+            JOIN posts p ON p.id=c.post_id
+            WHERE c.id=? AND c.owner_id=? AND p.class_id=? AND c.state='ACTIVE' AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().id(),viewer().cohort());
+        if (Store.bool(row.get("locked"))) throw conflict("该评论已被管理员设为非公开，需管理员恢复");
+        db.run("UPDATE comments SET visibility=? WHERE id=?",next,id);
+        return detail((String)row.get("postId"));
+    }
+
+    @DeleteMapping("/comments/{id}") @Transactional
+    public Object withdrawComment(@PathVariable String id) {
+        var row=db.row("""
+            SELECT c.post_id AS postId FROM comments c JOIN posts p ON p.id=c.post_id
+            WHERE c.id=? AND c.owner_id=? AND p.class_id=? AND c.state='ACTIVE' AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().id(),viewer().cohort());
+        if (db.count("SELECT COUNT(*) FROM post_reports WHERE comment_id=? AND state='PENDING'",id)>0)
+            throw conflict("评论已有待处理举报，暂不可删除");
+        db.run("UPDATE comments SET state='DELETED' WHERE id=? AND state='ACTIVE'",id);
+        return detail((String)row.get("postId"));
+    }
+
+    /** Soft-delete a moderated post while preserving reports and notices for review. */
+    @Transactional
+    public void deletePostForModeration(String id) {
+        db.row("SELECT id FROM posts WHERE id=? AND class_id=? FOR UPDATE",id,viewer().cohort());
+        db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state<>'DELETED'",id);
+        db.run("UPDATE comments SET state='DELETED' WHERE post_id=? AND state<>'DELETED'",id);
+        db.run("DELETE FROM post_reactions WHERE post_id=?",id);
+        db.run("DELETE FROM images WHERE post_id=?",id);
+    }
+
+    /** Soft-delete a moderated comment and all of its replies. */
+    @Transactional
+    public void deleteCommentForModeration(String id) {
+        var post=db.row("SELECT post_id FROM comments WHERE id=?",id).get("post_id");
+        db.row("SELECT id FROM posts WHERE id=? AND class_id=? FOR UPDATE",post,viewer().cohort());
+        db.run("UPDATE comments SET state='DELETED' WHERE (id=? OR reply_to_id=?) AND state<>'DELETED'",id,id);
+    }
+
     @PostMapping("/admin/posts/{id}/hide") @Transactional
     public Object hidePost(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String reason=str(input,"reason",500,true);
         var row=db.row("""
-            SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' FOR UPDATE
+            SELECT owner_id AS ownerId,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
+            FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' AND (visibility='PUBLIC' OR visibility_locked) FOR UPDATE
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的成果已下架',? FROM posts WHERE id=?",uuid(),reason,id);
         audit("POST_HIDE",id,reason);
+        notices.moderation((String)row.get("ownerId"),id,null,reason);
+        return ok();
+    }
+    @PostMapping("/admin/posts/{id}/restore") @Transactional
+    public Object restorePost(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String reason=str(input,"reason",500,true);
+        var row=db.row("""
+            SELECT p.state,p.visibility_locked AS locked,sc.publish_enabled AS publishEnabled FROM posts p
+            JOIN school_class sc ON sc.id=p.class_id
+            WHERE p.id=? AND p.class_id=? AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().cohort());
+        if (!Store.bool(row.get("locked"))) throw conflict("该成果未被管理员设为非公开");
+        if (!Store.bool(row.get("publishEnabled"))) throw conflict("班级已关闭公开发布");
+        db.run("""
+            UPDATE posts SET visibility='PUBLIC',visibility_locked=FALSE,moderated_by=NULL,moderation_reason=NULL
+            WHERE id=?
+            """,id);
+        audit("POST_RESTORE",id,reason);
         return ok();
     }
     @PostMapping("/admin/comments/{id}/hide") @Transactional
@@ -392,16 +481,38 @@ public class Circle {
         String reason=str(input,"reason",500,true);
         var post=db.row("SELECT post_id FROM comments WHERE id=?",id).get("post_id");
         db.row("SELECT id FROM posts WHERE id=? AND class_id=? AND state='ACTIVE' FOR UPDATE",post,viewer().cohort());
-        var row=db.row("SELECT CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state FROM comments WHERE id=? AND post_id=? FOR UPDATE",id,post);
+        var row=db.row("""
+            SELECT owner_id AS ownerId,CASE WHEN state='DELETED' THEN 'WITHDRAWN' WHEN visibility_locked THEN 'HIDDEN' ELSE 'VISIBLE' END AS state
+            FROM comments WHERE id=? AND post_id=? AND (visibility='PUBLIC' OR visibility_locked) FOR UPDATE
+            """,id,post);
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
         db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的评论已下架',? FROM comments WHERE id=?",uuid(),reason,id);
         audit("COMMENT_HIDE",id,reason);
+        notices.moderation((String)row.get("ownerId"),(String)post,id,reason);
+        return ok();
+    }
+    @PostMapping("/admin/comments/{id}/restore") @Transactional
+    public Object restoreComment(@PathVariable String id,@RequestBody Map<String,Object> input) {
+        String reason=str(input,"reason",500,true);
+        var row=db.row("""
+            SELECT c.visibility_locked AS locked,sc.publish_enabled AS publishEnabled
+            FROM comments c JOIN posts p ON p.id=c.post_id JOIN school_class sc ON sc.id=p.class_id
+            WHERE c.id=? AND p.class_id=? AND c.state='ACTIVE' AND p.state='ACTIVE' FOR UPDATE
+            """,id,viewer().cohort());
+        if (!Store.bool(row.get("locked"))) throw conflict("该评论未被管理员设为非公开");
+        if (!Store.bool(row.get("publishEnabled"))) throw conflict("班级已关闭公开发布");
+        db.run("""
+            UPDATE comments SET visibility='PUBLIC',visibility_locked=FALSE,moderated_by=NULL,moderation_reason=NULL
+            WHERE id=?
+            """,id);
+        audit("COMMENT_RESTORE",id,reason);
         return ok();
     }
     private void audit(String action,String target,String reason) {
-        db.run("INSERT INTO audit(actor_id,action,target_id,reason,class_id,result) VALUES(?,?,?,?,?,'SUCCESS')",viewer().id(),action,target,reason,viewer().cohort());
+        String type=action.startsWith("COMMENT") ? "COMMENT" : "POST";
+        db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,?,?,?,?,'SUCCESS')",viewer().id(),action,type,target,reason,viewer().cohort());
     }
 
     @PostMapping("/images")

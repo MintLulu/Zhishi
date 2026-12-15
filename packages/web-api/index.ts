@@ -1,5 +1,7 @@
 import { isSameOriginAiSettingsHttp, isSecureAiSettingsTransport } from './ai-settings'
 import type { AiSettingsChallenge, AiSettingsSealer, AiSettingsTransport } from './ai-settings'
+export { createRequestGeneration } from './async'
+export type { RequestGeneration } from './async'
 export type { AiProtocol, AiSettings } from './ai-settings'
 
 export type User = {
@@ -28,14 +30,16 @@ type State = { token: string; refreshToken: string; user?: User; classId: string
 type ErrorDetail = { field: string; reason: string }
 type Envelope = { code: string; message: string; data: unknown; details?: ErrorDetail[]; requestId?: string }
 
-const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
+const publicPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/password-setup'])
 const classIndependentPaths = new Set([
   '/auth/logout', '/auth/password', '/users/me', '/profile', '/classes/mine', '/classes/join',
-  '/admin/classes', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test', '/ai/settings/transport',
+  '/admin/classes', '/admin/classes/all', '/admin/admins', '/admin/global/students', '/admin/global/materials', '/admin/audit', '/admin/audit/export', '/settings', '/settings/export', '/settings/sessions', '/ai/settings', '/ai/settings/test', '/ai/settings/transport',
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
-  ACCOUNT_DISABLED: '账号已停用，无法登录',
+  ACCOUNT_DISABLED: '账号或密码错误',
+  TOO_MANY_REQUESTS: '尝试次数过多，请稍后再试',
+  MISSING_CLASS_ID: '请选择班级后再操作',
   WRONG_OLD_PASSWORD: '原密码错误，请重新输入',
   PASSWORD_CHANGE_REQUIRED: '请先设置新密码后再继续操作',
   TOKEN_EXPIRED: '登录已过期，请重新登录',
@@ -253,9 +257,14 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
   }
 
   async function request(path: string, method: string, data?: unknown, accept = 'application/json') {
-    const publicRequest = publicPaths.has(path)
+    const normalizedPath = path.split('?')[0]
+    const publicRequest = publicPaths.has(normalizedPath)
     const token = publicRequest ? '' : state.token
-    const classId = publicRequest || classIndependentPaths.has(path) ? '' : state.classId
+    const classIndependent = classIndependentPaths.has(normalizedPath)
+      || normalizedPath.startsWith('/admin/admins/')
+      || normalizedPath.startsWith('/admin/global/students/')
+      || normalizedPath.startsWith('/admin/global/materials/')
+    const classId = publicRequest || classIndependent ? '' : state.classId
     const generation = sessionGeneration
     let response = await send(path, method, data, token, classId, accept)
     if (response.status === 401 && token && generation === sessionGeneration) {

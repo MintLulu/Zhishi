@@ -38,6 +38,14 @@ test-results/
 *.sql.gz
 *.dump
 
+# Paused Flutter client and generated local outputs; Web is the current delivery.
+student-app/
+
+# Historical cross-session sync snapshots; keep outside the source/release surface.
+_archive/
+docs/sync/
+docs/协作同步清单-脱敏-20261210.txt
+
 # Repomix context dumps
 repomix-output.xml
 /server.xml

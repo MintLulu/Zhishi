@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowRight, CalendarCheck, Clock3, NotebookPen } from 'lucide-vue-next'
+import { ArrowRight, CalendarCheck, ChevronRight, Clock3, NotebookPen } from 'lucide-vue-next'
 import { api, dateLabel, message, session, type Page } from '../api'
 import type { Review } from '../types'
+import type { Plan } from '../workspace'
 import PointRecall from '../components/PointRecall.vue'
 import Dialog from '../components/Dialog.vue'
 import GrowthTimeline from '../components/GrowthTimeline.vue'
@@ -15,6 +16,7 @@ type Priority='LOW'|'NORMAL'|'HIGH'
 type ArchiveReview = Review & {classId?:string;note?:string;priority?:Priority;intervals?:number[]}
 type WeakPoint = { version:number; pointIndex:number; reviewId?:string; knowledgePointId:string; pointText:string; materialTitle:string; latestResult:string; lastRecitationId:string }
 const items = ref<ArchiveReview[]>([])
+const plan=ref<Plan>()
 type RecallTarget=Pick<Review,'id'|'version'|'title'|'pointIndex'>
 const recalling=ref<RecallTarget>()
 const recallNotice=ref('')
@@ -75,6 +77,9 @@ const batchPriority=ref<Priority|''>('')
 const operationError=ref('')
 const priorities:Record<Priority,string>={LOW:'低',NORMAL:'普通',HIGH:'高'}
 const ranks:Record<Priority,number>={HIGH:0,NORMAL:1,LOW:2}
+const planToday = computed(() => plan.value?.today || calendarDateIso())
+const planTasks = computed(() => plan.value?.tasks || [])
+const planTaskRows = computed(() => planTasks.value.filter((task): task is typeof task & {due:string} => !task.done && !!task.due && task.due <= planToday.value).slice(0, 5))
 const showMastered=ref(false)
 const filtered = computed(()=>{
   const match=items.value.filter(item=>{
@@ -169,6 +174,7 @@ async function load() {
   try {
     const reviews=await api<ArchiveReview[]>('/reviews')
     items.value=reviews.filter(item=>!item.classId || item.classId===session.classId)
+    plan.value=await api<Plan>('/learning-plan').catch(()=>undefined)
   }
   catch(e){error.value=message(e)}
   finally {loading.value=false}
@@ -316,6 +322,15 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
     <div><CalendarCheck :size="18" /><strong>{{ masteredCount }}</strong><span>已巩固（{{ urgency.masteryRate }}%）</span></div>
     <div v-if="urgency.total" class="overview-bar" aria-hidden="true"><i :style="{ width: urgency.masteryRate + '%' }"></i></div>
   </section>
+  <section v-if="plan" class="panel plan-due" aria-label="学习计划到期">
+    <div class="section-head"><h2>学习计划到期</h2><a href="#plan" class="link">打开学习计划 <ArrowRight :size="16" /></a></div>
+    <a v-for="task in planTaskRows" :key="task.id" class="material-row" :href="'#plan?task='+task.id">
+      <span class="motion-icon" :class="task.due<planToday?'amber':'blue'"><CalendarCheck :size="17" /></span>
+      <span><strong>{{ task.title }}</strong><small>{{ task.due<planToday?'已逾期':'今天截止' }} · {{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span>
+      <ChevronRight :size="16" />
+    </a>
+    <p v-if="!planTasks.length" class="muted">目前没有到期或逾期的学习计划。</p>
+  </section>
   <section class="panel">
     <div class="section-head plan-head"><h2>复习计划</h2><button v-if="masteredFolded && (tab==='PENDING'||tab==='DUE') && !calendarDate" type="button" class="secondary mastered-toggle" :aria-pressed="showMastered" @click="showMastered=!showMastered">{{ showMastered ? '隐藏已掌握' : '显示已掌握（'+masteredFolded+'）' }}</button></div>
     <div class="segments"><button :class="{chosen:tab==='PENDING'&&!calendarDate}" @click="viewTab('PENDING')">待复习</button><button :class="{chosen:tab==='DUE'&&!calendarDate}" @click="viewTab('DUE')">已到期</button><button :class="{chosen:tab==='MASTERED'&&!calendarDate}" @click="viewTab('MASTERED')">已巩固</button><button :class="{chosen:tab==='EXAM'&&!calendarDate}" @click="viewTab('EXAM')">考前复习</button></div>
@@ -428,6 +443,8 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
 
 <style scoped>
 .weak-points{margin-bottom:1rem}
+.plan-due{margin-bottom:1rem}
+.plan-due .material-row{margin-top:.35rem}
 .weak-points li{overflow-wrap:anywhere}
 .review-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;padding:.75rem;background:var(--paper);border:1px solid var(--line);border-radius:15px;margin-bottom:1rem;box-shadow:var(--card-shadow);color:var(--ink)}
 .review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.55rem .65rem;border-radius:10px;background:var(--soft)}

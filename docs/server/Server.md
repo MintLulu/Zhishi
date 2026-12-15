@@ -47,7 +47,7 @@ mvn -B -ntp -f server/pom.xml verify
 mvn -B -ntp -f server/pom.xml spring-boot:run
 ```
 
-管理员密码同样需要替换，长度至少 8 字符且 UTF-8 编码不超过 72 字节。首次启动连接 MySQL 后，Flyway 自动执行 `server/src/main/resources/db/migration/V1__initial_schema.sql` 至 `V7__constraints_and_indexes.sql`，无需手动导入表结构。当前基线包含 35 项单元测试，执行时以 Maven 实际输出为准。
+管理员密码同样需要替换，长度至少 8 字符且 UTF-8 编码不超过 72 字节。首次启动连接 MySQL 后，Flyway 自动执行 `server/src/main/resources/db/migration` 下当前重构基线的 `V1` 至 `V10` 迁移，无需手动导入表结构；不要复用旧的 V13–V15 产物或旧 `server/target`。当前基线包含 35 项单元测试，执行时以 Maven 实际输出为准。
 
 另开仓库根目录 PowerShell 验证健康接口：
 

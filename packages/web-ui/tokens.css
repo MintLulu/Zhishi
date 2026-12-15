@@ -1,0 +1,62 @@
+:root {
+  --ui-font: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --ui-bg: #f0fdfc;
+  --ui-surface: #ffffff;
+  --ui-surface-subtle: #f6fffd;
+  --ui-ink: #163b39;
+  --ui-muted: #557a77;
+  --ui-primary: #0d9488;
+  --ui-primary-strong: #0b706a;
+  --ui-primary-soft: #e6f7f4;
+  --ui-line: #b7e5df;
+  --ui-radius-sm: 10px;
+  --ui-radius-md: 14px;
+  --ui-radius-lg: 18px;
+  --ui-focus: #0f766e;
+  --ui-focus-ring: rgba(13, 148, 136, .28);
+
+  /* Legacy aliases: existing page styles consume these names while the
+     shared token layer becomes the single source of visual truth. */
+  --paper: var(--ui-surface);
+  --canvas: var(--ui-bg);
+  --ink: var(--ui-ink);
+  --soft: var(--ui-primary-soft);
+  --accent: var(--ui-primary);
+  --secondary-ink: var(--ui-muted);
+  --line: var(--ui-line);
+  --primary: var(--ui-primary);
+  --muted: var(--ui-muted);
+  --navy: var(--ui-ink);
+  --radius: var(--ui-radius-md);
+  --glass-bg: rgba(255, 255, 255, .92);
+  --glass-sidebar: rgba(240, 253, 250, .94);
+  --glass-border: var(--ui-line);
+}
+
+html { background: var(--ui-bg); }
+body {
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font-family: var(--ui-font);
+}
+
+:where(button, a, input, textarea, select, summary):focus-visible {
+  outline: 3px solid var(--ui-focus-ring);
+  outline-offset: 3px;
+}
+
+:where(button, a, select, summary) { min-height: 40px; }
+
+@media (max-width: 600px) {
+  :where(.content, .shell main) { padding-inline: 16px; }
+  :where(.panel, .table-panel) { max-width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

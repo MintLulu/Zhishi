@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { api, dateLabel, message } from '../api/client'
+import { api, createRequestGeneration, dateLabel, message } from '../api/client'
 import Dialog from './Dialog.vue'
 import AccountImportDialog from './AccountImportDialog.vue'
 
@@ -29,6 +29,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const modalError = ref('')
+const loadGeneration = createRequestGeneration()
 
 const createDraft = ref<{ account: string; displayName: string; classIds: string[] } | null>(null)
 const editDraft = ref<{ id: string; account: string; displayName: string; classIds: string[] } | null>(null)
@@ -46,6 +47,7 @@ function flash(text: string) {
 }
 
 async function load() {
+  const generation = loadGeneration.next()
   loading.value = true
   error.value = ''
   try {
@@ -57,13 +59,14 @@ async function load() {
       api<GlobalStudent[]>('/admin/global/students' + (params.toString() ? '?' + params.toString() : '')),
       api<ClassOption[]>('/admin/classes/all'),
     ])
+    if (!loadGeneration.isCurrent(generation)) return
     rows.value = studentList
     classes.value = classList
     selected.value = []
   } catch (cause) {
-    error.value = message(cause)
+    if (loadGeneration.isCurrent(generation)) error.value = message(cause)
   } finally {
-    loading.value = false
+    if (loadGeneration.isCurrent(generation)) loading.value = false
   }
 }
 
@@ -79,7 +82,7 @@ async function createStudent() {
   if (!createDraft.value) return
   const draft = createDraft.value
   await runModal(async () => {
-    const res = await api<{ id: string; initialPassword: string }>('/admin/global/students', 'POST', {
+    const res = await api<{ id: string; setupToken: string }>('/admin/global/students', 'POST', {
       account: draft.account,
       displayName: draft.displayName,
       classIds: draft.classIds,
@@ -90,8 +93,8 @@ async function createStudent() {
       lines: [
         `账号：${draft.account}`,
         `昵称：${draft.displayName}`,
-        `初始密码：${res.initialPassword}`,
-        '请通知学生使用初始密码登录，并按页面提示修改新密码。',
+        `一次性设置口令：${res.setupToken}`,
+        '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
       ],
     }
     await load()
@@ -135,15 +138,15 @@ function askResetPwd(row: GlobalStudent) {
   confirmAction.value = {
     title: '重置学生密码',
     danger: true,
-    detail: `确认将学生「${row.displayName}（${row.account}）」的密码重置为默认密码 12345678？此操作将影响该账号所在的全部班级，重置后对方须立即修改密码。`,
+    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，影响该账号所在的全部班级，当前会话全部失效。`,
     run: async () => {
-      await api('/admin/global/students/' + row.id + '/password', 'PUT')
+      const res = await api<{ setupToken: string }>('/admin/global/students/' + row.id + '/password', 'PUT')
       resultDialog.value = {
         title: '学生密码已重置',
         lines: [
           `账号：${row.account}（${row.displayName}）`,
-          '默认密码：12345678',
-          '对方所有已登录会话已失效，下次登录须立即修改密码。',
+          `一次性设置口令：${res.setupToken}`,
+          '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
         ],
       }
       await load()
@@ -177,13 +180,23 @@ function askBatch(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE') {
     danger: action !== 'ENABLE',
     detail: `确认对已选中的 ${selectedIds.value.length} 位学生执行「${labels[action]}」？此操作将影响这些账号所在的全部班级。`,
     run: async () => {
-      const res = await api<{ items: { id: string; success: boolean; message: string }[] }>('/admin/global/students/batch', 'POST', {
+      const res = await api<{ items: { id: string; success: boolean; message: string; setupToken?: string }[] }>('/admin/global/students/batch', 'POST', {
         action,
         ids: selectedIds.value,
         reason: `超管${labels[action]}学生账号`,
       })
       const okCount = res.items.filter(item => item.success).length
       const failCount = res.items.length - okCount
+      const tokens = res.items.filter(item => item.success && item.setupToken)
+      if (action === 'RESET_PASSWORD' && tokens.length) {
+        resultDialog.value = {
+          title: '已签发一次性设置口令',
+          lines: [
+            ...tokens.map(item => `${item.id}：${item.setupToken}`),
+            '请分别通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
+          ],
+        }
+      }
       flash(`${labels[action]}完成：成功 ${okCount} 人${failCount ? `，失败 ${failCount} 人` : ''}`)
       await load()
     },
@@ -277,7 +290,7 @@ onMounted(() => void load())
           </label>
         </div>
       </div>
-      <p class="muted">初始密码默认为 12345678，学生首次登录须立即修改。</p>
+      <p class="muted">创建后会显示一次性设置口令。请通知学生在登录页使用「设置初始密码」，口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <div class="dialog-actions-row">
         <button type="button" class="link" @click="createDraft = null">取消</button>
