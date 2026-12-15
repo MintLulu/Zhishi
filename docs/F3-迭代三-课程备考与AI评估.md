@@ -63,7 +63,7 @@ exam_message（序号、角色 TUTOR/STUDENT/SYSTEM、类型、知识点序号�
 ```
 
 - 材料全文只在服务端截取片段放进模型请求，不写日志、不回传前端。
-- 迁移 `V12__exam_sessions.sql`：新建三张表；`recitation` 增加 `exam_session_id` 并放宽 `mode` 约束为 `HINT/CHALLENGE/EXAM`。普通复述列表、草稿列表排除 `EXAM` 记录。
+- 迁移 `V13__exam_sessions.sql`：新建三张表；`recitation` 增加 `exam_session_id` 并放宽 `mode` 约束为 `HINT/CHALLENGE/EXAM`。普通复述列表、草稿列表排除 `EXAM` 记录。
 - Dify 工作流新增两个操作 `EXAM_TURN`（输出 `{"message"}`）与 `EXAM_EVAL`（输出 `{"items":[{seq,result,reason,confidence,evidence}]}`），服务端再次校验；Dify 应用需按 `deploy/dify/byok-assessment-workflow.yml` 重新导入后才会启用 AI，未导入时自动走 R7。
 
 ## 4. 不做 / 后续
