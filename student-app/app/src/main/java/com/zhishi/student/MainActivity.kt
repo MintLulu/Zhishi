@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.webkit.ValueCallback
@@ -28,6 +30,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
+        applySystemBarTheme()
 
         val browser = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -81,7 +84,7 @@ class MainActivity : Activity() {
                 val layoutParams = browser.layoutParams as FrameLayout.LayoutParams
                 layoutParams.setMargins(
                     systemBars.left,
-                    0,
+                    systemBars.top,
                     systemBars.right,
                     max(systemBars.bottom, imeBottom),
                 )
@@ -97,6 +100,19 @@ class MainActivity : Activity() {
         } else {
             browser.restoreState(savedInstanceState)
         }
+    }
+
+    /** 状态栏区域留给窗口背景色，并让图标颜色跟随系统深浅色，避免网页内容顶进状态栏。 */
+    private fun applySystemBarTheme() {
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        window.decorView.setBackgroundColor(if (dark) Color.rgb(15, 24, 32) else Color.rgb(242, 242, 247))
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBarTheme()
     }
 
     @Deprecated("Use the platform back gesture; retained for API 33 compatibility")

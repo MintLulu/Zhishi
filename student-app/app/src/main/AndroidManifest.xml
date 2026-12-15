@@ -19,6 +19,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.Zhishi"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

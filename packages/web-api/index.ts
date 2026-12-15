@@ -63,11 +63,13 @@ export class RequestError extends Error {
   }
 }
 
-export function initialState(key: string): State {
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+export function initialState(key: string, storage: StorageLike = sessionStorage): State {
   return {
-    token: sessionStorage.getItem(key + '.access') || '',
-    refreshToken: sessionStorage.getItem(key + '.refresh') || '',
-    classId: sessionStorage.getItem(key + '.class') || '',
+    token: storage.getItem(key + '.access') || '',
+    refreshToken: storage.getItem(key + '.refresh') || '',
+    classId: storage.getItem(key + '.class') || '',
     classes: [],
   }
 }
@@ -79,7 +81,7 @@ function isAiEnvelope(data: unknown): data is { envelope: string } {
     /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){4}$/.test(field.value)
 }
 
-export function createClient(state: State, storageKey: string, baseUrl = '') {
+export function createClient(state: State, storageKey: string, baseUrl = '', storage: StorageLike = sessionStorage) {
   let refreshPending: Promise<void> | undefined
   let sessionGeneration = 0
 
@@ -91,8 +93,8 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
   function persistTokens(tokens: Session) {
     state.token = tokens.accessToken
     state.refreshToken = tokens.refreshToken
-    sessionStorage.setItem(storageKey + '.access', state.token)
-    sessionStorage.setItem(storageKey + '.refresh', state.refreshToken)
+    storage.setItem(storageKey + '.access', state.token)
+    storage.setItem(storageKey + '.refresh', state.refreshToken)
     setUser(tokens.user)
   }
 
@@ -133,7 +135,7 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
     state.classes = []
     state.classId = ''
     state.authNotice = reason
-    for (const field of ['access', 'refresh', 'class']) sessionStorage.removeItem(storageKey + '.' + field)
+    for (const field of ['access', 'refresh', 'class']) storage.removeItem(storageKey + '.' + field)
     clearUserLocalDrafts(previousUserId)
   }
 
@@ -146,8 +148,8 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
   function selectClass(id: string) {
     if (id && !state.classes.some(item => item.id === id)) return
     state.classId = id
-    if (id) sessionStorage.setItem(storageKey + '.class', id)
-    else sessionStorage.removeItem(storageKey + '.class')
+    if (id) storage.setItem(storageKey + '.class', id)
+    else storage.removeItem(storageKey + '.class')
   }
 
   function apiUrl(path: string) {
