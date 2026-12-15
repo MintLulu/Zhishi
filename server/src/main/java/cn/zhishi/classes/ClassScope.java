@@ -111,6 +111,7 @@ public class ClassScope implements WebMvcConfigurer {
         }).addPathPatterns("/api/v1/**")
           .excludePathPatterns(
               "/api/v1/health",
+              "/api/v1/ready",
               "/api/v1/auth/**",
               "/api/v1/users/me",
               "/api/v1/profile",
