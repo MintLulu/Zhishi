@@ -39,9 +39,9 @@ public class Circle {
     private final ZoneId zone;
     private record PostContent(String text, List<String> tags, List<String> images, String course, String resultCard) {}
     private final cn.zhishi.moderation.SensitiveWords words;
-    public Circle(cn.zhishi.moderation.SensitiveWords words,Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,
+    public Circle(cn.zhishi.moderation.SensitiveWords words,Store db,Studies studies,PostImages postImages,SocialPolicy policy,Notices notices,ClassScope scope,
         @Value("${app.timezone}") String zone) {
-        this.db=db; this.studies=studies; this.postImages=postImages; this.policy=policy; this.notices=notices;
+        this.db=db; this.studies=studies; this.postImages=postImages; this.policy=policy; this.notices=notices; this.scope=scope;
         this.words=words;
         this.zone=ZoneId.of(zone);
     }
@@ -265,21 +265,13 @@ public class Circle {
 
     @PutMapping("/posts/{id}/visibility") @Transactional
     public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
-        String value=choice(input,"visibility","PUBLIC","PRIVATE");
-        own(id);
-        if("PUBLIC".equals(value) && !policy.settings().publishEnabled()) throw conflict("本班暂未开放发布");
-        db.run("UPDATE posts SET visibility=? WHERE id=?",value,id);
-        return ok();
-    }
-
-    @PutMapping("/posts/{id}/visibility") @Transactional
-    public Object visibility(@PathVariable String id,@RequestBody Map<String,Object> input) {
         String next=choice(input,"visibility","PUBLIC","PRIVATE");
         var row=db.row("""
             SELECT class_id AS classId,recitation_id AS recitationId,study_id AS studyId,visibility_locked
             FROM posts WHERE id=? AND owner_id=? AND class_id=? AND state='ACTIVE' FOR UPDATE
             """,id,viewer().id(),viewer().cohort());
         if (Store.bool(row.get("visibility_locked"))) throw conflict("该成果已被管理员设为非公开，需管理员恢复");
+        if ("PUBLIC".equals(next) && !policy.settings().publishEnabled()) throw conflict("本班暂未开放发布");
         if ("PUBLIC".equals(next)) {
             String kind=row.get("recitationId") == null ? "STUDY" : "RECITATION";
             String record=(String)(row.get("recitationId") == null ? row.get("studyId") : row.get("recitationId"));
