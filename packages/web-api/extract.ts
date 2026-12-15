@@ -26,12 +26,26 @@ export class ExtractCancelled extends Error {
   }
 }
 
-/** 按来源顺序拼接块文本，用于校对输入框的初值。 */
+/**
+ * 按来源顺序拼接块文本，用于校对输入框的初值。
+ * 服务端规则（ocr/courseware.py）：同一来源的相邻块是长文本跨批续段，必须直接拼接、保留切分处的空格与换行；
+ * 不同来源（页码/工作表/章节/ZIP 路径）是独立内容单元，用单个换行分隔。
+ * 这里不做任何 strip/trim，避免改变正文。
+ */
 export function joinBlocks(blocks: ExtractBlock[]): string {
-  return blocks
-    .map(block => block.text.replace(/\s+$/u, ''))
-    .join('\n\n')
-    .trim()
+  let result = ''
+  let previousSource: string | undefined
+  for (const block of blocks) {
+    if (!result) {
+      result = block.text
+    } else if (block.source && block.source === previousSource) {
+      result += block.text
+    } else {
+      result += '\n' + block.text
+    }
+    previousSource = block.source
+  }
+  return result
 }
 
 function blockLabel(block: ExtractBlock): string {
@@ -86,7 +100,10 @@ export class ExtractRunner {
   }
 
   /** 运行直至完成；抛出错误时保留已成功批次的块与警告，重试会从失败 offset 续读。 */
-  async run(signal?: AbortSignal): Promise<void> {
+  async run(
+    signal?: AbortSignal,
+    onBatch?: (state: { offset: number; blocks: ExtractBlock[]; warnings: string[]; nextOffset: number | null }) => void,
+  ): Promise<void> {
     if (this.finished) return
     this.running = true
     this.failed = ''
@@ -97,6 +114,7 @@ export class ExtractRunner {
         if (signal?.aborted) throw new ExtractCancelled()
         // 按 offset 覆盖：同一 offset 重试时替换旧结果，避免重复追加。
         this.batches.set(this.nextOffset, result)
+        onBatch?.({ offset: this.nextOffset, blocks: this.blocks, warnings: this.warnings, nextOffset: result.nextOffset })
         if (result.nextOffset == null) {
           this.finished = true
           return

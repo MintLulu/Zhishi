@@ -68,8 +68,13 @@ await test('nextOffset 不前移时抛出可读错误', async () => {
   await assert.rejects(runner.run(), /续读位置异常/);
 });
 
-await test('joinBlocks 按顺序拼接并去除多余空白', async () => {
-  assert.equal(joinBlocks([block('a\n'), block('b')]), 'a\n\nb');
+await test('joinBlocks 同源块直接拼接、不同源单个换行、不裁剪空白', async () => {
+  // 同一来源的相邻块是跨批续段：直接拼接，保留切分处文字
+  assert.equal(joinBlocks([block('第一段是长文', '正文'), block('本的延续', '正文')]), '第一段是长文本的延续');
+  // 不同来源：单个换行分隔，且不 strip 块末尾空格
+  assert.equal(joinBlocks([block('第1页  ', '第 1 页'), block('第2页', '第 2 页')]), '第1页  \n第2页');
+  // 块自身的换行与空格原样保留
+  assert.equal(joinBlocks([block('a  \nb', 'x'), block('c', 'y')]), 'a  \nb\nc');
   assert.equal(joinBlocks([]), '');
 });
 

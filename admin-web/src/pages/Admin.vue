@@ -703,6 +703,7 @@ async function saveMaterial() {
   if (coursewareBusy.value) return
   await act(async () => {
     const current = editing.value
+    if (draft.value.content.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
     const points = draft.value.parseMode === 'AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
@@ -1227,7 +1228,7 @@ onMounted(() => {
         </select>
       </label>
       <label>新建课程名称（可选）<input v-model.trim="draft.courseName" maxlength="120" :disabled="!!draft.courseId" placeholder="填写后将创建新的课程号" /></label>
-      <label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="160000"></textarea></label>
+      <label>材料正文<textarea v-model="draft.content" required rows="5"></textarea></label>
       <label>知识点提取方式
         <select v-model="draft.parseMode" @change="draft.parseMode === 'AUTO' && (draft.points = '')">
           <option value="MANUAL">MANUAL · 手动填写</option>

@@ -19,6 +19,7 @@ const blocks = ref<ExtractBlock[]>([])
 const warnings = ref<string[]>([])
 const error = ref('')
 const parsing = ref(false)
+const applied = ref(false)
 let fileRef: File | undefined
 let runner: ExtractRunner | undefined
 let controller: AbortController | undefined
@@ -31,6 +32,7 @@ const modeOptions: { value: ExtractMode; label: string }[] = [
 ]
 
 const previewBlocks = computed(() => blocks.value)
+const hasBlocks = computed(() => blocks.value.some(block => block.text.length > 0))
 const tooLong = computed(() => content.value.length > 160000)
 
 function pick() {
@@ -56,6 +58,7 @@ function resetPreview() {
   error.value = ''
   parsing.value = false
   busy.value = false
+  applied.value = false
 }
 
 function deriveTitle(file: File, list: ExtractBlock[]): string {
@@ -73,11 +76,16 @@ async function run() {
   busy.value = true
   error.value = ''
   try {
-    await runner.run(controller.signal)
+    await runner.run(controller.signal, (state) => {
+      if (request === generation) {
+        blocks.value = state.blocks
+        warnings.value = state.warnings
+      }
+    })
     if (request !== generation) return
     blocks.value = runner.blocks
     warnings.value = runner.warnings
-    content.value = joinBlocks(blocks.value)
+    applied.value = false
     if (!title.value.trim()) title.value = deriveTitle(file, blocks.value)
     emit('source', file.name.slice(0, 120))
     if (/\.(pdf|docx|pptx)$/i.test(file.name)) emit('auto-parse', file)
@@ -85,11 +93,10 @@ async function run() {
     if (request !== generation) return
     if (cause instanceof Error && cause.name === 'ExtractCancelled') return
     if (isAbort(cause)) return
-    // 失败保留已取得的块与警告，允许从失败 offset 重试。
+    // 失败保留已取得的块与警告，允许从失败 offset 重试；不覆盖用户已校对正文。
     if (runner) {
       blocks.value = runner.blocks
       warnings.value = runner.warnings
-      content.value = joinBlocks(blocks.value)
     }
     error.value = runner?.error || (cause instanceof Error ? cause.message : '解析失败，请稍后重试。')
   } finally {
@@ -104,8 +111,20 @@ function retry() {
   if (fileRef) void run()
 }
 
+function cancel() {
+  abort()
+  parsing.value = false
+  busy.value = false
+}
+
 function clearFile() {
   resetPreview()
+}
+
+function applyContent() {
+  if (!hasBlocks.value) return
+  content.value = joinBlocks(blocks.value)
+  applied.value = true
 }
 
 async function onFile(event: Event) {
@@ -119,9 +138,10 @@ async function onFile(event: Event) {
   await run()
 }
 
-// 切换解析模式视为新一次解析：同一文件 + 新模式从头开始。
+// 切换解析模式视为新一次解析：同一文件 + 新模式从头开始（不覆盖已校对正文，中止旧请求）。
 watch(mode, () => {
   if (fileRef) {
+    abort()
     runner = undefined
     void run()
   }
@@ -138,19 +158,20 @@ onBeforeUnmount(() => {
 <template>
   <div class="extract-preview">
     <div class="file-row">
-      <button type="button" class="secondary" :disabled="disabled || parsing" @click="pick">选择文件</button>
+      <button type="button" class="secondary" :disabled="disabled" @click="pick">选择文件</button>
       <span class="file-name" :class="{ muted: !fileName }" role="status">{{ fileName || '未选择文件' }}</span>
-      <button v-if="fileName" type="button" class="link" :disabled="parsing" @click="clearFile">清除</button>
+      <button v-if="parsing" type="button" class="link" @click="cancel">取消解析</button>
+      <button v-else-if="fileName" type="button" class="link" :disabled="disabled" @click="clearFile">清除</button>
     </div>
     <input ref="inputRef" class="sr-only" type="file" tabindex="-1" :accept="EXTRACT_ACCEPT" :disabled="disabled" aria-label="课件文件" @change="onFile" />
 
     <label class="mode-field">解析模式
-      <select v-model="mode" :disabled="disabled || !fileName || parsing" aria-label="解析模式">
+      <select v-model="mode" :disabled="disabled || !fileName" aria-label="解析模式">
         <option v-for="option in modeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
     </label>
 
-    <p v-if="parsing" class="muted" role="status">正在解析课件，请稍候…</p>
+    <p v-if="parsing" class="muted" role="status">正在解析课件，请稍候（可随时取消或重新选择文件）…</p>
 
     <div v-if="previewBlocks.length" class="preview-list">
       <article v-for="(block, index) in previewBlocks" :key="index" class="block">
@@ -167,11 +188,18 @@ onBeforeUnmount(() => {
     <ul v-if="warnings.length" class="warnings">
       <li v-for="(warning, index) in warnings" :key="index" class="muted" role="status">{{ warning }}</li>
     </ul>
-    <p v-if="tooLong" class="hint" role="status">正文已超过 160000 字符，请拆分后分次导入，避免被截断。</p>
+
+    <div class="apply-row">
+      <button type="button" class="secondary" :disabled="!hasBlocks || parsing" @click="applyContent">
+        {{ applied ? '已应用到正文' : '应用识别文本到正文' }}
+      </button>
+    </div>
+
+    <p v-if="tooLong" class="hint" role="status">正文已超过 160000 字符，请拆分后分次导入，否则无法保存。</p>
 
     <p v-if="error" class="error" role="alert">
       {{ error }}
-      <button v-if="fileRef" type="button" class="link" :disabled="parsing" @click="retry">重试</button>
+      <button v-if="fileRef" type="button" class="link" @click="retry">重试</button>
     </p>
   </div>
 </template>
@@ -191,5 +219,6 @@ onBeforeUnmount(() => {
 .block-text { margin: .3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ui-ink); }
 .hint { color: #a16207; }
 .warnings { margin: 0; padding-left: 1.1rem; }
+.apply-row { display: flex; gap: .5rem; }
 .error { margin: 0; }
 </style>

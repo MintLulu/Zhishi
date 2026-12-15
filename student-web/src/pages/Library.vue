@@ -157,6 +157,7 @@ async function save() {
         break
       }
       case 'import': {
+        if(value.body.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
         const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
         if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
         await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,parseMode:parseMode.value,
@@ -166,6 +167,7 @@ async function save() {
       case 'version': {
         const current=materials.value.find(item=>item.id===operation.id)
         if(!current) throw new Error('未找到这份个人材料，请刷新后重试。')
+        if(value.body.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
         const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
         if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
         await api('/materials/'+operation.id+'/versions','POST',{
@@ -343,7 +345,7 @@ onMounted(()=>{
         />
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
-        <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:160000" required rows="6"></textarea></label>
+        <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:undefined" required rows="6"></textarea></label>
         <label v-if="edit.kind==='import' || edit.kind==='version'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 自动提取，确认后使用</option></select></label><label v-if="(edit.kind==='import' || edit.kind==='version') && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import' || edit.kind==='version'" class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p>
       </template>
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
