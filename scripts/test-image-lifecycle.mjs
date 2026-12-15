@@ -85,7 +85,29 @@ const recognized=await fetch(materialUrl,{method:'POST',headers:{
   Authorization:'Bearer '+owner.token,'X-Class-Id':owner.classId,
 },body:materialForm});
 assert.equal(recognized.status,200);
-assert.equal((await recognized.json()).data.text.replaceAll(' ',''),'ComputerNetwork');
+const extracted=(await recognized.json()).data;
+assert.equal(extracted.text.replaceAll(' ',''),'ComputerNetwork');
+assert.equal(extracted.lines,extracted.text.split('\n').length);
+assert.deepEqual(extracted.reviewLines,[]);
+async function extractFixture(filename, data, expected, mode='AUTO', token=owner.token) {
+  const form=new FormData()
+  form.set('file',new Blob([data]),filename)
+  form.set('mode',mode)
+  const response=await fetch(base+'/materials/extract',{method:'POST',
+    headers:token?{Authorization:'Bearer '+token,'X-Class-Id':owner.classId}:{},body:form})
+  assert.equal(response.status,expected,filename)
+  return (await response.json()).data
+}
+await extractFixture('lesson.png',png,401,'AUTO',null)
+await extractFixture('lesson.doc',png,415)
+await extractFixture('lesson.pdf',png,422)
+await extractFixture('lesson.txt','invalid mode',400,'UNKNOWN')
+const textPreview=await extractFixture('lesson.md','# 计算机网络',200)
+assert.equal(textPreview.blocks[0].text,'# 计算机网络')
+assert.equal(textPreview.nextOffset,null)
+const photoPreview=await extractFixture('lesson.png',png,200)
+assert.equal(photoPreview.blocks[0].kind,'OCR')
+assert.match(photoPreview.blocks[0].text,/Computer/)
 const unrelatedImage=await image(peer);
 assert.equal(await image(peer),unrelatedImage);
 await image(peer,loadSample(new URL('./fixtures/blank.png',import.meta.url)),'BLOCKED');

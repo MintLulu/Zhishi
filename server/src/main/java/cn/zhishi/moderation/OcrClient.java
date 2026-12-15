@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,21 @@ public final class OcrClient {
     private final String url;
     private final String token;
 
-    public record Result(String text,int lines,double confidence) {}
+    public record Result(String text,int lines,double confidence,List<Integer> reviewLines) {
+        // Older OCR installations only return the lowest score, without line positions.
+        boolean valid() {
+            if(text==null || text.isBlank() || text.length()>64000 || lines<1
+                    || !(confidence>0 && confidence<=1)) return false;
+            if(reviewLines==null) return true;
+            if(lines!=text.lines().count()) return false;
+            int previous=0;
+            for(Integer line:reviewLines) {
+                if(line==null || line<=previous || line>lines) return false;
+                previous=line;
+            }
+            return true;
+        }
+    }
 
     public OcrClient(ObjectMapper json,@Value("${OCR_URL:}") String url,@Value("${OCR_TOKEN:}") String token) {
         this.json=json;
@@ -46,8 +61,45 @@ public final class OcrClient {
                 throw new ApiProblem(422,"OCR_EMPTY","未识别到可用文字，请换用清晰的文字图片");
             if(response.statusCode()!=200) throw unavailable();
             var result=json.readValue(response.body(),Result.class);
-            if(result==null || result.text()==null || result.text().isBlank() || result.text().length()>64000
-                || result.lines()<1 || !(result.confidence()>0 && result.confidence()<=1)) throw unavailable();
+            if(result==null || !result.valid()) throw unavailable();
+            return result;
+        } catch(InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch(IOException | IllegalArgumentException ex) {
+            throw unavailable();
+        } finally {
+            slot.release();
+        }
+    }
+
+    public record Block(String source, String kind, String text, List<Integer> reviewLines, Double confidence) {}
+    public record Extraction(List<Block> blocks, List<String> warnings, Integer nextOffset) {}
+
+    public Extraction extract(org.springframework.web.multipart.MultipartFile file, String ext,
+                              String mode, int offset) {
+        if(url.isBlank() || token.length()<32) throw unavailable();
+        if(!slot.tryAcquire()) throw busy();
+        try {
+            URI endpoint=URI.create(url).resolve("extract?ext="+ext+"&mode="+mode+"&offset="+offset);
+            var request=HttpRequest.newBuilder(endpoint)
+                .timeout(Duration.ofSeconds(35))
+                .header("Authorization","Bearer "+token)
+                .header("Content-Type","application/octet-stream")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(file.getBytes())).build();
+            var response=http.send(request,info->{
+                long size=info.headers().firstValueAsLong("Content-Length").orElse(-1);
+                return size>0 && size<=1_000_000 ? HttpResponse.BodySubscribers.ofByteArray()
+                    : HttpResponse.BodySubscribers.replacing(new byte[0]);
+            });
+            if(response.statusCode()==429) throw busy();
+            if(response.statusCode()==422)
+                throw new ApiProblem(422,"EXTRACT_FAILED","没有可提取的文字，或文件已加密、损坏、超出解析限制。请检查后拆分或换图重试");
+            if(response.statusCode()!=200) throw unavailable();
+            var result=json.readValue(response.body(),Extraction.class);
+            if(result==null || result.blocks()==null || result.warnings()==null
+                    || result.nextOffset()!=null && result.nextOffset()<=offset
+                    || result.blocks().isEmpty() && result.nextOffset()==null) throw unavailable();
             return result;
         } catch(InterruptedException ex) {
             Thread.currentThread().interrupt();
