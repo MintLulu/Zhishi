@@ -27,25 +27,16 @@ export class ExtractCancelled extends Error {
 }
 
 /**
- * 按来源顺序拼接块文本，用于校对输入框的初值。
- * 服务端规则（ocr/courseware.py）：同一来源的相邻块是长文本跨批续段，必须直接拼接、保留切分处的空格与换行；
- * 不同来源（页码/工作表/章节/ZIP 路径）是独立内容单元，用单个换行分隔。
- * 这里不做任何 strip/trim，避免改变正文。
+ * 按顺序拼接块文本，用于校对输入框的初值。
+ * 注意：当前响应仅有 source/kind/text/reviewLines/confidence，不足以可靠区分
+ * 「同一来源跨批续段（长文本按 60000 字符切分）」与「同一来源的独立内容单元」
+ * （例如 XLSX 同一工作表里多条超过 4000 字符的行，服务端会以相同 source、相同 kind
+ * 返回相邻独立块）。因此这里不做「同源即直接拼接」的假设，统一按单个换行分隔、
+ * 不 strip/trim，避免把不同内容错误粘连或改变空白。跨批续段的无缝拼接需服务端
+ * 额外提供续段标记（如 block 级 `continuation` 或 `part`/`seq`），见执行报告。
  */
 export function joinBlocks(blocks: ExtractBlock[]): string {
-  let result = ''
-  let previousSource: string | undefined
-  for (const block of blocks) {
-    if (!result) {
-      result = block.text
-    } else if (block.source && block.source === previousSource) {
-      result += block.text
-    } else {
-      result += '\n' + block.text
-    }
-    previousSource = block.source
-  }
-  return result
+  return blocks.map(block => block.text).join('\n')
 }
 
 function blockLabel(block: ExtractBlock): string {

@@ -20,6 +20,7 @@ const warnings = ref<string[]>([])
 const error = ref('')
 const parsing = ref(false)
 const applied = ref(false)
+const confirming = ref(false)
 let fileRef: File | undefined
 let runner: ExtractRunner | undefined
 let controller: AbortController | undefined
@@ -108,7 +109,8 @@ async function run() {
 }
 
 function retry() {
-  if (fileRef) void run()
+  if (parsing.value || !fileRef) return
+  void run()
 }
 
 function cancel() {
@@ -122,9 +124,24 @@ function clearFile() {
 }
 
 function applyContent() {
-  if (!hasBlocks.value) return
+  if (!hasBlocks.value || parsing.value) return
+  const next = joinBlocks(blocks.value)
+  // 已有正文且内容与解析结果不同时，先确认覆盖，避免丢失手工编辑。
+  if (content.value && content.value !== next) {
+    confirming.value = true
+    return
+  }
+  doApply()
+}
+
+function doApply() {
   content.value = joinBlocks(blocks.value)
   applied.value = true
+  confirming.value = false
+}
+
+function cancelApply() {
+  confirming.value = false
 }
 
 async function onFile(event: Event) {
@@ -193,13 +210,18 @@ onBeforeUnmount(() => {
       <button type="button" class="secondary" :disabled="!hasBlocks || parsing" @click="applyContent">
         {{ applied ? '已应用到正文' : '应用识别文本到正文' }}
       </button>
+      <template v-if="confirming">
+        <span class="muted">正文已有内容，应用将覆盖，确认覆盖？</span>
+        <button type="button" class="danger" @click="doApply">确认覆盖</button>
+        <button type="button" class="link" @click="cancelApply">取消</button>
+      </template>
     </div>
 
     <p v-if="tooLong" class="hint" role="status">正文已超过 160000 字符，请拆分后分次导入，否则无法保存。</p>
 
     <p v-if="error" class="error" role="alert">
       {{ error }}
-      <button v-if="fileRef" type="button" class="link" @click="retry">重试</button>
+      <button v-if="fileRef" type="button" class="link" :disabled="parsing" @click="retry">重试</button>
     </p>
   </div>
 </template>
@@ -219,6 +241,7 @@ onBeforeUnmount(() => {
 .block-text { margin: .3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ui-ink); }
 .hint { color: #a16207; }
 .warnings { margin: 0; padding-left: 1.1rem; }
-.apply-row { display: flex; gap: .5rem; }
+.apply-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.danger { background: #b3261e; color: #fff; border: 0; border-radius: var(--ui-radius-sm); padding: .45rem .8rem; cursor: pointer; }
 .error { margin: 0; }
 </style>
