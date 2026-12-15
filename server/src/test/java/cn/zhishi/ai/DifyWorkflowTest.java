@@ -48,6 +48,8 @@ class DifyWorkflowTest {
                 case PREASSESS -> "{\"items\":[]}";
                 case CHAT -> ADVICE;
                 case SUGGEST -> "建议原文";
+                case EXAM_TURN -> "{\"message\":\"请说说这一点\"}";
+                case EXAM_EVAL -> "{\"items\":[]}";
             };
             JsonNode expected = operation == SUGGEST
                 ? json.valueToTree(Map.of("suggestion", model))
