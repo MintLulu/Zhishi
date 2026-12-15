@@ -27,7 +27,8 @@ public class AuthAttemptLimit implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/auth/login","/api/v1/auth/register","/api/v1/classes/join","/api/v1/images");
+        registry.addInterceptor(this).addPathPatterns("/api/v1/auth/login","/api/v1/auth/register","/api/v1/classes/join","/api/v1/images",
+            "/api/v1/materials/ocr","/api/v1/materials/extract");
     }
 
     @Override
