@@ -48,7 +48,7 @@ class Archive:
             budget["entries"] -= 1
             budget["size"] -= item.file_size
             if (min(budget.values()) < 0 or item.file_size > 12 * MB or item.flag_bits & 1
-                    or name in self.names or local_path("", name) != name.rstrip("/")):
+                    or name in self.names or local_path("", name) != name.rstrip("/") or ".." in name.split("/")):
                 raise ValueError("Unsafe archive")
             self.names.add(name)
 
@@ -152,7 +152,7 @@ def office(archive, ext):
             path = local_path("" if target.startswith("/") else name, target.lstrip("/"))
             if path not in seen and path in archive.names:
                 seen.add(path)
-                yield label + " · 配图", None, archive.read(path)
+                yield label + " · 配图", None, lambda target=path: archive.read(target)
 
 
 def sheets(archive):
@@ -281,11 +281,12 @@ def parts(ext, data, budget, notes):
                     budget["files"] -= 1
                     if budget["files"] < 0:
                         raise ValueError("Too many files")
-                    payload = archive.read(name)
                     try:
+                        payload = archive.read(name)
                         for source, text, image in parts(kind, payload, budget, notes):
                             yield name[:120] + " · " + source, text, image
-                    except (ValueError, KeyError, zipfile.BadZipFile, ET.ParseError, pdf.PdfiumError, xlrd.biffh.XLRDError):
+                    except (ValueError, KeyError, csv.Error, zipfile.BadZipFile, ET.ParseError,
+                            pdf.PdfiumError, xlrd.biffh.XLRDError):
                         if min(budget.values()) < 0:
                             raise
                         notes.add(name[:120] + " 无法解析，已跳过")

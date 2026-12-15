@@ -141,6 +141,29 @@ class Readers(unittest.TestCase):
         self.assertTrue(result["warnings"])
         self.assertEqual("Lesson", result["blocks"][0]["text"])
 
+    def test_long_text_no_gaps(self):
+        original = "文" * 59999 + "  \n" + "notes" * 14500
+        pieces = []
+        cursor = 0
+        while cursor is not None:
+            page = read("md", original.encode(), offset=cursor)
+            pieces.extend(b["text"] for b in page["blocks"])
+            self.assertTrue(page["nextOffset"] is None or page["nextOffset"] > cursor)
+            cursor = page["nextOffset"]
+        self.assertEqual(original, "".join(pieces))
+
+    def test_malformed_csv_does_not_discard_other_files(self):
+        page = read("zip", packed({"a.csv": '"unterminated', "b.md": "Lesson"}))
+        self.assertEqual("Lesson", page["blocks"][0]["text"])
+        self.assertTrue(page["warnings"])
+
+    def test_last_failed_image_ends_batch_with_warning(self):
+        data = packed({f"{i}.png": b"bad" for i in range(4)})
+        page = read("zip", data, offset=3)
+        self.assertEqual([], page["blocks"])
+        self.assertTrue(page["warnings"])
+        self.assertIsNone(page["nextOffset"])
+
     def test_resume(self):
         data = packed({f"{i}.png": b"bad" for i in range(4)} | {"z.txt":"Lesson"})
         result = read("zip", data)

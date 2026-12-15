@@ -41,6 +41,8 @@ class MaterialExtractTest {
         assertEquals(400,assertThrows(ApiProblem.class,()->controller.extract(file,"AUTO",-1)).status);
         var unknown = new MockMultipartFile("file","file.doc","text/plain",new byte[]{1});
         assertEquals(415,assertThrows(ApiProblem.class,()->controller.extract(unknown,"AUTO",0)).status);
+        var plain = new MockMultipartFile("file","page.MD","text/plain",new byte[1024*1024+1]);
+        assertEquals(413,assertThrows(ApiProblem.class,()->controller.extract(plain,"AUTO",0)).status);
         var large = new MockMultipartFile("file","image.jpg","image/jpeg",new byte[5*1024*1024+1]);
         assertEquals(413,assertThrows(ApiProblem.class,()->controller.extract(large,"AUTO",0)).status);
     }

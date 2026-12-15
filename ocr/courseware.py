@@ -66,11 +66,24 @@ def local_vision(pixels, mode):
         result = json.loads(response.read(128_000))
         choice = result["choices"][0]
         text = choice["message"]["content"].strip()
-        if choice.get("finish_reason") == "length" or text == "[EMPTY]" or not text:
+        if choice.get("finish_reason") == "length" or text == "[EMPTY]" or not text or len(text) > 32000:
             return None
         return text
     finally:
         connection.close()
+
+
+def segments(items):
+    # Split before numbering so a retry with the same offset is deterministic.
+    for label, text, image in items:
+        if image is not None:
+            yield label, text, image
+            continue
+        text = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
+        if not text:
+            continue
+        for start in range(0, len(text), 60_000):
+            yield label, text[start:start + 60_000], None
 
 
 def extract(ext, data, mode, offset, recognize):
@@ -79,7 +92,7 @@ def extract(ext, data, mode, offset, recognize):
     deadline = monotonic() + 13
     size = scans = 0
     resume = None
-    for index, (label, text, image) in enumerate(parts(ext, data, budget, notes)):
+    for index, (label, text, image) in enumerate(segments(parts(ext, data, budget, notes))):
         if index < offset:
             continue
         if scans >= 3 or monotonic() >= deadline or len(blocks) >= 160 or size >= 60_000:
@@ -109,15 +122,11 @@ def extract(ext, data, mode, offset, recognize):
             except Exception:
                 notes.add(label + " 未识别出可用文字，请校对或换图")
                 continue
-        text = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
-        if not text:
-            continue
+        if image is not None:
+            text = text.strip().replace("\r\n", "\n").replace("\r", "\n")
         if size and size + len(text) > 64_000:
             resume = index
             break
-        if len(text) > 64_000:
-            notes.add(label + " 过长，仅返回前 64000 个字符，请拆分原文件")
-            text = text[:64000]
         size += len(text)
         if kind == "TEXT" and blocks and blocks[-1]["source"] == label and blocks[-1]["kind"] == kind and len(blocks[-1]["text"]) < 4000:
             blocks[-1]["text"] += "\n" + text
@@ -125,7 +134,7 @@ def extract(ext, data, mode, offset, recognize):
             blocks.append(dict(source=label, kind=kind, text=text, reviewLines=review, confidence=confidence))
     if resume == offset:
         raise ValueError('No progress')
-    if not blocks and resume is None:
+    if not blocks and resume is None and not (offset and notes):
         raise ValueError("No text")
     if ext == "gif":
         notes.add("动图仅读取首帧")
