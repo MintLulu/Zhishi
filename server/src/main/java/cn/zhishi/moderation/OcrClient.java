@@ -98,8 +98,12 @@ public final class OcrClient {
             if(response.statusCode()!=200) throw unavailable();
             var result=json.readValue(response.body(),Extraction.class);
             if(result==null || result.blocks()==null || result.warnings()==null
-                    || result.nextOffset()!=null && result.nextOffset()<=offset
-                    || result.blocks().isEmpty() && result.nextOffset()==null) throw unavailable();
+                    || result.nextOffset()!=null && result.nextOffset()<=offset) throw unavailable();
+            // A resumed batch can end with only unreadable images. Return the warning to the caller.
+            if(result.blocks().isEmpty() && result.nextOffset()==null
+                    && (offset==0 || result.warnings().stream().noneMatch(w -> w!=null && !w.isBlank()))) {
+                throw unavailable();
+            }
             return result;
         } catch(InterruptedException ex) {
             Thread.currentThread().interrupt();
