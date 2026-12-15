@@ -1,0 +1,10 @@
+# Overlay for an existing host OCR service. Use after compose.release.yml.
+services:
+  ocr:
+    profiles: [embedded-ocr]
+  server:
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+    environment:
+      OCR_URL: ${OCR_URL:?Set the private host OCR_URL in .env}
