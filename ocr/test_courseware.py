@@ -147,10 +147,36 @@ class Readers(unittest.TestCase):
         cursor = 0
         while cursor is not None:
             page = read("md", original.encode(), offset=cursor)
+            self.assertEqual([cursor > 0], [b["continuation"] for b in page["blocks"]])
             pieces.extend(b["text"] for b in page["blocks"])
             self.assertTrue(page["nextOffset"] is None or page["nextOffset"] > cursor)
             cursor = page["nextOffset"]
         self.assertEqual(original, "".join(pieces))
+
+    def test_same_sheet_continuation_then_independent_row(self):
+        # Same label and kind throughout, including an independent row after the split.
+        row = "字" * 59999 + "  尾"
+        sheet = "<sheet>" + "".join("<row><c><v>" + s + "</v></c></row>"
+                                    for s in [row, "下行", "再一行"]) + "</sheet>"
+        data = packed({"xl/worksheets/sheet1.xml": sheet})
+        first = read("xlsx", data)
+        second = read("xlsx", data, offset=first["nextOffset"])
+        self.assertEqual(second, read("xlsx", data, offset=first["nextOffset"]))
+        blocks = first["blocks"] + second["blocks"]
+        self.assertEqual(1, len({(b["source"], b["kind"]) for b in blocks}))
+        self.assertEqual([False, True, False], [b["continuation"] for b in blocks])
+        joined = "".join(("" if i == 0 or b["continuation"] else "\n") + b["text"]
+                         for i, b in enumerate(blocks))
+        self.assertEqual(row + "\n下行\n再一行", joined)
+
+    def test_strip_before_split_only(self):
+        data = "\ufeff \t\r\n甲  \r\n\r乙\t 丙 \u3000".encode()
+        block = read("txt", data)["blocks"][0]
+        self.assertFalse(block["continuation"])
+        self.assertEqual("甲  \n\n乙\t 丙", block["text"])
+        with self.assertRaises(ValueError):
+            read("txt", b" \t\r\n")
+        self.assertFalse(read("png", LESSON.read_bytes())["blocks"][0]["continuation"])
 
     def test_malformed_csv_does_not_discard_other_files(self):
         page = read("zip", packed({"a.csv": '"unterminated', "b.md": "Lesson"}))
