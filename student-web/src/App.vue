@@ -29,6 +29,8 @@ const navigation = [
   { id: 'report', name: '学习报告', icon: BarChart3, page: Report },
   { id: 'profile', name: '个人中心', icon: UserRound, page: Profile },
 ]
+// 手机端底部导航只保留四项高频入口，其余功能从首页的“更多学习功能”进入；桌面端侧边导航保持全部入口。
+const mobileNavIds = new Set(['home', 'library', 'recite', 'profile'])
 const path = ref(location.hash.slice(1) || 'home')
 const active = computed(() => navigation.find(item => item.id === path.value.split('?')[0]) || navigation[0])
 const register = ref(false)
@@ -231,7 +233,7 @@ function setAuthMode(toRegister: boolean) {
     <aside v-if="!minimal" class="sidebar">
       <a href="#home" class="brand-link"><Brand caption="学习工作台" /></a>
       <nav class="main-nav" aria-label="学习导航">
-        <a v-for="item in navigation.filter(n=>!studyFloater.running || n.id!=='circle')" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id }">
+        <a v-for="item in navigation.filter(n=>!studyFloater.running || n.id!=='circle')" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id, 'mobile-secondary-nav': !mobileNavIds.has(item.id) }">
           <component :is="item.icon" :size="20" /><span>{{ item.name }}</span>
         </a>
       </nav>
@@ -266,4 +268,7 @@ function setAuthMode(toRegister: boolean) {
 .top-actions select { max-width: min(10rem, 30vw); }
 .auth-form .password-hint { margin: -2px 0 2px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .auth-form > p.notice { color: #136a63; }
+@media (max-width: 760px) {
+  .main-nav .mobile-secondary-nav { display: none; }
+}
 </style>

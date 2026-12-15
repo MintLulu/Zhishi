@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import JoinClass from '../components/JoinClass.vue'
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, BookOpen, CalendarCheck, ChevronRight, Clock3, Layers3 } from 'lucide-vue-next'
+import { ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, ChevronRight, Clock3, Layers3, Timer, Users } from 'lucide-vue-next'
 import { api, message, session } from '../api'
 import { listMaterials } from '../materials'
 import type { LearningActivity, Material, Recitation, Review, Stats } from '../types'
@@ -13,6 +13,14 @@ const activity=ref<LearningActivity>()
 const materials = ref<Material[]>([])
 const tasks=ref<Review[]>([])
 const draft=ref<Recitation>()
+// 手机端底部导航只保留四项，学习计划/自习专注/复习中心/学习圈子/学习报告从首页进入；桌面端该区块隐藏。
+const mobileTools = [
+  { id:'plan', name:'学习计划', desc:'任务与截止日期', icon:CalendarDays },
+  { id:'focus', name:'自习专注', desc:'专注计时与自习记录', icon:Timer },
+  { id:'review', name:'复习中心', desc:'到期复习与薄弱点', icon:CalendarCheck },
+  { id:'circle', name:'学习圈子', desc:'班级讨论与分享', icon:Users },
+  { id:'report', name:'学习报告', desc:'学习趋势与热力图', icon:BarChart3 },
+]
 const loading=ref(true)
 const error = ref('')
 const schedule=ref<Plan>()
@@ -89,6 +97,16 @@ async function saveGoal() {
     </div>
   </section>
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
+  <section class="mobile-tools" aria-label="更多学习功能">
+    <div class="section-head"><h2>更多学习功能</h2></div>
+    <div class="mobile-tool-grid">
+      <a v-for="tool in mobileTools" :key="tool.id" :href="'#' + tool.id" class="mobile-tool">
+        <span class="motion-icon blue"><component :is="tool.icon" :size="18" /></span>
+        <span><strong>{{ tool.name }}</strong><small>{{ tool.desc }}</small></span>
+        <ChevronRight :size="16" />
+      </a>
+    </div>
+  </section>
   <section class="home-bottom v3-home-agenda">
     <div class="panel"><div class="section-head"><h2>近期任务</h2><a href="#plan" class="link">打开学习计划 <ChevronRight :size="16" /></a></div>
       <a v-for="task in todayTasks" :key="task.id" :href="'#plan?task='+task.id" class="material-row"><span class="motion-icon blue"><CalendarCheck :size="17" /></span><span><strong>{{ task.title }}</strong><small><b v-if="task.due===schedule?.today" class="pill amber">今天截止</b>{{ task.due }}{{ task.priority==='HIGH'?' · 高优先级':'' }}</small></span><ChevronRight :size="16" /></a>
@@ -138,5 +156,17 @@ async function saveGoal() {
 .goal-fields label { margin: 0 }
 @media (max-width: 480px) {
   .goal-fields { grid-template-columns: 1fr }
+}
+.mobile-tools { display: none; }
+@media (max-width: 760px) {
+  .mobile-tools { display: block; margin-top: 14px; }
+  .mobile-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mobile-tool { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px; border: 0.5px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); }
+  .mobile-tool > span:nth-child(2) { flex: 1; min-width: 0; }
+  .mobile-tool strong { display: block; font-size: 13px; }
+  .mobile-tool small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mobile-tool .motion-icon { width: 32px; height: 32px; border-radius: 9px; }
+  .mobile-tool > svg { color: var(--muted); }
+  .mobile-tool:last-child { grid-column: 1 / -1; }
 }
 </style>

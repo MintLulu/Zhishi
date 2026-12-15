@@ -126,3 +126,26 @@ test('导入材料选中文件后显示文件名而不是未选择文件', async
   await expect(dialog.getByText('未选择文件')).toHaveCount(0)
   await expect(dialog.getByLabel('材料正文')).toHaveValue(/需求分析/)
 })
+
+test('移动端底部导航精简为四项，其余功能从首页进入；桌面端侧边导航保留全部入口', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mock(page)
+  await page.goto('/#home')
+  const nav = page.getByRole('navigation', { name: '学习导航' })
+  await expect(nav.getByRole('link')).toHaveCount(4)
+  for (const name of ['学习首页', '知识库', '知识复述', '个人中心']) {
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible()
+  }
+  for (const name of ['学习计划', '自习专注', '复习中心', '学习圈子', '学习报告']) {
+    await expect(nav.getByRole('link', { name, exact: true })).toBeHidden()
+  }
+  const tools = page.getByRole('region', { name: '更多学习功能' })
+  for (const [name, id] of [['学习计划', 'plan'], ['自习专注', 'focus'], ['复习中心', 'review'], ['学习圈子', 'circle'], ['学习报告', 'report']]) {
+    await expect(tools.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href', '#' + id)
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(nav.getByRole('link')).toHaveCount(9)
+  await expect(page.locator('.mobile-tools')).toBeHidden()
+})

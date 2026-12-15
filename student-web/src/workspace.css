@@ -294,7 +294,8 @@ html[data-theme=dark] .workspace .md-quote { background: #1d3140; color: var(--s
     box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.06);
   }
   .sidebar .brand-link { display: none; }
-  .workspace:not(.admin-workspace) .main-nav { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+  .workspace:not(.admin-workspace) .main-nav { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+  .workspace:not(.admin-workspace) .main-nav .mobile-secondary-nav { display: none; }
   .workspace:not(.admin-workspace) .main-nav a {
     min-height: 46px;
     padding: 5px 2px;
