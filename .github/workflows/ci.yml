@@ -52,6 +52,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Generate isolated OCR configuration
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "OCR_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Start default release Compose
         run: docker compose -f compose.release.yml up --build --wait --wait-timeout 180
       - name: Verify initial administrator can create the first class

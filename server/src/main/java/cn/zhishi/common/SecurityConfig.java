@@ -53,8 +53,8 @@ public class SecurityConfig {
             .cors(c->c.configurationSource(cors))
             .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(rules->rules
-                .requestMatchers(HttpMethod.GET,"/api/v1/health").permitAll()
-                .requestMatchers(HttpMethod.HEAD,"/api/v1/health").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/v1/health","/api/v1/ready").permitAll()
+                .requestMatchers(HttpMethod.HEAD,"/api/v1/health","/api/v1/ready").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/v1/auth/register","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/password-setup").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("TEACHER","ADMIN")
                 .requestMatchers(HttpMethod.DELETE,"/api/v1/settings/sessions").authenticated()
