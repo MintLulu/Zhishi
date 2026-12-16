@@ -903,7 +903,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   <div v-if="loading && !record" class="panel empty">正在载入…</div>
   <div v-else-if="!record" class="split-layout">
     <section class="panel">
-      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
+      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" :data-app-back="archiveView ? true : undefined" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
       <label v-if="session.classId">材料来源<select v-model="materialScope" @change="changeMaterialScope"><option value="CLASS">当前班级材料</option><option value="PERSONAL">我的个人材料</option></select></label>
       <div class="material-filters">
         <label>搜索材料<input v-model="materialFilter" type="search" placeholder="输入材料标题" /></label>
@@ -954,7 +954,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
   </div>
   <section v-else class="panel editor">
-    <div class="section-head"><button class="link" :disabled="busy || (checkingDraft && loading)" @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
+    <div class="section-head"><button class="link" :disabled="busy || (checkingDraft && loading)" data-app-back @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
     <h2>{{ record.title }} <small class="muted">V{{ record.version }}</small></h2>
     <div v-if="checkingDraft">
       <p v-if="loading" class="muted" role="status">正在确认服务端草稿…</p>

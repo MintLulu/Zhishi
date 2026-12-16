@@ -276,7 +276,7 @@ onMounted(()=>{
   <p v-if="notice" class="muted" role="status">{{ notice }}</p>
   <div class="library-layout">
     <section class="panel course-nav">
-      <div class="section-head"><h2>{{ archiveView?'归档课程':'我的课程' }}</h2><button class="link" @click="archiveView=!archiveView;load()"><Archive :size="15" /> {{ archiveView?'返回':'归档' }}</button></div>
+      <div class="section-head"><h2>{{ archiveView?'归档课程':'我的课程' }}</h2><button class="link" :data-app-back="archiveView ? true : undefined" @click="archiveView=!archiveView;load()"><Archive :size="15" /> {{ archiveView?'返回':'归档' }}</button></div>
       <p v-if="!courses.length && !loading" class="muted">{{ archiveView?'尚无归档课程。':'建一门课程开始整理。' }}</p>
       <button v-for="course in courses" :key="course.id" class="material-row selectable" :class="{chosen:selected?.id===course.id}" @click="openCourse(course.id)">
         <span class="motion-icon blue"><BookOpen :size="16" /></span><strong>{{ course.title }}</strong>

@@ -6,6 +6,7 @@ import type { Material, Study } from '../types'
 import { listMaterials } from '../materials'
 import Dialog from '../components/Dialog.vue'
 import { preferences, studyFloater } from '../workspace'
+import { inAndroid, reportFocus } from '../android'
 defineOptions({ name: 'StudyFocus' })
 const props = defineProps<{route:string}>()
 const emit = defineEmits<{minimal:[boolean]}>()
@@ -73,6 +74,10 @@ const seconds=computed(()=>{
 const clock = computed(() => [Math.floor(seconds.value/60),seconds.value%60].map(n=>String(n).padStart(2,'0')).join(':'))
 const progress = computed(()=>item.value && kind.value!=='STOPWATCH' ? Math.min(100,display.value / target.value * 100) : 0)
 const stage = computed(()=>item.value && item.value.mode==='FOCUS' && item.value.state!=='ENDED')
+const needsFullscreen = () => !inAndroid && !document.fullscreenElement
+if (inAndroid) {
+  watch(() => !stage.value ? 'idle' : running.value ? 'running' : 'paused', reportFocus)
+}
 const cadence = computed(()=>Math.max(100,Math.min(2000,Math.floor((item.value?.studyLeaseMs ?? 6000)/3))))
 
 function set(next:Study) {
@@ -121,8 +126,8 @@ watch(()=>props.route,route=>{
 })
 watch(running,value=>{studyFloater.running=value},{flush:'sync'})
 async function start() {
-  if(mode.value==='FOCUS' && !document.fullscreenElement) void fullscreen()
   await act(async()=>{
+    if (mode.value === 'FOCUS') await requireFullscreen()
     ended.value=undefined
     feedback.value=''
     const request={materialId:linkedMaterialId.value||undefined,mode:mode.value,goal:minutes.value,timerKind:timerKind.value,courseLabel:course.value,
@@ -142,7 +147,7 @@ async function start() {
       set(next)
       creation=undefined
       summary.value=''
-      localInterrupted.value=!!queuedInterruption || document.hidden || !navigator.onLine
+      localInterrupted.value=!!queuedInterruption || document.hidden || !navigator.onLine || (!!stage.value && needsFullscreen())
     } finally { admitting=false }
     if(localInterrupted.value) {
       const reason=queuedInterruption || '开场时页面不可见或连接中断'
@@ -164,7 +169,7 @@ async function send(action:string,reason='') {
       if (!unmounted) {
         set(next)
         if (action==='RESUME') {
-          if(!queuedInterruption && (document.hidden || !navigator.onLine)) queuedInterruption='恢复时页面不可见或连接中断'
+          if(!queuedInterruption && (document.hidden || !navigator.onLine || (stage.value && needsFullscreen()))) queuedInterruption='恢复时专注条件发生变化'
           localInterrupted.value=!!queuedInterruption
         }
         if (next.state==='ENDED') {
@@ -175,7 +180,7 @@ async function send(action:string,reason='') {
           ended.value=next
           history.value=[next,...history.value.filter(row=>row.id!==next.id)]
           stopNoise()
-          if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+          leaveFullscreen()
           item.value=undefined
           display.value=0
           emit('minimal',false)
@@ -205,9 +210,12 @@ async function interrupt(reason:string) {
   if(operation) { queuedInterruption=reason; return }
   try { await send('INTERRUPT',reason) } catch { /* last confirmation remains authoritative */ }
 }
-function visibility() { if(document.hidden && item.value?.state==='RUNNING') void interrupt('页面切至后台') }
+function background() {
+  if (admitting || running.value) void interrupt('页面切至后台')
+}
+function visibility() { if(document.hidden) background() }
 function fullscreenChange() {
-  if (!unmounted && !document.fullscreenElement && item.value?.mode==='FOCUS' && item.value.state==='RUNNING') void interrupt('退出全屏')
+  if (!unmounted && needsFullscreen() && stage.value && running.value) void interrupt('退出全屏')
 }
 function offline() { void interrupt('网络连接断开') }
 function pageHide() {
@@ -221,6 +229,8 @@ function pageHide() {
 async function control(action:string) {
   await act(async()=>{
     if(action==='RESUME' && (document.hidden || !navigator.onLine)) throw new Error('请回到学习页面并连接网络后继续')
+    // Request fullscreen while the resume click still has user activation.
+    if (action === 'RESUME' && stage.value) await requireFullscreen()
     let interruptedNow = false
     if(localInterrupted.value && item.value) {
       set(await api<Study>('/studies/'+item.value.id))
@@ -230,19 +240,27 @@ async function control(action:string) {
       }
     }
     if(action==='RESUME') {
-      if(stage.value && !document.fullscreenElement) await fullscreen()
+      if (stage.value && needsFullscreen()) throw new Error('请重新进入全屏后继续专注')
       queuedInterruption=''
     }
     if (item.value?.state!=='ENDED' && !(interruptedNow && action==='PAUSE')) await send(action)
     else endDialog.value=false
   })
 }
-async function fullscreen() {
+async function requireFullscreen() {
+  if (!needsFullscreen()) return
+  if (!document.fullscreenEnabled) throw new Error('当前浏览器不支持全屏，请使用普通模式')
   try {
-    if(document.fullscreenElement) await document.exitFullscreen()
-    else if(document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen()
-    else throw new Error('此浏览器不支持网页全屏')
-  } catch(e) { error.value=message(e) }
+    await document.documentElement.requestFullscreen()
+  } catch { throw new Error('未能进入全屏，请允许网页全屏后重试，或使用普通模式') }
+}
+function leaveFullscreen() {
+  if (!inAndroid && document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+}
+function fullscreen() {
+  if (inAndroid) return
+  if (document.fullscreenElement) leaveFullscreen()
+  else void act(requireFullscreen)
 }
 async function openAudio() {
   if(!('AudioContext' in window)) return
@@ -386,16 +404,20 @@ onMounted(()=>{
   document.addEventListener('visibilitychange',visibility)
   window.addEventListener('offline',offline)
   window.addEventListener('pagehide',pageHide)
-  document.addEventListener('fullscreenchange',fullscreenChange)
+  if (inAndroid) window.addEventListener('zhishi:background',background)
+  else document.addEventListener('fullscreenchange',fullscreenChange)
 })
 onBeforeUnmount(()=>{
   studyFloater.running=false; pageHide(); unmounted=true; emit('minimal',false); studyFloater.visible=false
-  if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+  leaveFullscreen()
   clearTimeout(heartbeat); clearInterval(animation)
   document.removeEventListener('visibilitychange',visibility)
   window.removeEventListener('hashchange',syncHash)
   window.removeEventListener('offline',offline); window.removeEventListener('pagehide',pageHide)
-  document.removeEventListener('fullscreenchange',fullscreenChange)
+  if (inAndroid) {
+    window.removeEventListener('zhishi:background',background)
+    reportFocus('idle')
+  } else document.removeEventListener('fullscreenchange',fullscreenChange)
   stopNoise()
   if(audio)void audio.close().catch(()=>{})
 })
@@ -433,7 +455,8 @@ onActivated(() => {
           <button type="button" role="tab" :aria-selected="mode==='NORMAL'" :class="{chosen:mode==='NORMAL'}" @click="mode='NORMAL'"><Timer :size="18" /> 普通模式</button>
           <button type="button" role="tab" :aria-selected="mode==='FOCUS'" :class="{chosen:mode==='FOCUS'}" @click="mode='FOCUS'"><Focus :size="18" /> 专注模式</button>
         </div>
-        <p class="muted">{{ mode==='FOCUS'?'专注模式会收起圈子与评论入口，离开标签页需确认后才继续计时。':'普通模式保留学习导航，适合不打断站内浏览。' }}</p>
+        <p v-if="mode==='FOCUS'" class="muted">{{ inAndroid ? '专注期间只显示计时页，切到后台会暂停计时。' : '开始专注后将进入全屏，离开标签页或退出全屏会暂停计时。' }}</p>
+        <p v-else class="muted">普通模式保留学习导航，适合不打断站内浏览。</p>
         <label>计时类型<select v-model="timerKind"><option value="COUNTDOWN">倒计时</option><option value="STOPWATCH">正计时</option><option value="POMODORO">番茄钟</option></select></label>
         <div v-if="timerKind!=='STOPWATCH'" class="preset"><button v-for="n in [15,25,45,60]" :key="n" type="button" class="secondary" :class="{chosen:minutes===n}" @click="minutes=n">{{ n }} 分钟</button></div>
         <label v-if="timerKind!=='STOPWATCH'">自定义时长（分钟）<input v-model.number="minutes" type="number" required min="1" max="240" /></label>
@@ -453,9 +476,10 @@ onActivated(() => {
           <button v-if="running" class="primary" :disabled="busy" @click="control('PAUSE')"><CirclePause :size="17" /> 暂停</button>
           <button v-else-if="item.onBreak || item.confirmedMs<target" class="primary" :disabled="busy||availableRest>0" @click="control('RESUME')"><Play :size="17" /> {{ item.onBreak?'开始下一轮':'继续自习' }}</button>
           <button class="secondary" @click="endDialog=true"><Square :size="15" /> {{ item.confirmedMs>=target?'结束并总结':'提前结束' }}</button>
-          <button class="secondary" @click="fullscreen"><Maximize :size="16" /> 切换全屏</button>
+          <button v-if="!inAndroid" class="secondary" @click="fullscreen"><Maximize :size="16" /> 切换全屏</button>
         </div>
-        <p class="muted center">{{ stage?'专注模式离开标签页或退出全屏都会暂停确认。':'普通模式切到后台也会暂停，返回后确认继续；后台时间不计入有效时长。' }}</p>
+        <p v-if="stage" class="muted center">{{ inAndroid ? '切到后台会暂停计时，回来后点「继续自习」即可。' : '离开标签页或退出全屏会暂停计时。' }}</p>
+        <p v-else class="muted center">普通模式切到后台也会暂停，返回后确认继续；后台时间不计入有效时长。</p>
       </template>
       <template v-else>
         <label>学习总结<textarea v-model="summary" rows="4" maxlength="4000" @input="keepSummary"></textarea></label>
@@ -464,7 +488,7 @@ onActivated(() => {
           <a class="secondary" :href="linkedMaterialId?'#recite?material='+linkedMaterialId:'#recite'"><BookOpen :size="15" /> 趁热去复述</a>
           <a v-if="item.eligible" class="secondary" :href="'#circle?study='+item.id">发布学习成果</a>
           <a v-if="item.taskId" class="secondary" :href="'#plan?task='+item.taskId">返回关联学习计划</a>
-          <button class="secondary" @click="reset">返回计时设置</button>
+          <button class="secondary" data-app-back @click="reset">返回计时设置</button>
           <button class="link danger" @click="deleteDialog=true">删除记录</button>
         </div>
         <p v-if="!item.eligible" class="muted">{{ item.eligibilityReason || '满足有效时长规则并填写总结后，才能发布成果。' }}</p>

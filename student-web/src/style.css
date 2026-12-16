@@ -274,13 +274,26 @@ details p { margin-top: 10px }
   .panel { padding: 13px }
   .dialog { padding: 13px 15px 18px }
   .mobile-only { display: inline-flex }
-  .auth-layout { display: block }
+  .auth-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh }
   .auth-cover { min-height: 150px; padding: 17px 20px 18px }
   .auth-intro { margin-top: 17px; margin-bottom: 0 }
   .auth-intro .eyebrow, .auth-intro p, .auth-cover .orbital { display: none }
   .auth-intro h1 { font-size: 24px; line-height: 1.15; margin: 6px 0 0; letter-spacing: -.04em }
   .auth-main { padding: 18px 20px 30px }
   .auth-form h2 { margin-top: 14px; font-size: 24px }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .auth-cover {
+    min-height: clamp(150px, 29dvh, 292px);
+    padding: clamp(18px, 3.6dvh, 36px) clamp(20px, 6vw, 42px);
+  }
+  .auth-intro h1 { font-size: clamp(24px, 3.5dvh, 32px); line-height: 1.22 }
+  .auth-main { padding: 28px clamp(20px, 6vw, 42px) max(36px, env(safe-area-inset-bottom)) }
+  .auth-main .auth-form { display: grid; gap: clamp(14px, 2.6dvh, 26px) }
+  .auth-main .auth-form > :is(h2, label) { margin: 0 }
+  .auth-main .auth-form input, .auth-main .auth-button { min-height: 48px }
+  .auth-main .auth-mode-switch { justify-self: center; margin: 0; min-height: 40px }
+  .auth-main .auth-links { justify-content: center; margin: 0 }
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important }
