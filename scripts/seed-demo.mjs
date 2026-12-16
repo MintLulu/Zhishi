@@ -72,7 +72,8 @@ async function loginOrRegisterStudent({ account, password, displayName }) {
   try {
     return await api('/auth/login', 'POST', { account, password })
   } catch {
-    return await api('/auth/register', 'POST', { account, password, displayName })
+    await api('/auth/register', 'POST', { account, password, displayName })
+    return await api('/auth/login', 'POST', { account, password })
   }
 }
 

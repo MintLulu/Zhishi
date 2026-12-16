@@ -192,7 +192,7 @@ input:focus, textarea:focus, select:focus {
 .auth-cover { background: radial-gradient(ellipse at 80% 74%, #2a7366, transparent 72%), #133236; }
 
 /* macOS Dark Mode Frosted Glass & Workbench Support */
-[data-theme=dark] {
+:root[data-theme=dark] {
   color-scheme: dark;
   --paper: #17232c;
   --canvas: #0f1820;

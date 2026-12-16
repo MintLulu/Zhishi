@@ -38,9 +38,11 @@ export async function fixtureFetch(url, init = {}) {
   let payload = result.code === 'OK' ? result.data : result;
   let status = response.status;
 
-  if (response.ok && payload?.accessToken && ['/auth/register','/auth/login','/auth/password'].includes(path)) {
+  const registered = path === '/auth/register' && payload?.accepted === true;
+  const signedIn = ['/auth/login','/auth/password'].includes(path) && payload?.accessToken;
+  if (response.ok && (registered || signedIn)) {
     let classId = headers.get('X-Class-Id') || priorClass;
-    if (path === '/auth/register') {
+    if (registered) {
       // Native registration intentionally returns {accepted:true}; inherited V3
       // scenarios still need a session, so authenticate explicitly before joining.
       const login = await fetch(base+'/auth/login',{

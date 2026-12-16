@@ -14,6 +14,7 @@ test('管理端 · 深链恢复当前模块', async ({ page }) => {
 
 test('管理端 · Dialog 支持 Escape 和焦点回退', async ({ page }) => {
   await adminLogin(page)
+  await page.getByRole('button', { name: '班级成员', exact: true }).click()
   const trigger = page.getByRole('button', { name: '调整成员', exact: true })
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: /调整成员/ })

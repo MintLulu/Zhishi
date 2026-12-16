@@ -359,6 +359,8 @@ onMounted(()=>{
 .course-nav .material-row { margin:.35rem 0 }
 .course-nav strong,.chapter-picker button,.resource-title { overflow-wrap:anywhere }
 .course-head,.chapter-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem }
+.course-head p, .course-head :is(.secondary,.link) { color:var(--ink) }
+.course-head :is(.secondary,.link):hover:not(:disabled) { color:var(--ink); background:var(--paper); border-color:var(--accent) }
 .course-head { margin-bottom:1rem; background:linear-gradient(115deg,var(--soft),var(--paper) 80%); color:var(--ink); }
 .chapter-picker { display:flex; flex-wrap:wrap; margin:.65rem 0; }
 .chapter-heading { margin:.6rem 0; }

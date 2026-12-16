@@ -77,7 +77,10 @@ assert.ok((await call('/admin/reports','GET',undefined,admin)).some(item=>item.i
 const resolution={action:'HIDE',reason:'测试下架'}
 await call('/admin/reports/'+report.id+'/resolve','PUT',resolution,admin)
 await call('/admin/reports/'+report.id+'/resolve','PUT',resolution,admin)
-const moderated=await call(resource,'GET',undefined,peer)
+const ownComment=(await call(resource,'GET',undefined,peer)).comments.find(item=>item.id===comment.id)
+assert.equal(ownComment.state,'HIDDEN')
+assert.equal(ownComment.visibility,'PRIVATE')
+const moderated=await call(resource,'GET',undefined,author)
 assert.ok(!moderated.comments.some(item=>item.id===comment.id))
 assert.equal(moderated.comments.find(item=>item.id===reply.id).replyAuthor,null)
 assert.ok((await call('/notices','GET',undefined,author)).some(item=>item.kind==='REPORT_RESULT'&&item.body.includes(resolution.reason)))
@@ -92,10 +95,11 @@ await call('/admin/settings','GET',undefined,admin)
 await call('/admin/settings','GET',undefined,author,403)
 
 if (process.env.TEST_OTHER_COHORT_URL) {
-  const outsider=(await register(process.env.TEST_OTHER_COHORT_URL)).token
-  await call(resource+'/likes','PUT',{enabled:true},outsider,404)
-  await call(resource+'/bookmark','PUT',{enabled:true},outsider,404)
-  await call(resource+'/reports','POST',{reason:'无权访问'},outsider,404)
+  const other=process.env.TEST_OTHER_COHORT_URL
+  const outsider=(await register(other)).token
+  await call(resource+'/likes','PUT',{enabled:true},outsider,404,other)
+  await call(resource+'/bookmark','PUT',{enabled:true},outsider,404,other)
+  await call(resource+'/reports','POST',{reason:'无权访问'},outsider,404,other)
 }
 await call(resource,'DELETE',undefined,author)
 assert.equal((await call('/posts?bookmarked=true','GET',undefined,peer)).length,0)
