@@ -92,10 +92,9 @@ public class PostImages {
     }
 
     private static long countActive(Store db,String owner) {
-        return db.count("""
-            SELECT COUNT(*) FROM images i LEFT JOIN posts p ON p.id=i.post_id
-            WHERE i.owner_id=? AND (i.post_id IS NULL OR (p.state='ACTIVE' AND p.visibility='PUBLIC'))
-            """,owner);
+        // Retained moderation evidence consumes the same finite quota as active uploads.
+        // BLOCKED rows contain no usable image payload and may be retried without charging quota.
+        return db.count("SELECT COUNT(*) FROM images WHERE owner_id=? AND scan_state<>'BLOCKED'",owner);
     }
 
     /**

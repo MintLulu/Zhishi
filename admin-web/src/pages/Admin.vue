@@ -140,10 +140,10 @@ const joinCodeInput = ref('')
 
 const courseFilter = ref('')
 const circleQuery = ref('')
-const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'>('ALL')
+const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'|'PRIVATE'>('ALL')
 const shownPosts = computed(() => posts.value.filter(row =>
   (!circleQuery.value || [row.author, row.text, row.course || ''].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
-  (circleState.value === 'ALL' || row.state === circleState.value),
+  (circleState.value === 'ALL' || (circleState.value === 'PRIVATE' ? row.visibility === 'PRIVATE' : row.state === circleState.value)),
 ))
 const classFilter = ref('')
 const classStatus = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
@@ -1043,7 +1043,7 @@ onMounted(() => {
             <div class="filters circle-admin-filters">
               <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文或课程" aria-label="搜索学习圈子成果" />
               <select v-model="circleState" aria-label="筛选成果状态">
-                <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
+                <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="PRIVATE">仅作者可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
               </select>
               <ElButton link type="primary" @click="circleQuery='';circleState='ALL'">清除筛选</ElButton>
             </div>
@@ -1053,21 +1053,21 @@ onMounted(() => {
               <ElTableColumn prop="commentCount" label="评论" min-width="75" />
               <ElTableColumn label="状态" min-width="95">
                 <template #default="{ row }">
-                  <ElTag :type="row.state === 'VISIBLE' ? 'success' : 'warning'">{{ row.state === 'VISIBLE' ? '可见' : row.state === 'HIDDEN' ? '已下架' : '已撤回' }}</ElTag>
+                  <ElTag :type="row.state === 'VISIBLE' && row.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ row.state === 'HIDDEN' ? '已下架' : row.state === 'WITHDRAWN' ? '已撤回' : row.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
                 </template>
               </ElTableColumn>
               <ElTableColumn label="操作" min-width="140" fixed="right">
                 <template #default="{ row }">
                   <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
                   <ElButton v-if="row.state === 'HIDDEN'" link type="success" @click="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')">恢复公开</ElButton>
-                  <ElButton v-if="row.state === 'VISIBLE' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
+                  <ElButton v-if="row.state === 'VISIBLE' && row.visibility === 'PUBLIC' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
                 </template>
               </ElTableColumn>
             </ElTable>
           </section>
 
           <!-- ===== 班级空间：5. 举报管理 ===== -->
-          <AdminSocial v-else-if="tab === 'reports'" view="reports" @open-post="open" />
+          <AdminSocial v-else-if="tab === 'reports'" :key="session.classId + ':reports'" view="reports" @open-post="open" />
 
           <!-- ===== 班级空间：6. 班级成员（合并原成员 + 用户管理） ===== -->
           <ClassMembers v-else-if="tab === 'members'" />
@@ -1296,7 +1296,7 @@ onMounted(() => {
   <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined; postImageViewer = undefined">
     <div class="post-detail-head">
       <div><strong>{{ post.author }}</strong><small>{{ dateLabel(post.created) }}</small></div>
-      <ElTag :type="post.state === 'VISIBLE' ? 'success' : 'warning'">{{ post.state === 'VISIBLE' ? '公开可见' : post.state === 'HIDDEN' ? '已下架' : '已撤回' }}</ElTag>
+      <ElTag :type="post.state === 'VISIBLE' && post.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ post.state === 'HIDDEN' ? '已下架' : post.state === 'WITHDRAWN' ? '已撤回' : post.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
     </div>
     <div class="post-detail-meta"><span v-if="post.course">课程：{{ post.course }}</span><span>评论 {{ post.commentCount }}</span><span v-if="post.likeCount !== undefined">点赞 {{ post.likeCount }}</span></div>
     <div v-if="post.resultCard" class="post-result-card"><small>成果卡片</small><strong>{{ post.resultCard }}</strong></div>

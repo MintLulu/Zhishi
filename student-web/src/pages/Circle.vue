@@ -304,8 +304,9 @@ onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnRet
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
-      <p>发布班级 · {{session.classes.find(c=>c.id===session.classId)?.name}}</p>
-      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="selectRecord"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">发布到班级<select v-model="publishClassId" required :disabled="classLoading||!recordId"><option value="" disabled>{{ classLoading?'正在读取可发布班级…':'请选择发布班级' }}</option><option v-for="item in publishClasses" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <p v-if="classError" class="error" role="alert">{{ classError }}</p>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
       <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
@@ -335,7 +336,7 @@ onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnRet
       <strong>{{ entry.author }}</strong> <small class="muted">{{ dateLabel(entry.created) }}</small><small v-if="entry.replyAuthor" class="reply-label">回复 {{ entry.replyAuthor }}</small>
       <p class="pre">{{ entry.text }}</p>
       <div class="actions">
-        <button v-if="publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
+        <button v-if="detail.visibility!=='PRIVATE' && publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
         <template v-if="entry.mine">
           <span v-if="entry.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
           <button v-else class="link" @click="setCommentVisibility(entry,entry.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ entry.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
@@ -345,11 +346,12 @@ onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnRet
         <button v-if="settings.reportsEnabled && !entry.mine" class="link danger" @click="report(detail.id,entry.id)">举报评论</button>
       </div>
     </div>
-    <form v-if="publishingOpen && settings.commentsEnabled" @submit.prevent="sendComment">
+    <form v-if="detail.visibility!=='PRIVATE' && publishingOpen && settings.commentsEnabled" @submit.prevent="sendComment">
       <p v-if="replyTo" class="reply-compose">回复 {{ replyTo.author }} <button type="button" class="link" @click="chooseReply()">取消回复</button></p>
       <label>添加评论<textarea id="comment-input" v-model="comment" rows="2" maxlength="1000" required></textarea></label>
       <button class="primary" :disabled="busy||!comment.trim()">发送评论</button>
     </form>
+    <p v-else-if="detail.visibility==='PRIVATE'" class="muted">这条成果仅自己可见，不开放点赞、评论或回复。</p>
     <p v-else class="muted">本班暂未开放评论。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
   </Dialog>

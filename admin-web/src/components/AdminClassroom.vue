@@ -201,7 +201,7 @@ onMounted(load)
       </section>
     </div>
 
-    <AdminSocial view="class" />
+    <AdminSocial :key="session.classId" view="class" />
     <ClassAiConnectionSettings v-if="!currentClassDisabled" :key="session.user?.id + ':' + session.classId" :class-id="session.classId" />
     <p v-else class="panel muted">班级已禁用，恢复后可配置</p>
   </div>

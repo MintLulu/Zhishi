@@ -96,8 +96,15 @@ public class Circle {
     }
     @GetMapping("/admin/posts") @Transactional(readOnly = true)
     public Object moderation() {
-        return views(db.list(POST+" WHERE p.class_id=? AND p.state='ACTIVE' ORDER BY p.created_at DESC,p.id DESC LIMIT 150",
-            viewer().cohort()));
+        return views(db.list(POST+"""
+            WHERE p.class_id=? AND (
+                p.state='ACTIVE'
+                OR (p.state='DELETED' AND (
+                    EXISTS (SELECT 1 FROM post_reports r WHERE r.post_id=p.id)
+                    OR EXISTS (SELECT 1 FROM audit a WHERE a.target_id=p.id AND a.action='POST_HIDE')
+                ))
+            ) ORDER BY p.created_at DESC,p.id DESC LIMIT 150
+            """,viewer().cohort()));
     }
     @GetMapping("/admin/posts/{id}") @Transactional(readOnly = true)
     public Object moderationDetail(@PathVariable String id) {
@@ -426,7 +433,8 @@ public class Circle {
         db.run("UPDATE posts SET state='DELETED' WHERE id=? AND state<>'DELETED'",id);
         db.run("UPDATE comments SET state='DELETED' WHERE post_id=? AND state<>'DELETED'",id);
         db.run("DELETE FROM post_reactions WHERE post_id=?",id);
-        db.run("DELETE FROM images WHERE post_id=?",id);
+        // Keep moderated images as restricted evidence. Student image access remains blocked by READABLE_POST;
+        // administrators can inspect them through the retained report/audit path.
     }
 
     /** Soft-delete a moderated comment and all of its replies. */

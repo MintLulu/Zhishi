@@ -8,6 +8,7 @@ const error = ref(false)
 watch(() => props.id, async (id, _old, cleanup) => {
   let current = true
   error.value = false
+  if (url.value) { URL.revokeObjectURL(url.value); url.value = '' }
   cleanup(() => { current = false })
   try {
     const source = await media(id)

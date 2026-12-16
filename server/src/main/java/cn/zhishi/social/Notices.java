@@ -14,9 +14,12 @@ public class Notices {
     private static final String VISIBLE = """
         SELECT n.id,n.kind,
           CASE n.kind WHEN 'MODERATION' THEN n.title WHEN 'COMMENT' THEN '你的成果收到评论'
-            WHEN 'REPLY' THEN '你的评论收到回复' ELSE '举报已处理' END AS title,
-          CASE n.kind WHEN 'MODERATION' THEN n.body WHEN 'REPORT_RESULT' THEN CONCAT(
-            CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' ELSE '老师已处理该举报' END,' · ',COALESCE(r.resolution_reason,''))
+            WHEN 'REPLY' THEN '你的评论收到回复' WHEN 'REPORT_RESULT' THEN
+              CASE r.state WHEN 'REJECTED' THEN '举报已驳回' WHEN 'HIDDEN' THEN '举报已处理：内容下架'
+                WHEN 'DELETED' THEN '举报已处理：内容删除' ELSE '举报已处理' END
+            ELSE '班级通知' END AS title,
+          CASE n.kind WHEN 'MODERATION' THEN n.body WHEN 'REPORT_RESULT' THEN
+            COALESCE(NULLIF(n.body,''),NULLIF(r.resolution_reason,''))
           ELSE NULL END AS body,
           n.created_at AS created,n.post_id AS postId,n.comment_id AS commentId
         FROM notices n
