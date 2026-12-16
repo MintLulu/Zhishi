@@ -41,7 +41,14 @@ if (otherCohort) {
   assert.notEqual(otherCohort,root)
 }
 
-await call('/auth/register','POST',{username:process.env.TEST_ADMIN_ACCOUNT,name:'保留名',password},null,409)
+// Duplicate registration must not disclose account existence or replace the password.
+const duplicate = await fetch(root+'/auth/register',{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({account:process.env.TEST_ADMIN_ACCOUNT,displayName:'保留名',password}),
+})
+assert.equal(duplicate.status,201)
+assert.deepEqual((await duplicate.json()).data,{accepted:true})
+await call('/auth/login','POST',{username:process.env.TEST_ADMIN_ACCOUNT,password},null,401)
 await call('/auth/login','POST',{username:user.username,password:'你'.repeat(25)},null,400)
 await call('/profile','PATCH',{name:'暂不支持的方法'},owner,405)
 

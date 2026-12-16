@@ -28,10 +28,15 @@ const admin = await login(account, password)
 const teacherAccount = 'session_t_' + suffix
 const teacher = await request('/admin/admins', 'POST', { account: teacherAccount, displayName: '会话回归教师' }, admin)
 assert.equal(teacher.code, 'OK', teacher.message)
-const initial = await login(teacherAccount, '12345678')
-check(initial.user.mustChangePassword === true, '教师默认密码触发首次改密')
-const changed = await request('/auth/password', 'PUT', { newPassword: 'Session2026!', confirmPassword: 'Session2026!' }, initial)
-check(changed.code === 'OK' && changed.data.user.mustChangePassword === false, '首次改密可省略原密码')
+const setup = { account: teacherAccount, setupToken: teacher.data.setupToken,
+  newPassword: 'TeacherInitial2026!', confirmPassword: 'TeacherInitial2026!' }
+check(typeof setup.setupToken === 'string' && setup.setupToken.length >= 8, '教师开户返回初始化凭证')
+check((await request('/auth/password-setup', 'POST', setup)).data?.accepted === true, '教师首次设置密码')
+check((await request('/auth/password-setup', 'POST', setup)).status === 401, '初始化凭证不可重复使用')
+const initial = await login(teacherAccount, setup.newPassword)
+check(initial.user.mustChangePassword === false, '完成初始化后无需强制改密')
+const changed = await request('/auth/password', 'PUT', { oldPassword: setup.newPassword, newPassword: 'Session2026!', confirmPassword: 'Session2026!' }, initial)
+check(changed.code === 'OK' && changed.data.user.mustChangePassword === false, '教师改密后签发新会话')
 const current = changed.data
 check((await request('/users/me', 'GET', undefined, initial)).status === 401, '改密吊销旧登录')
 check((await request('/auth/password', 'PUT', { newPassword: 'Another2026!', confirmPassword: 'Another2026!' }, current)).status === 401, '正常改密不可省略原密码')
@@ -49,7 +54,7 @@ assert.equal(studentRegistered.code, 'OK', studentRegistered.message)
 for (const [role, name, secret, owner] of [
   ['管理员', account, password, admin],
   ['教师', teacherAccount, 'Session2026!', current],
-  ['学生', studentAccount, 'Student2026!', studentRegistered.data],
+  ['学生', studentAccount, 'Student2026!', await login(studentAccount, 'Student2026!')],
 ]) {
   const other = await login(name, secret)
   const result = await request('/settings/sessions', 'DELETE', undefined, owner)

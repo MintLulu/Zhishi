@@ -50,10 +50,10 @@ async function mock(page: Page) {
   })
 }
 
-test('首页就地设置每日目标并隐藏重复的学习工具卡片', async ({ page }) => {
+test('首页就地设置每日目标并仅显示一组学习工具', async ({ page }) => {
   await mock(page)
   await page.goto('/#home')
-  await expect(page.getByRole('heading', { name: '学习工具' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '学习工具' })).toHaveCount(1)
   await page.getByRole('button', { name: '设置目标' }).click()
   const dialog = page.getByRole('dialog', { name: '设置每日目标' })
   await expect(dialog).toBeVisible()
