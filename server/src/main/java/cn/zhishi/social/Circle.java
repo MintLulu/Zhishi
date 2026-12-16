@@ -519,7 +519,7 @@ public class Circle {
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?
                     AND (
-                        %s
+                        (%s AND NOT p.visibility_locked)
                         OR (? IN ('ADMIN','TEACHER') AND (
                             p.state='ACTIVE'
                             OR (p.state='DELETED' AND (
