@@ -147,7 +147,8 @@ if (process.env.TEST_CLASS_JOIN_CODE) {
   assert.equal(post.body, undefined);
   assert.equal(post.aiResult, undefined);
   const postPath = '/posts/' + post.id;
-  await call(postPath, { token: peer, status: 403 });
+  // 未加入任何班级的同学先被要求选择班级（400 MISSING_CLASS_ID），读不到帖子
+  await call(postPath, { token: peer, status: 400 });
   if (process.env.TEST_TEACHER_ACCOUNT) {
     await call('/classes/join', { token: peer, method: 'POST', body: { joinCode: process.env.TEST_CLASS_JOIN_CODE } });
     const teacher = (await call('/auth/login', { method: 'POST', body: {
@@ -157,24 +158,24 @@ if (process.env.TEST_CLASS_JOIN_CODE) {
     const changeVisibility = publishEnabled => call('/admin/settings', { token: teacher, classId,
       method: 'PUT', body: { ...original, publishEnabled, reason: 'F3 visibility fixture' } });
     const comment = { id: crypto.randomUUID(), text: 'Peer feedback' };
-    await call(postPath + '/bookmark', { token: peer, method: 'PUT', body: { enabled: true } });
-    await call(postPath + '/comments', { token: peer, method: 'POST', body: comment });
+    await call(postPath + '/bookmark', { token: peer, classId, method: 'PUT', body: { enabled: true } });
+    await call(postPath + '/comments', { token: peer, classId, method: 'POST', body: comment });
     try {
       await changeVisibility(false);
       assert.deepEqual(await get(path + '/share-targets'), []);
-      assert.equal((await get(postPath)).comments.length, 0);
-      assert.equal((await get(postPath)).commentCount, 0);
+      assert.equal((await call(postPath, { token, classId })).comments.length, 0);
+      assert.equal((await call(postPath, { token, classId })).commentCount, 0);
       for (const url of ['/posts', '/posts?bookmarked=true']) {
-        assert.ok(!(await call(url, { token: peer })).some(item => item.id === post.id));
+        assert.ok(!(await call(url, { token: peer, classId })).some(item => item.id === post.id));
       }
-      await call(postPath, { token: peer, status: 404 });
-      await call(postPath + '/likes', { token: peer, method: 'PUT', body: { enabled: true }, status: 404 });
+      await call(postPath, { token: peer, classId, status: 404 });
+      await call(postPath + '/likes', { token: peer, classId, method: 'PUT', body: { enabled: true }, status: 404 });
       assert.equal((await call('/admin' + postPath, { token: teacher, classId })).comments[0].id, comment.id);
     } finally {
       await changeVisibility(original.publishEnabled);
     }
-    assert.ok((await call('/posts?bookmarked=true', { token: peer })).some(item => item.id === post.id));
-    assert.equal((await call(postPath, { token: peer })).comments[0].id, comment.id);
+    assert.ok((await call('/posts?bookmarked=true', { token: peer, classId })).some(item => item.id === post.id));
+    assert.equal((await call(postPath, { token: peer, classId })).comments[0].id, comment.id);
   }
 }
 await send('/materials/'+material.id+'/archive','PUT',{archived:true});

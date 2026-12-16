@@ -141,6 +141,46 @@ class AssessmentAssistantTest {
     }
 
     @Test
+    void fillsUnmentionedPointsAsDefaultMissedOnlyAfterAtLeastOneValidRating() {
+        when(materials.pointRows("version")).thenReturn(List.of(
+            Map.of("id", "a", "pointText", "缓存复用"),
+            Map.of("id", "b", "pointText", "缓存失效")));
+        var valid = Map.of("knowledgePointId", "a", "result", "MASTERED",
+            "reason", "补充提到复用", "source", "SUPPLEMENT", "quote", "缓存能复用数据。");
+        when(workflow.run(eq(PERSONAL), eq(PREASSESS), anyMap()))
+            .thenReturn(Optional.of(json.valueToTree(Map.of("items", List.of(valid)))));
+
+        var reply = (Map<?, ?>) assistant.preassessment(DRAFT_ID, Map.of("revision", 7));
+        assertEquals(true, reply.get("available"));
+        var items = (List<?>) reply.get("items");
+        assertEquals(2, items.size());
+        assertEquals(valid, items.get(0));
+        var missing = (Map<?, ?>) items.get(1);
+        assertEquals("b", missing.get("knowledgePointId"));
+        assertEquals("MISSED", missing.get("result"));
+        assertEquals("NOT_FOUND", missing.get("source"));
+        assertEquals("", missing.get("quote"));
+        assertTrue(String.valueOf(missing.get("reason")).contains("默认记为遗漏"));
+        verify(recitations).savePreassessment(eq(DRAFT_ID), eq(7), anyMap(), eq(List.of()));
+    }
+
+    @Test
+    void doesNotFillMissedWhenNoValidRatingWasValidated() {
+        when(materials.pointRows("version")).thenReturn(List.of(
+            Map.of("id", "a", "pointText", "缓存复用"),
+            Map.of("id", "b", "pointText", "缓存失效")));
+        var bad = Map.of("knowledgePointId", "a", "result", "MASTERED",
+            "reason", "只有一个术语", "source", "SUPPLEMENT", "quote", "不存在的引文");
+        when(workflow.run(eq(PERSONAL), eq(PREASSESS), anyMap()))
+            .thenReturn(Optional.of(json.valueToTree(Map.of("items", List.of(bad), "feedback", "整体反馈"))));
+
+        var reply = (Map<?, ?>) assistant.preassessment(DRAFT_ID, Map.of("revision", 7));
+        assertEquals(true, reply.get("available"));
+        assertEquals(List.of(), reply.get("items"));
+        assertEquals(List.of(Map.of("knowledgePointId", "a", "reason", "只有一个术语")), reply.get("comments"));
+    }
+
+    @Test
     void staleClassConsentDoesNotStartAnyAssessmentWorkflow() {
         when(workflow.businessAccess(OWNER, CLASS, DRAFT_ID, "expired-class-consent"))
             .thenReturn(new DifyWorkflow.BusinessAccess(OWNER, CLASS, null, true, true));
