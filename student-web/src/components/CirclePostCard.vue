@@ -25,7 +25,7 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
       <strong>{{ post.resultCard }}</strong>
     </div>
     <p class="pre">{{ post.text }}</p>
-    <div v-if="post.images.length && post.state==='VISIBLE'" class="post-images"><Media v-for="id in post.images" :key="id" :id="id" /></div>
+    <div v-if="post.images.length && post.state==='VISIBLE'" class="post-images"><Media v-for="id in post.images" :key="id" :id="id" :interactive="true" @open="$emit('open')" /></div>
     <div v-if="post.tags.length" class="tags"><button v-for="item in post.tags" :key="item" class="pill tag-button" @click="$emit('tag',item)"># {{ item }}</button></div>
     <div class="card-actions">
       <template v-if="post.state==='VISIBLE'">

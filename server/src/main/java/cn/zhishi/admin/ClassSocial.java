@@ -56,9 +56,11 @@ public class ClassSocial {
                    resolution_reason AS resolution
             FROM post_reports WHERE id=? AND post_id=? FOR UPDATE
             """,id,post);
-        String state="HIDE".equals(action) ? "HIDDEN" : "DELETE".equals(action) ? "DELETED" : "DISMISSED";
+        // The database stores a rejected report as REJECTED; DISMISSED is the UI label only.
+        String state="HIDE".equals(action) ? "HIDDEN" : "DELETE".equals(action) ? "DELETED" : "REJECTED";
+        String visibleState="REJECTED".equals(state) ? "DISMISSED" : state;
         if (!"OPEN".equals(report.get("state"))) {
-            if (state.equals(report.get("state")) && reason.equals(report.get("resolution"))) return ok();
+            if (visibleState.equals(report.get("state")) && reason.equals(report.get("resolution"))) return ok();
             throw conflict("该举报已处理");
         }
         String comment=(String)report.get("comment_id");

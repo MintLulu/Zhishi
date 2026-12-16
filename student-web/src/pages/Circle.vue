@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Sparkles, Users, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, RefreshCw, Reply, Sparkles, Users, X } from 'lucide-vue-next'
 import { api, dateLabel, message, newId, session } from '../api'
 import type { Recitation, Study } from '../types'
 import type { CircleComment, CircleNotice, CirclePost, CircleSettings } from '../circle-types'
@@ -17,6 +17,7 @@ const date=ref('')
 const course=ref('')
 const courses=ref<string[]>([])
 const detail=ref<CirclePost>()
+const imageViewer=ref<string>()
 const editing=ref<CirclePost | null>()
 const recordId=ref('')
 const records=ref<{key:string;label:string;suggestedCard:string;suggestedCourse:string}[]>([])
@@ -42,6 +43,7 @@ const inboxError=ref('')
 const unread=computed(()=>inbox.value.filter(item=>!item.read).length)
 const reporting=ref<{postId:string;commentId?:string}>()
 const reportReason=ref('')
+const reportDone=ref(false)
 const loading=ref(true)
 const busy=ref(false)
 const uploading=ref(false)
@@ -233,15 +235,17 @@ async function read(item:CircleNotice) {
   }catch(e){inboxError.value=message(e)}
 }
 function report(postId:string,commentId?:string) {
-  reporting.value={postId,commentId};reportReason.value='';modalError.value=''
+  reporting.value={postId,commentId};reportReason.value='';reportDone.value=false;modalError.value=''
 }
 async function sendReport() {
   const target=reporting.value
   if(!target)return
   await act(async()=>{
-    await api('/posts/'+target.postId+'/reports','POST',{commentId:target.commentId,reason:reportReason.value})
-    reporting.value=undefined
-    detailNotice.value='举报已提交，可在通知中查看处理结果'
+    await api<{id:string;state:'OPEN'|'DISMISSED'|string}>('/posts/'+target.postId+'/reports','POST',{commentId:target.commentId,reason:reportReason.value})
+    const success='举报已提交，管理员处理后会通过班级通知告知你。'
+    reportDone.value=true
+    notice.value=success
+    detailNotice.value=success
   })
 }
 async function toggleVisibility(post:CirclePost) {
@@ -258,7 +262,11 @@ async function withdraw() {
   if(!detail.value || !window.confirm('撤回这条成果？原分享及图片链接会立即失效。'))return
   await act(async()=>{await api('/posts/'+detail.value?.id,'DELETE');detail.value=undefined;notice.value='成果已撤回';await load()})
 }
+function refreshOnReturn() {
+  if (document.visibilityState==='visible') void load()
+}
 onMounted(async()=>{
+  document.addEventListener('visibilitychange',refreshOnReturn)
   mode.value=query.get('mine')==='true'?'mine':query.get('bookmarked')==='true'?'bookmarks':'class'
   void Promise.allSettled([loadCourses(),loadInbox(),api<CircleSettings>('/circle/settings').then(value=>settings.value=value)])
   await load()
@@ -266,11 +274,13 @@ onMounted(async()=>{
   if(post)await open(post)
   else if(query.has('recitation')||query.has('study'))await compose()
 })
+onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnReturn))
 </script>
 
 <template>
   <div class="circle-page">
   <div class="page-title"><div><h1>学习圈子</h1><p>分享你选择公开的学习成果，与班级同学交流。</p></div><div class="actions">
+    <button class="secondary" :disabled="loading" aria-label="刷新学习圈子" @click="load"><RefreshCw :size="17" :class="{spin:loading}" /> 刷新</button>
     <button class="secondary" @click="inboxOpen=true;loadInbox()"><Bell :size="17" /> 通知<span v-if="unread" class="notice-count">{{ unread }}</span></button>
     <button v-if="publishingOpen" class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
   </div></div>
@@ -313,7 +323,7 @@ onMounted(async()=>{
     <p v-if="detailNotice" class="notice" role="status">{{ detailNotice }}</p>
     <div class="post-author"><span class="avatar">{{ detail.author[0] }}</span><div><strong>{{ detail.author }}</strong><small>{{ dateLabel(detail.created) }}</small></div></div>
     <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
-    <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
+    <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" :interactive="true" @open="imageViewer=image" /></div>
     <div class="actions">
       <button v-if="publishingOpen && detail.visibility!=='PRIVATE' && (settings.bookmarksEnabled!==false||detail.saved)" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
       <template v-if="detail.mine"><button v-if="publishingOpen || detail.visibility!=='PRIVATE'" class="link" @click="toggleVisibility(detail)">{{detail.visibility==='PRIVATE'?'设为公开':'设为非公开'}}</button><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
@@ -343,8 +353,15 @@ onMounted(async()=>{
     <p v-else class="muted">本班暂未开放评论。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
   </Dialog>
-  <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="reporting=undefined">
-    <form @submit.prevent="sendReport"><label>举报原因<textarea v-model.trim="reportReason" rows="4" maxlength="500" required></textarea></label>
+  <Dialog v-if="imageViewer" title="查看成果配图" @close="imageViewer=undefined">
+    <div class="image-viewer"><Media :id="imageViewer" /></div>
+  </Dialog>
+  <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="reporting=undefined;reportDone=false">
+    <div v-if="reportDone" class="report-success" role="status">
+      <strong>举报已提交</strong><p>管理员处理后，你会在班级通知中看到结果。</p>
+      <button class="primary" type="button" @click="reporting=undefined;reportDone=false">完成</button>
+    </div>
+    <form v-else @submit.prevent="sendReport"><label>举报原因<textarea v-model.trim="reportReason" rows="4" maxlength="500" required></textarea></label>
       <p class="muted">举报原因仅向负责本班内容的管理人员提供。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reportReason">提交举报</button>
     </form>
@@ -487,6 +504,12 @@ onMounted(async()=>{
 .circle-notice p{margin:6px 0}
 .detail-card{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border:1px solid #f0cbdc;border-left:4px solid #48c49a;border-radius:12px;background:linear-gradient(135deg,#fff0f7,#effff8);overflow-wrap:anywhere}
 .detail-card small{color:#a24f75}
+.circle-page :deep(.post-images .media-button){display:block;width:100%;padding:0;border:0;border-radius:10px;background:transparent;cursor:zoom-in}
+.circle-page :deep(.post-images .media-button img){width:100%;max-height:260px;object-fit:cover;border-radius:10px}
+.image-viewer{display:grid;place-items:center;min-height:180px;padding:8px;background:#f6f8fb;border-radius:10px}
+.image-viewer :deep(img){max-width:100%;max-height:min(70vh,680px);object-fit:contain}
+.report-success{display:grid;gap:10px;padding:16px;border:1px solid #b8e2d4;border-radius:12px;background:#effcf7;color:#24564c}
+.report-success p{margin:0;color:#557a77}
 html[data-theme=dark] .circle-page{
   --ink:#f5eaf1;
   --muted:#baa6b4;

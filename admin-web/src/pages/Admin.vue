@@ -208,6 +208,7 @@ const loadingPoints = ref(false)
 let pointsRequest = 0
 const draft = ref({ title: '', course: '', courseId: '', courseName: '', content: '', points: '', parseMode: 'MANUAL' })
 const post = ref<Post>()
+const postImageViewer = ref<string>()
 const confirmation = ref<{ label: string; path: string; method: string; data?: object }>()
 const reason = ref('')
 
@@ -1279,19 +1280,32 @@ onMounted(() => {
     </article>
   </Dialog>
 
-  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined">
-    <p><strong>{{ post.author }}</strong> · {{ dateLabel(post.created) }} · {{ post.state === 'VISIBLE' ? '可见' : '已下架' }}</p>
-    <p class="pre">{{ post.text }}</p>
-    <div v-if="post.images.length" class="media-grid"><Media v-for="img in post.images" :key="img" :id="img" alt="成果配图" /></div>
+  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined; postImageViewer = undefined">
+    <div class="post-detail-head">
+      <div><strong>{{ post.author }}</strong><small>{{ dateLabel(post.created) }}</small></div>
+      <ElTag :type="post.state === 'VISIBLE' ? 'success' : 'warning'">{{ post.state === 'VISIBLE' ? '公开可见' : post.state === 'HIDDEN' ? '已下架' : '已撤回' }}</ElTag>
+    </div>
+    <div class="post-detail-meta"><span v-if="post.course">课程：{{ post.course }}</span><span>评论 {{ post.commentCount }}</span><span v-if="post.likeCount !== undefined">点赞 {{ post.likeCount }}</span></div>
+    <div v-if="post.resultCard" class="post-result-card"><small>成果卡片</small><strong>{{ post.resultCard }}</strong></div>
+    <p class="pre post-detail-copy">{{ post.text }}</p>
+    <div v-if="post.tags?.length" class="post-tags"><ElTag v-for="tag in post.tags" :key="tag" effect="plain"># {{ tag }}</ElTag></div>
+    <div v-if="post.images.length" class="media-grid post-detail-images"><Media v-for="img in post.images" :key="img" :id="img" :interactive="true" @open="postImageViewer = img" /></div>
+    <p v-else class="muted">这条成果没有配图。</p>
     <div v-if="post.comments?.length" class="comments-block">
-      <h3>评论（{{ post.comments.length }}）</h3>
+      <div class="section-head"><h3>评论与回复</h3><span class="pill">{{ post.comments.length }} 条</span></div>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">
-        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '可见' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '公开' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <p v-if="comment.replyAuthor" class="muted">回复 {{ comment.replyAuthor }}</p>
         <p class="pre">{{ comment.text }}</p>
         <button v-if="comment.state === 'VISIBLE'" class="link danger" @click="confirm('下架评论', '/admin/comments/' + comment.id + '/hide')">下架评论</button>
         <button v-else-if="comment.state === 'HIDDEN'" class="link" @click="confirm('恢复评论公开', '/admin/comments/' + comment.id + '/restore')">恢复公开</button>
       </article>
     </div>
+    <p v-else class="muted">这条成果还没有评论。</p>
+  </Dialog>
+
+  <Dialog v-if="postImageViewer" title="查看成果配图" @close="postImageViewer = undefined">
+    <div class="post-image-viewer"><Media :id="postImageViewer" /></div>
   </Dialog>
 
   <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation = undefined">

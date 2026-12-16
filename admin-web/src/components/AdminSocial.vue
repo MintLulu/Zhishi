@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { BellRing, Flag, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { BellRing, Flag, Plus, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import { api, currentClassDisabled, dateLabel, message, newId } from '../api/client'
 import type { CircleReport, CircleSettings, ClassAnnouncement } from '../circle-types'
 import Dialog from './Dialog.vue'
@@ -93,7 +93,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
   <p v-if="loading" class="panel empty">正在载入…</p>
   <section v-else-if="view==='reports'" class="panel">
-    <div class="section-head"><h2><Flag :size="18" /> 举报队列</h2><span class="pill">{{ reports.filter(item=>item.state==='OPEN').length }} 项待处理</span></div>
+    <div class="section-head"><h2><Flag :size="18" /> 举报队列</h2><div class="actions"><span class="pill">{{ reports.filter(item=>item.state==='OPEN').length }} 项待处理</span><button class="secondary" :disabled="loading" aria-label="刷新举报队列" @click="load"><RefreshCw :size="15" :class="{spin:loading}" /> 刷新</button></div></div>
     <p v-if="!reports.length" class="empty">暂无举报</p>
     <article v-for="row in reports" :key="row.id" class="governance-row">
       <div class="section-head"><strong>{{ row.targetKind==='COMMENT'?'评论举报':'成果举报' }} · {{ dateLabel(row.created) }}</strong><span class="pill" :class="{amber:row.state==='OPEN'}">{{ states[row.state] }}</span></div>
@@ -103,13 +103,13 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
       <p v-if="row.resolution" class="muted pre">{{ row.resolution }}</p>
       <div class="actions">
         <button v-if="row.postId" class="link" @click="emit('openPost',row.postId)">查看成果与讨论</button>
-        <template v-if="row.state==='OPEN' && !currentClassDisabled"><button class="secondary" @click="resolve(row,'DISMISS')">结束处理</button><button v-if="row.postId && !row.withdrawn" class="secondary" @click="resolve(row,'HIDE')">下架内容</button><button v-if="row.postId" class="danger-button" @click="resolve(row,'DELETE')">删除内容</button></template>
+        <template v-if="row.state==='OPEN' && !currentClassDisabled"><button class="secondary" @click="resolve(row,'DISMISS')">驳回举报</button><button v-if="row.postId && !row.withdrawn" class="secondary" @click="resolve(row,'HIDE')">下架内容</button><button v-if="row.postId" class="danger-button" @click="resolve(row,'DELETE')">删除内容</button></template>
       </div>
     </article>
   </section>
   <div v-else class="governance-grid">
     <section class="panel">
-      <div class="section-head"><h2><BellRing :size="18" /> 班级公告</h2><button class="primary" :disabled="currentClassDisabled" @click="compose"><Plus :size="17" /> 发布公告</button></div>
+      <div class="section-head"><h2><BellRing :size="18" /> 班级公告</h2><div class="actions"><button class="secondary" :disabled="loading" aria-label="刷新班级公告" @click="load"><RefreshCw :size="15" :class="{spin:loading}" /> 刷新</button><button class="primary" :disabled="currentClassDisabled" @click="compose"><Plus :size="17" /> 发布公告</button></div></div>
       <p v-if="!announcements.length" class="empty">暂无公告</p>
       <article v-for="row in announcements" :key="row.id" class="governance-row">
         <div class="section-head"><strong>{{ row.title }}</strong><span class="pill">{{ row.visible?'已发布':'已撤回' }}</span></div>
@@ -142,7 +142,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
     <p>撤回后学生的通知列表将隐藏「{{ withdraw.title }}」。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="danger-button" :disabled="busy" @click="remove">确认撤回</button>
   </Dialog>
-  <Dialog v-if="chosen" :title="chosen.action==='HIDE'?'下架举报内容':chosen.action==='DELETE'?'删除举报内容':'结束举报处理'" @close="chosen=undefined">
+  <Dialog v-if="chosen" :title="chosen.action==='HIDE'?'下架举报内容':chosen.action==='DELETE'?'删除举报内容':'驳回举报'" @close="chosen=undefined">
     <form @submit.prevent="saveDecision"><label>处理原因<textarea v-model.trim="reason" maxlength="500" rows="4" required></textarea></label>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reason">确认处理</button>
     </form>

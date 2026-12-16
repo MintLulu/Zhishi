@@ -159,8 +159,6 @@ async function changePassword() {
       ...(pwdForced.value ? {} : { oldPassword: pwdOld.value }), newPassword: pwdNew.value, confirmPassword: pwdConfirm.value,
     }))
     pwdDone.value = true
-    try { await endSession() } catch { /* password change already revoked the token; local sign-out still ran */ }
-    session.authNotice = '密码已更新，请重新登录'
     showPassword.value = false
   } catch (cause) {
     pwdError.value = message(cause)
