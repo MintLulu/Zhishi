@@ -75,7 +75,8 @@ public final class OcrClient {
         }
     }
 
-    public record Block(String source, String kind, String text, List<Integer> reviewLines, Double confidence) {}
+    public record Block(String source, String kind, String text, List<Integer> reviewLines, Double confidence,
+                        Boolean continuation) {}
     public record Extraction(List<Block> blocks, List<String> warnings, Integer nextOffset) {}
 
     public Extraction extract(org.springframework.web.multipart.MultipartFile file, String ext,
