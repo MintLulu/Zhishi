@@ -229,7 +229,7 @@ onMounted(() => run(async () => {
       </div>
       <template v-if="detail.state === 'IN_PROGRESS'">
         <p v-if="current" class="muted">当前第 {{ current.seq }} 题 · 来自《{{ current.materialTitle }}》</p>
-        <textarea v-model="draft" rows="4" maxlength="2000" placeholder="用自己的话回答；也可以先追问题目意思" :disabled="busy"></textarea>
+        <textarea v-model="draft" rows="4" maxlength="4000" placeholder="用自己的话回答；也可以先追问题目意思" :disabled="busy"></textarea>
         <div class="actions compact">
           <button class="primary" :disabled="busy || !draft.trim()" @click="send('ANSWER')"><Check :size="16" /> 作答</button>
           <button class="secondary" :disabled="busy || !draft.trim()" @click="send('CLARIFY')"><HelpCircle :size="16" /> 追问</button>
