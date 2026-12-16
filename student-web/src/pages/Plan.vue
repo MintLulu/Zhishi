@@ -86,7 +86,7 @@ onMounted(async()=>{
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
   <div class="planner-grid">
     <section class="panel">
-      <div class="section-head"><h2>{{ day||'任务列表' }}</h2><button v-if="day" class="link" @click="day='';selected=''">查看所有日期</button></div>
+      <div class="section-head"><h2>{{ day||'任务列表' }}</h2><button v-if="day" data-app-back class="link" @click="day='';selected=''">查看所有日期</button></div>
       <div class="segments"><button v-for="option in [{code:'OPEN' as const,label:'待完成'},{code:'DONE' as const,label:'已完成'},{code:'ALL' as const,label:'全部'}]" :key="option.code" :class="{chosen:tab===option.code}" @click="tab=option.code;selected=''">{{ option.label }}</button></div>
       <label v-if="classOptions.size">筛选班级
         <select v-model="classFilter" @change="day='';selected=''">

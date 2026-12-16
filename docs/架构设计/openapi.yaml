@@ -646,6 +646,10 @@ paths:
                             source: {type: string}
                             kind: {type: string, enum: [TEXT, OCR, VISION]}
                             text: {type: string}
+                            continuation:
+                              type: boolean
+                              nullable: true
+                              description: 当前块为同一内容单元的续段时为 true，跨批次也直接拼接。false 表示独立内容，除全文首块外在其前加一个 LF。原生文本在切段前按内容单元清理首尾空白并统一换行，不要逐块 trim。旧版缺失或为 null 时无法可靠判断。
                             reviewLines: {type: array, items: {type: integer, minimum: 1}}
                             confidence: {type: number, nullable: true}
                       warnings: {type: array, items: {type: string}}

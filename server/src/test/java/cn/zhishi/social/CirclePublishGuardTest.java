@@ -47,7 +47,7 @@ class CirclePublishGuardTest {
         when(db.list(anyString(), any(Object[].class))).thenReturn(List.of());
         when(db.find(anyString(), any(Object[].class))).thenReturn(Optional.empty());
         circle = new Circle(new cn.zhishi.moderation.SensitiveWords(java.util.List.of("刷单返现")), db, new Studies(db, 60_000, 10, 8), mock(PostImages.class),
-            new SocialPolicy(db), mock(Notices.class), "Asia/Shanghai");
+            new SocialPolicy(db), mock(Notices.class), mock(ClassScope.class), "Asia/Shanghai");
     }
 
     @AfterEach void logout() {

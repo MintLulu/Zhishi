@@ -17,7 +17,7 @@ function gate() {
   return { release, promise }
 }
 
-async function setup(page: Page, options: { delayed?: Promise<void>; unavailable?: boolean; conflict?: boolean; delayedChat?: Promise<void>; loseCompleteReply?: boolean; classSource?: boolean; revoked?: boolean; reviewId?: string } = {}) {
+async function setup(page: Page, options: { delayed?: Promise<void>; unavailable?: boolean; conflict?: boolean; delayedChat?: Promise<void>; loseCompleteReply?: boolean; classSource?: boolean; revoked?: boolean; reviewId?: string; prior?: any; commentsOnly?: boolean } = {}) {
   const writes: Request[] = []
   let revision = 3
   let items: Saved[] = []
@@ -40,7 +40,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
     else if (name === '/material-versions/version-one') data = { classId: 'class-one' }
     else if (name.endsWith('/knowledge-points')) data = {items: [pointA, pointB]}
     else if (name === '/recitations') data = [record]
-    else if (name === path) data = {...record, reviewId:options.reviewId, revision, assessmentItems:items, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT'}
+    else if (name === path) data = {...record, reviewId:options.reviewId, revision, assessmentItems:items, stage: complete ? 'COMPLETE' : 'ASSESS', state: complete ? 'COMPLETED' : 'DRAFT', aiResult: options.prior ? {preassessment: options.prior} : undefined}
     else if (name === path + '/assessments') {
       if (method === 'PUT') {
         if (conflict) {
@@ -56,7 +56,7 @@ async function setup(page: Page, options: { delayed?: Promise<void>; unavailable
       data = {items, revision}
     } else if (name === path + '/preassessment') {
       await options.delayed
-      data = options.revoked ? {available:false,revision,refreshAiSource:true,message:'AI 来源已变更'} : options.unavailable ? {available: false, revision, message: 'AI 暂不可用'} : {
+      data = options.revoked ? {available:false,revision,refreshAiSource:true,message:'AI 来源已变更'} : options.unavailable ? {available: false, revision, message: 'AI 暂不可用'} : options.commentsOnly ? {available:true,revision,usedSource:{source:'PERSONAL'},items:[],comments:[{knowledgePointId:'ka',reason:'请举一个缓存命中的例子'}]} : {
         available: true, revision, usedSource: {source:'PERSONAL'}, items: [
           {knowledgePointId:'ka', result:'MASTERED', source:'INDEPENDENT', reason:'首轮有原文', quote:'缓存页面'},
           {knowledgePointId:'kb', result:'UNSURE', source:'SUPPLEMENT', reason:'补充提到了失效', quote:'失效时'},
@@ -85,14 +85,12 @@ function rating(page: Page, point: string, value: string) {
   return page.getByRole('group', {name: point, exact: true}).getByRole('button', {name: value, exact: true})
 }
 
-test('F3 Web 自评保留手选，预评可见，聊天单点可撤销，确认后才完成', async ({page}) => {
+test('F3 Web 自评自动预评，保留手选，聊天单点可撤销，确认后才完成', async ({page}) => {
   const pre = gate()
   const writes = await setup(page, {delayed: pre.promise})
   try {
-    await expect(rating(page, '缓存复用','遗漏')).toBeVisible({timeout: 3500})
-    expect(writes.filter(row => row.path.endsWith('/preassessment'))).toHaveLength(0)
-    await page.getByRole('button', {name:'获取 AI 逐点评估'}).click()
     await expect.poll(() => writes[0]).toEqual({method:'POST', path:path+'/preassessment', body:{revision:3,source:'PERSONAL'}})
+    await expect(rating(page, '缓存复用','遗漏')).toBeVisible({timeout: 3500})
     await rating(page, '缓存复用','遗漏').click()
   } finally { pre.release() }
   await expect(page.getByText('首轮有原文', {exact: false})).toBeVisible()
@@ -120,8 +118,8 @@ test('F3 Web 自评保留手选，预评可见，聊天单点可撤销，确认�
 test('再次预评展示本轮证据，保留手选并提示已掌握也会复习', async ({page}) => {
   await setup(page, {reviewId:'review-one'})
   const action = page.getByRole('button', {name:'获取 AI 逐点评估'})
-  await action.click()
   await expect(page.getByText('首轮有原文')).toBeVisible()
+  await action.click()
   await rating(page, '缓存复用', '存疑').click()
 
   await page.route('**' + path + '/preassessment', route => route.fulfill({
@@ -141,7 +139,6 @@ test('再次预评展示本轮证据，保留手选并提示已掌握也会复�
 
 test('F3 Web 自评可绕过不可用 AI，冲突时保留选择并显式读回服务器状态', async ({page}) => {
   const writes = await setup(page, { unavailable: true, conflict: true })
-  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
   await expect(page.getByText('AI 暂不可用，可继续手选。')).toBeVisible({timeout: 3500})
   await rating(page, '缓存复用','遗漏').click()
   await expect(page.getByRole('button', {name:'确认并完成'})).toBeDisabled()
@@ -159,7 +156,6 @@ test('F3 Web 自评可绕过不可用 AI，冲突时保留选择并显式读回�
 test('F3 Web 自评忽略晚到的改评，完成响应丢失后读取权威结果', async ({page}) => {
   const chat = gate()
   const writes = await setup(page, {delayedChat: chat.promise, loseCompleteReply: true})
-  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
   await expect(page.getByText('首轮有原文')).toBeVisible()
   await rating(page, '缓存复用','遗漏').click()
   try {
@@ -179,12 +175,11 @@ test('F3 Web 自评忽略晚到的改评，完成响应丢失后读取权威结�
 })
 
 
-test('跨班来源需明确选定；授权撤销后不向个人额度重试', async ({page}) => {
+test('跨班来源自动使用已同意来源；授权撤销后不向个人额度重试', async ({page}) => {
   const writes = await setup(page,{classSource:true,revoked:true})
-  await expect(page.getByLabel('本次 AI 来源')).toHaveValue('CLASS:other-class')
-  await expect(page.getByRole('option',{name:'班级 · 算法二班 · DEEPSEEK'})).toHaveCount(1)
-  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
   await expect(page.getByText(/AI 来源已变更/)).toBeVisible()
+  await expect(page.getByLabel('本次 AI 来源')).toHaveValue('')
+  await expect(page.getByRole('option',{name:'班级 · 算法二班 · DEEPSEEK'})).toHaveCount(1)
   await expect(page.getByLabel('本次 AI 来源')).toHaveValue('')
   expect(writes.map(r=>r.body)).toEqual([{revision:3,source:'CLASS',classId:'other-class',classConsent:'test-consent'}])
   await rating(page,'缓存复用','已掌握').click()
@@ -194,6 +189,7 @@ test('跨班来源需明确选定；授权撤销后不向个人额度重试', as
 
 test('评语定位到补充原句，切换当前来源仍显示已用来源', async ({page}) => {
   await setup(page,{classSource:true})
+  await expect(page.getByText('首轮有原文')).toBeVisible()
   await page.getByLabel('本次 AI 来源').selectOption('PERSONAL')
   await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
   await page.getByLabel('本次 AI 来源').selectOption('CLASS:other-class')
@@ -208,14 +204,23 @@ test('评语定位到补充原句，切换当前来源仍显示已用来源', as
 })
 
 test('无可定位引文的文字反馈可读，由学生手动评级', async ({page}) => {
-  await setup(page)
-  await page.route('**'+path+'/preassessment', route=>route.fulfill({json:{code:'OK',data:{
-    revision:3,available:true,usedSource:{source:'PERSONAL'},items:[],
-    comments:[{knowledgePointId:'ka',reason:'请举一个缓存命中的例子'}],
-  }}}))
-  await page.getByRole('button',{name:'获取 AI 逐点评估'}).click()
+  await setup(page, {commentsOnly: true})
   const point=page.getByRole('group',{name:'缓存复用'})
   await expect(point.getByText('请举一个缓存命中的例子')).toBeVisible()
   await expect(point.getByRole('button',{name:'定位原句'})).toHaveCount(0)
   await expect(point.locator('button[aria-pressed="true"]')).toHaveCount(0)
+})
+
+
+test('已保存的逐点建议（含默认遗漏）在刷新后默认选中且不重复调用 AI', async ({page}) => {
+  const writes = await setup(page, {prior: {
+    usedSource: {source:'PERSONAL'},
+    items: [
+      {knowledgePointId:'ka', result:'MISSED', source:'NOT_FOUND', quote:'', reason:'复述中未涉及该知识点，默认记为遗漏。'},
+      {knowledgePointId:'kb', result:'MASTERED', source:'SUPPLEMENT', quote:'失效时', reason:'补充讲清失效'},
+    ],
+  }})
+  await expect(rating(page, '缓存复用','遗漏')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rating(page, '缓存失效','已掌握')).toHaveAttribute('aria-pressed', 'true')
+  expect(writes.filter(row => row.path.endsWith('/preassessment'))).toHaveLength(0)
 })

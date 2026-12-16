@@ -15,7 +15,7 @@ class DisabledSessionTest {
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         when(encoder.encode(anyString())).thenReturn("hash");
         when(db.find(anyString(), any())).thenReturn(Optional.empty());
-        var auth = new AuthService(db, encoder, null, 15, 7);
+        var auth = new AuthService(db, encoder, null, mock(cn.zhishi.common.AccountLockout.class), 15, 7);
         assertTrue(auth.authenticate("access-token").isEmpty());
         verify(db).find(argThat(sql ->
             sql.contains("u.status='ACTIVE'") && sql.contains("s.revoked=FALSE") && sql.contains("s.access_digest=?")),
@@ -25,7 +25,7 @@ class DisabledSessionTest {
     @Test void disableStudentRevokesSessionsImmediately() {
         Store db = mock(Store.class);
         var scope = mock(cn.zhishi.classes.ClassScope.class);
-        var admin = new cn.zhishi.admin.Admin(db, scope, mock(cn.zhishi.learning.Materials.class), mock(PasswordEncoder.class));
+        var admin = new cn.zhishi.admin.Admin(db, scope, mock(cn.zhishi.learning.Materials.class), mock(cn.zhishi.account.CredentialsIssuer.class));
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
             new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                 new CurrentUser("admin-1","ADMIN","ACTIVE",false), null, java.util.List.of()));

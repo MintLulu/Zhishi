@@ -42,8 +42,10 @@ public final class OcrClient {
         this.token=token;
     }
 
+    public boolean configured() { return !url.isBlank() && token.length()>=32; }
+
     public Result recognize(Content image) {
-        if(url.isBlank() || token.length()<32) throw unavailable();
+        if(!configured()) throw unavailable();
         if(!slot.tryAcquire()) throw busy();
         try {
             var request=HttpRequest.newBuilder(URI.create(url))
@@ -73,12 +75,13 @@ public final class OcrClient {
         }
     }
 
-    public record Block(String source, String kind, String text, List<Integer> reviewLines, Double confidence) {}
+    public record Block(String source, String kind, String text, List<Integer> reviewLines, Double confidence,
+                        Boolean continuation) {}
     public record Extraction(List<Block> blocks, List<String> warnings, Integer nextOffset) {}
 
     public Extraction extract(org.springframework.web.multipart.MultipartFile file, String ext,
                               String mode, int offset) {
-        if(url.isBlank() || token.length()<32) throw unavailable();
+        if(!configured()) throw unavailable();
         if(!slot.tryAcquire()) throw busy();
         try {
             URI endpoint=URI.create(url).resolve("extract?ext="+ext+"&mode="+mode+"&offset="+offset);

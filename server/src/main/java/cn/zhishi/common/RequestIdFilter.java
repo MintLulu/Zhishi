@@ -19,6 +19,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
         if (id == null || !id.matches("[A-Za-z0-9._:-]{1,128}")) id = UUID.randomUUID().toString();
         request.setAttribute(ApiSupport.REQUEST_ID, id);
         response.setHeader(ApiSupport.REQUEST_ID, id);
+        // A UI/analytics hint only. Never grant permissions based on a user agent.
+        String agent = request.getHeader("User-Agent");
+        boolean android = agent != null && agent.contains(" ZhishiStudent/") && agent.contains(" (AndroidWebView)");
+        request.setAttribute("zhishi.client", android ? "android" : "web");
         chain.doFilter(request, response);
     }
 }

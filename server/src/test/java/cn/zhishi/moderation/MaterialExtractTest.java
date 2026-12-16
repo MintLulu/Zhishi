@@ -46,6 +46,21 @@ class MaterialExtractTest {
         } finally { server.stop(0); }
     }
 
+    @Test void preservesContinuationAndBoundaryWhitespaceInJson() throws Exception {
+        var mapper=new ObjectMapper();
+        var input="""
+            {"blocks":[{"source":"正文","kind":"TEXT","text":"末尾 ","continuation":false},
+                       {"source":"正文","kind":"TEXT","text":" 续段","continuation":true},
+                       {"source":"正文","kind":"TEXT","text":"旧版"}],"warnings":[],"nextOffset":null}
+            """;
+        var parsed=mapper.readValue(input,OcrClient.Extraction.class);
+        var blocks=mapper.valueToTree(parsed).get("blocks");
+        assertEquals(Boolean.FALSE,blocks.get(0).get("continuation").asBoolean(true));
+        assertEquals(Boolean.TRUE,blocks.get(1).get("continuation").asBoolean(false));
+        assertEquals("末尾  续段",blocks.get(0).get("text").asText()+blocks.get(1).get("text").asText());
+        assertNull(parsed.blocks().get(2).continuation());
+    }
+
     @Test void invalidInputsNeverReachParser() {
         var file = new MockMultipartFile("file","photo.jpg","image/jpeg",new byte[]{1});
         assertEquals(400,assertThrows(ApiProblem.class,()->controller.extract(file,"bad",0)).status);

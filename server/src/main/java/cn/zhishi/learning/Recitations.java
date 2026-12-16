@@ -33,7 +33,7 @@ public class Recitations {
                CASE WHEN r.state='COMPLETED' THEN 'COMPLETE' WHEN r.assessment_started THEN 'ASSESS' ELSE 'DRAFT' END AS state,
                r.updated_at AS updated,v.title,v.version_no AS version,COALESCE(m.class_id,m.context_class_id) AS classId,v.id AS versionId,r.f3_flow AS flow
         FROM recitation r JOIN material_version v ON r.version_id=v.id JOIN material m ON m.id=v.material_id
-        WHERE r.user_id=? AND r.deleted=FALSE
+        WHERE r.user_id=? AND r.deleted=FALSE AND r.mode<>'EXAM'
         """;
 
     @GetMapping("/recitations")

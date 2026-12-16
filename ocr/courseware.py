@@ -77,13 +77,13 @@ def segments(items):
     # Split before numbering so a retry with the same offset is deterministic.
     for label, text, image in items:
         if image is not None:
-            yield label, text, image
+            yield label, text, image, False
             continue
         text = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
         if not text:
             continue
         for start in range(0, len(text), 60_000):
-            yield label, text[start:start + 60_000], None
+            yield label, text[start:start + 60_000], None, start > 0
 
 
 def extract(ext, data, mode, offset, recognize):
@@ -92,7 +92,8 @@ def extract(ext, data, mode, offset, recognize):
     deadline = monotonic() + 13
     size = scans = 0
     resume = None
-    for index, (label, text, image) in enumerate(segments(parts(ext, data, budget, notes))):
+    items = segments(parts(ext, data, budget, notes))
+    for index, (label, text, image, continuation) in enumerate(items):
         if index < offset:
             continue
         if scans >= 3 or monotonic() >= deadline or len(blocks) >= 160 or size >= 60_000:
@@ -128,10 +129,14 @@ def extract(ext, data, mode, offset, recognize):
             resume = index
             break
         size += len(text)
-        if kind == "TEXT" and blocks and blocks[-1]["source"] == label and blocks[-1]["kind"] == kind and len(blocks[-1]["text"]) < 4000:
+        # Compact independent rows only. A split fragment must keep its original boundary.
+        if (kind == "TEXT" and not continuation and blocks and not blocks[-1]["continuation"]
+                and blocks[-1]["source"] == label and blocks[-1]["kind"] == kind
+                and len(blocks[-1]["text"]) < 4000):
             blocks[-1]["text"] += "\n" + text
         else:
-            blocks.append(dict(source=label, kind=kind, text=text, reviewLines=review, confidence=confidence))
+            blocks.append(dict(source=label, kind=kind, text=text, continuation=continuation,
+                               reviewLines=review, confidence=confidence))
     if resume == offset:
         raise ValueError('No progress')
     if not blocks and resume is None and not (offset and notes):
