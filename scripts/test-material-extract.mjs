@@ -9,7 +9,7 @@ const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(compiled).toStrin
 const { ExtractRunner, joinBlocks, isAbort } = await import(moduleUrl);
 
 const file = (name) => new File(['x'], name);
-const block = (text, source = '第1页', kind = 'OCR') => ({ source, kind, text, reviewLines: [], confidence: null });
+const block = (text, source = '第1页', kind = 'OCR', continuation) => ({ source, kind, text, continuation, reviewLines: [], confidence: null });
 
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log(`PASS ${name}`); }
@@ -68,13 +68,26 @@ await test('nextOffset 不前移时抛出可读错误', async () => {
   await assert.rejects(runner.run(), /续读位置异常/);
 });
 
-await test('joinBlocks 统一单换行分隔、不裁剪空白、不假设同源续段', async () => {
-  // 统一单换行分隔；同 source 也不直接拼接，避免把 XLSX 独立行等错误粘连
-  assert.equal(joinBlocks([block('第一段是长文', '正文'), block('本的延续', '正文')]), '第一段是长文\n本的延续');
-  // 不 strip 块末尾空格，单换行分隔
-  assert.equal(joinBlocks([block('第1页  ', '第 1 页'), block('第2页', '第 2 页')]), '第1页  \n第2页');
-  // 块自身换行与空格原样保留
-  assert.equal(joinBlocks([block('a  \nb', 'x'), block('c', 'y')]), 'a  \nb\nc');
+await test('joinBlocks 按 continuation 拼接：续段直接追加、独立块加换行、首块不加', async () => {
+  // 文档示例：同源三块 "甲 "(false) / " 乙"(true) / "丙"(false) → "甲  乙\n丙"，中间空格保留
+  assert.equal(
+    joinBlocks([block('甲 ', '正文', 'TEXT', false), block(' 乙', '正文', 'TEXT', true), block('丙', '正文', 'TEXT', false)]),
+    '甲  乙\n丙',
+  );
+  // 跨批长正文续段：首块 false + 续段 true → 直接拼接，不补换行
+  assert.equal(joinBlocks([block('长文前半', '正文', 'TEXT', false), block('长文后半', '正文', 'TEXT', true)]), '长文前半长文后半');
+  // 同 source 独立表格行（都 false）→ 换行分隔
+  assert.equal(joinBlocks([block('第1行', '工作表 1', 'TEXT', false), block('第2行', '工作表 1', 'TEXT', false)]), '第1行\n第2行');
+  // 不同来源（都 false）→ 换行分隔
+  assert.equal(joinBlocks([block('正文', '正文', 'TEXT', false), block('配图文字', '正文 · 配图', 'OCR', false)]), '正文\n配图文字');
+  // 旧版缺失/null 字段 → 视为独立块加换行（近似预览）
+  assert.equal(joinBlocks([block('旧版块一', 'x'), block('旧版块二', 'y')]), '旧版块一\n旧版块二');
+  assert.equal(joinBlocks([block('旧版块一', 'x', 'TEXT', null), block('旧版块二', 'y', 'TEXT', null)]), '旧版块一\n旧版块二');
+  // 不 strip 块末尾空格，切分处空格保留；块自身换行与空格原样保留
+  assert.equal(joinBlocks([block('第1页  ', '第 1 页', 'TEXT', false), block('续段', '第 1 页', 'TEXT', true)]), '第1页  续段');
+  assert.equal(joinBlocks([block('a  \nb', 'x', 'TEXT', false), block('c', 'y', 'TEXT', false)]), 'a  \nb\nc');
+  // 空块与新批次边界不额外换行
+  assert.equal(joinBlocks([block('', 'x', 'TEXT', false), block('b', 'y', 'TEXT', true)]), 'b');
   assert.equal(joinBlocks([]), '');
 });
 

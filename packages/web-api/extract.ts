@@ -5,6 +5,8 @@ export type ExtractBlock = {
   source: string
   kind: ExtractBlockKind
   text: string
+  /** true 表示本块是上一块同一内容单元的无分隔续段，应直接追加；false/null/缺失表示独立块（首块外前面加换行）。 */
+  continuation?: boolean | null
   reviewLines: number[]
   confidence: number | null
 }
@@ -28,15 +30,18 @@ export class ExtractCancelled extends Error {
 
 /**
  * 按顺序拼接块文本，用于校对输入框的初值。
- * 注意：当前响应仅有 source/kind/text/reviewLines/confidence，不足以可靠区分
- * 「同一来源跨批续段（长文本按 60000 字符切分）」与「同一来源的独立内容单元」
- * （例如 XLSX 同一工作表里多条超过 4000 字符的行，服务端会以相同 source、相同 kind
- * 返回相邻独立块）。因此这里不做「同源即直接拼接」的假设，统一按单个换行分隔、
- * 不 strip/trim，避免把不同内容错误粘连或改变空白。跨批续段的无缝拼接需服务端
- * 额外提供续段标记（如 block 级 `continuation` 或 `part`/`seq`），见执行报告。
+ * 按请求链从 offset=0 开始、按 nextOffset 串联并去重后的全部批次的块顺序拼接：
+ * 首块前不加任何字符；之后 continuation === true 表示同一内容单元的续段，直接追加；
+ * 否则（false / null / 缺失）先加一个 LF。批次切换或空批次都不额外换行，也不逐块 trim。
+ * source / kind 只用于展示，不作为续段判定依据。
  */
 export function joinBlocks(blocks: ExtractBlock[]): string {
-  return blocks.map(block => block.text).join('\n')
+  const parts: string[] = []
+  for (const block of blocks) {
+    if (parts.length && block.continuation !== true) parts.push('\n')
+    parts.push(block.text)
+  }
+  return parts.join('')
 }
 
 function blockLabel(block: ExtractBlock): string {

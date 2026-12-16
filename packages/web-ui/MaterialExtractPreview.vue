@@ -34,6 +34,10 @@ const modeOptions: { value: ExtractMode; label: string }[] = [
 
 const previewBlocks = computed(() => blocks.value)
 const hasBlocks = computed(() => blocks.value.some(block => block.text.length > 0))
+// 旧版服务端（Java/OCR 未升级）不返回 continuation，标记为 true 时提示预览仅为近似结果。
+const legacyContinuation = computed(() =>
+  blocks.value.some(block => block.text.length > 0 && (block.continuation === undefined || block.continuation === null)),
+)
 const tooLong = computed(() => content.value.length > 160000)
 
 function pick() {
@@ -205,6 +209,8 @@ onBeforeUnmount(() => {
     <ul v-if="warnings.length" class="warnings">
       <li v-for="(warning, index) in warnings" :key="index" class="muted" role="status">{{ warning }}</li>
     </ul>
+
+    <p v-if="legacyContinuation" class="hint" role="status">当前服务端未返回续段标记，跨批长文可能被额外换行。请同步升级服务端并重新解析以获得精确结果。</p>
 
     <div class="apply-row">
       <button type="button" class="secondary" :disabled="!hasBlocks || parsing" @click="applyContent">

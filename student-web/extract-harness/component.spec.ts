@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 
 const block = (text: string, source = '正文') => ({ source, kind: 'TEXT', text, reviewLines: [], confidence: null })
+const cont = (text: string, source = '正文', continuation: boolean | null) =>
+  ({ source, kind: 'TEXT', text, continuation, reviewLines: [], confidence: null })
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -112,4 +114,27 @@ test('失败保留部分结果并重试续读', async ({ page }) => {
   await expect(page.getByRole('button', { name: '应用识别文本到正文' })).toBeEnabled()
   await page.getByRole('button', { name: '应用识别文本到正文' }).click()
   expect((await probe(page)).content).toBe('已得\n续段')
+})
+
+test('跨批续段（continuation）无损拼接：续段不加换行、独立行加换行', async ({ page }) => {
+  await page.goto('/')
+  // 长正文跨批：首块 false + 续段 true → 直接拼接；同 source 独立表格行 false → 加换行
+  await setPlan(page, {
+    0: { blocks: [cont('甲 ', '正文', false), cont(' 乙', '正文', true), cont('丙', '工作表 1', false)] },
+  })
+  await fileInput(page).setInputFiles({ name: 'a.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('x') })
+  await expect(page.getByRole('button', { name: '应用识别文本到正文' })).toBeEnabled()
+  await page.getByRole('button', { name: '应用识别文本到正文' }).click()
+  expect((await probe(page)).content).toBe('甲  乙\n丙')
+})
+
+test('旧版缺失 continuation 时提示近似预览，仍以独立块换行拼接', async ({ page }) => {
+  await page.goto('/')
+  await setPlan(page, {
+    0: { blocks: [block('旧版块一'), block('旧版块二')] },
+  })
+  await fileInput(page).setInputFiles({ name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('x') })
+  await expect(page.getByText(/未返回续段标记/)).toBeVisible()
+  await page.getByRole('button', { name: '应用识别文本到正文' }).click()
+  expect((await probe(page)).content).toBe('旧版块一\n旧版块二')
 })
