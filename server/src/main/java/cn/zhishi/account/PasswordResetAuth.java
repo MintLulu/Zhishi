@@ -10,4 +10,8 @@ public final class PasswordResetAuth {
     public static boolean canResetAnyAccount(String actorRole) {
         return "ADMIN".equals(actorRole);
     }
+
+    public static boolean canToggleClassStudent(String actorRole) {
+        return "ADMIN".equals(actorRole);
+    }
 }

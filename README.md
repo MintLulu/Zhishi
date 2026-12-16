@@ -13,10 +13,11 @@
 | `deploy/` | 镜像构建与 Nginx 代理 |
 | `scripts/` | 开发启动和业务回归工具 |
 | `docs/` | 需求、接口、开发规范和操作指引 |
+| `student-app/` | 原生 Android WebView 学生端 App |
 
-### Flutter 学生端 App（暂停开发）
+### 学生端 Android App
 
-Flutter 源码目录已移除，学生端以 Web 为交付入口。见 [App 状态](docs/app/App.md)。
+`student-app/` 是学生端 Web 的原生 Android WebView 封装。它复用 `student-web/` 的页面和服务端接口，支持网页登录态、文件选择上传、返回导航和外部链接处理。App 的构建、入口地址和签名要求见 [学生端 App 说明](docs/app/App.md) 和 [`student-app/README.md`](student-app/README.md)。
 
 ## 重构范围
 
@@ -24,6 +25,25 @@ Flutter 源码目录已移除，学生端以 Web 为交付入口。见 [App 状�
 - 学生端包含学习首页、学习计划、知识库、知识复述、自习专注、复习中心、学习圈子、学习报告和个人中心。学生可加入多个班级。
 - 班级材料归创建时选中的班级。个人新建或上传的材料归学生本人。将班级材料添加到个人知识库只建立原件关联，班级删除原材料后关联不可访问。
 - 管理端掌握情况按材料版本逐知识点展示本班学生的状态百分比，点击知识点查看学生明细。
+
+## 正式部署更新
+
+正式版使用 compose.release.yml，包含 MySQL、OCR、Java 及 Web。首次部署或从未带 OCR 的版本升级时，在部署目录的私有 .env 配置 OCR_TOKEN（用 openssl rand -hex 32 生成一次，保留已有值），不得提交或发往浏览器。默认将 `OCR_URL` 留空，Java 使用内部地址 `http://ocr:8091/v1/recognize`，无需在宿主机开放 OCR 端口。
+
+**已运行宿主机 OCR 的服务器** 请使用 Docker Compose 2.24.4+。将原后端环境文件的 `OCR_URL` 和 `OCR_TOKEN` 移至项目根目录的私有 `.env`（权限 600）。地址应指向 Java 容器可达的私有网桥，例如 `http://172.30.89.1:8091/v1/recognize`。保留 systemd 独立的 `/etc/zhishi-ocr.env`，两端密钥必须一致。不要让 OCR 读取数据库凭据。先确认宿主机 OCR 已启动，且当前终端没有同名环境变量覆盖配置。
+
+宿主机部署的所有 Compose 命令均按以下顺序指定两份文件，沿用原项目名。第二份配置取消 Java 对 OCR 容器的启动依赖，仅启用 MySQL、Java、Web。只改地址而不加第二份配置仍会启动内置 OCR。
+
+```sh
+docker compose -p zhishi-v3 -f compose.release.yml -f compose.host-ocr.yml config --quiet
+docker compose -p zhishi-v3 -f compose.release.yml -f compose.host-ocr.yml config --services
+```
+
+独立开发环境另见 [OCR 联调](docs/server/内容审核与OCR.md)。
+
+更新前保留旧版目录、Compose 项目名、数据库卷、AI 密钥卷和环境配置，先验证备份可恢复并核对 Flyway 历史。以原项目名执行 docker compose -p <项目名> -f compose.release.yml config --quiet 和 build，确认通过后再安排切换。GET /api/v1/ready 应在数据库可用时返回 200；检查两端入口及 OCR 的实际图片和课件处理。
+
+V11 的历史图片在审核时不可见。首次启动约 30 秒后，每轮处理一张，间隔 15 秒；繁忙、暂时不可用或中途重启的任务两分钟后可重试。通过或整图模糊后恢复展示，无法可靠识别的图片保持 BLOCKED，需人工复核。升级前备份原图，回滚时不要直接让旧程序读取已迁移的库。
 
 ## 开发与部署
 

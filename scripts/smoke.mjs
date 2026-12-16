@@ -1,3 +1,4 @@
+import {readFileSync as loadSample} from 'node:fs';
 import { fixtureFetch } from './test-fixtures.mjs'
 import assert from 'node:assert/strict'
 
@@ -13,7 +14,8 @@ async function call(path, method = 'GET', body, token, status = 200) {
   return response.json()
 }
 const account = i => ({ username: 'tester_' + i + '_' + Date.now(), name: '验收学生', password: 'Study-test-123' })
-const a = (await call('/auth/register', 'POST', account(1))).token
+const firstAccount=account(1)
+const a = (await call('/auth/register', 'POST', firstAccount)).token
 const b = (await call('/auth/register', 'POST', account(2))).token
 const {token: admin} = await call('/auth/login', 'POST', {username: process.env.TEST_ADMIN_ACCOUNT, password: process.env.TEST_ADMIN_PASSWORD})
 const material = await call('/materials', 'POST', {title:'边界用例',content:'材料正文',points:['概念','应用']}, a)
@@ -73,7 +75,7 @@ async function imageStatus(image,token,status) {
   if(status===200) assert.match(response.headers.get('content-type'),/^image\//)
 }
 await upload('image/png','invalid bytes',400)
-const image=await upload('image/png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOQirpjtuYOg9maO1JRdwAoAgYdUVO6NwAAAABJRU5ErkJggg==','base64'),200)
+const image=await upload('image/png',loadSample(new URL('./fixtures/lesson.png',import.meta.url)),200)
 await imageStatus(image.id,b,404)
 await imageStatus(image.id,admin,404)
 post.images.push(image.id)
@@ -113,20 +115,24 @@ await sleep(250)
 const tick=await event(1,'TICK')
 assert.ok(tick.confirmedMs>0)
 assert.equal((await event(1,'TICK')).confirmedMs,tick.confirmedMs)
-assert.equal((await event(2,'PAUSE')).confirmedMs,tick.confirmedMs)
+await sleep(100)
+const paused=await event(2,'PAUSE')
+assert.ok(paused.confirmedMs>tick.confirmedMs)
+assert.equal((await event(2,'PAUSE')).confirmedMs,paused.confirmedMs)
 await sleep(120)
-assert.equal((await event(3,'RESUME')).confirmedMs,tick.confirmedMs)
+assert.equal((await event(3,'RESUME')).confirmedMs,paused.confirmedMs)
 await sleep(6200)
 const recovered=await event(4,'TICK')
 assert.equal(recovered.state,'INTERRUPTED')
-assert.equal(recovered.confirmedMs,tick.confirmedMs)
+assert.equal(recovered.confirmedMs,paused.confirmedMs)
 assert.equal((await event(4,'TICK')).seq,4)
 assert.equal((await event(5,'END',{summary:'步进用例'})).eligible,true)
 const early=id()
 await call('/studies','POST',{id:early,mode:'FOCUS',goal:1},a)
 assert.equal((await call('/studies/'+early+'/events','POST',{seq:1,action:'END',summary:'提前结束'},a)).eligible,false)
 await call('/posts','POST',{kind:'STUDY',recordId:early,text:'无效发布',tags:[],images:[]},a,409)
-const profile=await call('/auth/password','PUT',{oldPassword:'Study-test-123',newPassword:'New-test-pass-2026'},a)
+await call('/auth/password','PUT',{oldPassword:'Study-test-123',newPassword:'New-test-pass-2026'},a)
 await call('/profile','GET',undefined,a,401)
-await call('/profile','GET',undefined,profile.token)
+assert.equal(profile.loginRequired,true)
+await call('/auth/login','POST',{...firstAccount,password:'New-test-pass-2026'})
 console.log('Core workflow, versioning, review dates, media access, moderation, timer recovery, deduplication and credentials passed')

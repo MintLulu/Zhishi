@@ -13,13 +13,7 @@ public final class LoginRules {
     private LoginRules() {}
 
     public static void requireActive(boolean matches, boolean present, String status) {
-        if (!matches || !present || "DELETED".equals(status)) {
-            throw unauthenticated("INVALID_CREDENTIALS", WRONG);
-        }
-        if ("DISABLED".equals(status)) {
-            throw unauthenticated("ACCOUNT_DISABLED", DISABLED);
-        }
-        if (!"ACTIVE".equals(status)) {
+        if (!matches || !present || !"ACTIVE".equals(status)) {
             throw unauthenticated("INVALID_CREDENTIALS", WRONG);
         }
     }

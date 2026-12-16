@@ -12,7 +12,10 @@ async function request(path, method = 'GET', body, scope, expected = 200) {
   return (await response.json()).data
 }
 async function student() {
-  const auth = await request('/auth/register', 'POST', { account: 'fix_' + randomUUID().slice(0, 8), password: 'Review-fixture-2026!', displayName: '修复回归' }, undefined, 201)
+  const account = 'fix_' + randomUUID().slice(0, 8)
+  const password = 'Review-fixture-2026!'
+  await request('/auth/register', 'POST', { account, password, displayName: '修复回归' }, undefined, 201)
+  const auth = await request('/auth/login', 'POST', { account, password })
   const scope = { token: auth.accessToken, classId: '' }
   scope.classId = (await request('/classes/join', 'POST', { joinCode }, scope)).class.id
   return scope

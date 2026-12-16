@@ -154,6 +154,10 @@ class F3WorkflowIntegrationTest {
         var pre=request(learner,"POST",path+"/preassessment",access,200);
         assertEquals("Overall feedback",pre.path("feedback").asText());
         assertEquals(point,pre.at("/items/0/knowledgePointId").asText());
+        assertEquals(2,pre.path("items").size());
+        assertEquals("MISSED",pre.at("/items/1/result").asText());
+        assertEquals("NOT_FOUND",pre.at("/items/1/source").asText());
+        assertTrue(pre.at("/items/1/reason").asText().contains("默认记为遗漏"));
         String prompt=pre.at("/followups/0/key").asText();
         request(learner,"PUT",path+"/follow-up/"+prompt,Map.of("answer","My answer"),200);
         assertEquals("My answer",request(learner,"GET",path+"/follow-up",null,200).at("/0/answer").asText());
@@ -170,6 +174,7 @@ class F3WorkflowIntegrationTest {
         assertFalse(request(learner,"POST",path+"/assessment-chat",personal,200).path("available").asBoolean());
         var result=request(learner,"GET",path,null,200).path("aiResult");
         assertEquals("Overall feedback",result.at("/preassessment/feedback").asText());
+        assertEquals("MISSED",result.at("/preassessment/items/1/result").asText());
         assertEquals(classroom,result.at("/preassessment/usedSource/classId").asText());
         assertEquals(sources.at("/options/1/className").asText(),result.at("/preassessment/usedSource/className").asText());
         assertEquals("PERSONAL",result.at("/chats/0/usedSource/source").asText());
@@ -471,8 +476,10 @@ class F3WorkflowIntegrationTest {
     }
 
     private String register(String account) throws Exception {
-        return request(null,"POST","/auth/register",Map.of("account",account,"displayName","F3 fixture",
-            "password",PASSWORD),201).path("accessToken").asText();
+        request(null,"POST","/auth/register",Map.of("account",account,"displayName","F3 fixture",
+            "password",PASSWORD),201);
+        return request(null,"POST","/auth/login",Map.of("account",account,"password",PASSWORD),200)
+            .path("accessToken").asText();
     }
 
     private JsonNode request(String token,String method,String path,Map<String,?> payload,int status) throws Exception {

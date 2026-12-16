@@ -38,6 +38,11 @@ test-results/
 *.sql.gz
 *.dump
 
+# Historical cross-session sync snapshots; keep outside the source/release surface.
+_archive/
+docs/sync/
+docs/协作同步清单-脱敏-20261210.txt
+
 # Repomix context dumps
 repomix-output.xml
 /server.xml

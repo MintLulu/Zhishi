@@ -74,7 +74,7 @@ export function summarizeMaterialMastery(reviews: ReviewMetricItem[]): MaterialM
       rate: 0,
     }
     existing.total++
-    if (item.state === 'MASTERED') existing.mastered++
+    if (item.rating === 'MASTERED') existing.mastered++
     else {
       existing.pending++
       if (item.dueNow) existing.dueNow++
@@ -84,6 +84,17 @@ export function summarizeMaterialMastery(reviews: ReviewMetricItem[]): MaterialM
   return [...map.values()]
     .map(row => ({ ...row, rate: row.total ? Math.round((row.mastered / row.total) * 100) : 0 }))
     .sort((a, b) => a.rate - b.rate || b.dueNow - a.dueNow || a.title.localeCompare(b.title, 'zh-CN'))
+}
+
+export const APP_CALENDAR_ZONE = 'Asia/Shanghai'
+
+export function calendarDateIso(now: Date | string = new Date(), timeZone = APP_CALENDAR_ZONE) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(now))
 }
 
 export function classifyReviewUrgency(reviews: ReviewMetricItem[], todayIso: string) {

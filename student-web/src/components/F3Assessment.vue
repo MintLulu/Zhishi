@@ -96,6 +96,7 @@ const edits = new Map<string, number>()
 let edit = 0
 let epoch = 0
 let active = true
+let autoTriggered = false
 
 const allSelected = computed(() => points.value.length > 0 && points.value.every(point => selected.value[point.id]))
 const selectedCount = computed(() => points.value.filter(point => selected.value[point.id]).length)
@@ -164,8 +165,19 @@ async function load() {
     feedback.value = prior?.feedback || ''
     preassessmentSource.value = prior ? usedSourceLabel(prior.usedSource) : ''
     chatHistory.value = [...(props.record.aiResult?.chats ?? [])]
-    if (prior) displayAssessment(prior)
-    void loadSources(true)
+    let accepted: Suggestion[] = []
+    if (prior) {
+      accepted = displayAssessment(prior)
+      for (const item of accepted) {
+        const id = item.knowledgePointId
+        if (!selected.value[id] && (edits.get(id) ?? 0) === 0) setChoice(id, item.result)
+      }
+    }
+    await loadSources(true)
+    if (!autoTriggered && !accepted.length && chosenSource.value) {
+      autoTriggered = true
+      void preassess()
+    }
   } catch (reason) {
     if (active) handleError(reason)
   } finally {
@@ -438,7 +450,7 @@ onBeforeUnmount(() => { active = false })
           <option v-for="s in sources" :key="keyOf(s)" :value="keyOf(s)">{{ sourceName(s) }}</option>
         </select>
       </label>
-      <p v-if="chosenSource" class="muted">点击评估或发送文字后，本次复述和知识点会通过 Dify 发给所选服务。</p>
+      <p v-if="chosenSource" class="muted">复述结束后会自动评估，也可以重新获取；发送后本次复述和知识点会通过 Dify 发给所选服务。</p>
       <p v-else class="muted">可直接手动评估全部知识点。</p>
       <p v-if="preassessmentSource" class="muted">本次预评使用：{{ preassessmentSource }}</p>
       <p v-if="feedback" class="pre">{{ feedback }}</p>

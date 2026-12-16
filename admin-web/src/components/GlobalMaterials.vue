@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { api, message } from '../api/client'
+import { api, createRequestGeneration, message } from '../api/client'
 import Dialog from './Dialog.vue'
 import { runDeleteBatches } from './delete-batches.mjs'
 import { buildDeleteResultsCsv, type DeleteResultExport } from './delete-results-csv.mjs'
@@ -24,6 +24,7 @@ const error = ref('')
 const confirmation = ref(false)
 const reason = ref('')
 const results = ref<DeleteResultExport[]>([])
+const loadGeneration = createRequestGeneration()
 const classes = computed(() => [...new Map(allRows.value.map(row => [row.classId, { id: row.classId, name: row.className, code: row.classCode }])).values()]
   .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 
@@ -36,17 +37,19 @@ function queryString() {
 }
 
 async function loadRows(discoverClasses = false) {
+  const generation = loadGeneration.next()
   loading.value = true
   error.value = ''
   try {
     const data = await api<GlobalMaterial[]>('/admin/global/materials' + queryString())
+    if (!loadGeneration.isCurrent(generation)) return
     rows.value = data
     selected.value = []
     if (discoverClasses) allRows.value = data
   } catch (cause) {
-    error.value = message(cause)
+    if (loadGeneration.isCurrent(generation)) error.value = message(cause)
   } finally {
-    loading.value = false
+    if (loadGeneration.isCurrent(generation)) loading.value = false
   }
 }
 

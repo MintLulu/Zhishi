@@ -1,5 +1,6 @@
 package cn.zhishi.admin;
 
+import cn.zhishi.account.CredentialsIssuer;
 import cn.zhishi.account.CurrentUser;
 import cn.zhishi.common.ApiSupport.ApiProblem;
 import cn.zhishi.common.Store;
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
+
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,15 +22,15 @@ class AccountImportTest {
     private static final String CLASS_ID = "00000000-0000-0000-0000-000000000010";
 
     private final Store db = mock(Store.class);
-    private final PasswordEncoder passwords = mock(PasswordEncoder.class);
+    private final CredentialsIssuer credentials = mock(CredentialsIssuer.class);
     private final PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
-    private final AccountImport controller = new AccountImport(db, passwords, txManager);
+    private final AccountImport controller = new AccountImport(db, credentials, txManager);
 
     @BeforeEach
     void setup() {
         SecurityContextHolder.getContext().setAuthentication(
             new UsernamePasswordAuthenticationToken(new CurrentUser("admin-1", "ADMIN", "ACTIVE", false), null, List.of()));
-        when(passwords.encode("12345678")).thenReturn("encoded-12345678");
+        when(credentials.issue()).thenReturn(new CredentialsIssuer.Issued("tok-1", "hash-1", "digest-1"));
         when(txManager.getTransaction(any())).thenAnswer(inv -> new SimpleTransactionStatus());
     }
 
@@ -51,7 +52,7 @@ class AccountImportTest {
     void importsValidRowsRejectsDuplicatesUnknownClassAndExistingAccounts() {
         when(db.find(contains("FROM school_class"), eq("CLS01"))).thenReturn(Optional.of(Map.of("id", CLASS_ID, "status", "ACTIVE")));
         when(db.find(contains("FROM school_class"), eq("BADCODE"))).thenReturn(Optional.empty());
-        when(db.run(contains("INSERT INTO app_user"), anyString(), eq("existing_stu"), anyString(), anyString(), eq("STUDENT")))
+        when(db.run(contains("INSERT INTO app_user"), anyString(), eq("existing_stu"), anyString(), anyString(), anyString(), eq("STUDENT")))
             .thenThrow(new DataIntegrityViolationException("duplicate"));
 
         var res = controller.importStudents(Map.of("rows", List.of(
@@ -65,10 +66,11 @@ class AccountImportTest {
         assertEquals(5, res.get("total"));
         assertEquals(1, res.get("succeeded"));
         assertEquals(4, res.get("failed"));
-        assertEquals("12345678", res.get("initialPassword"));
+        assertFalse(res.containsKey("initialPassword"));
 
         @SuppressWarnings("unchecked")
         var items = (List<Map<String, Object>>) res.get("items");
+        assertEquals("tok-1", items.get(0).get("setupToken"));
         assertEquals(true, items.get(0).get("success"));
         assertEquals(false, items.get(1).get("success"));
         assertTrue(items.get(1).get("message").toString().contains("重复用户名"));
@@ -79,7 +81,7 @@ class AccountImportTest {
         assertEquals(false, items.get(4).get("success"));
 
         // 确认角色固定为 STUDENT 且未知班级行未写入 app_user
-        verify(db).run(contains("INSERT INTO app_user"), anyString(), eq("stu_ok"), eq("张三"), eq("encoded-12345678"), eq("STUDENT"));
+        verify(db).run(contains("INSERT INTO app_user"), anyString(), eq("stu_ok"), eq("张三"), eq("hash-1"), eq("digest-1"), eq("STUDENT"));
         verify(db).run(contains("INSERT INTO class_membership"), anyString(), eq(CLASS_ID), anyString());
         verify(db, never()).run(contains("INSERT INTO app_user"), anyString(), eq("stu_bad_cls"), any(), any(), any());
     }
@@ -90,6 +92,6 @@ class AccountImportTest {
             Map.of("rowNo", 2, "account", "teacher_new", "displayName", "赵老师", "role", "ADMIN")
         )));
         assertEquals(1, res.get("succeeded"));
-        verify(db).run(contains("INSERT INTO app_user"), anyString(), eq("teacher_new"), eq("赵老师"), eq("encoded-12345678"), eq("TEACHER"));
+        verify(db).run(contains("INSERT INTO app_user"), anyString(), eq("teacher_new"), eq("赵老师"), eq("hash-1"), eq("digest-1"), eq("TEACHER"));
     }
 }

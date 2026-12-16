@@ -16,6 +16,7 @@ import F3Assessment from '../components/F3Assessment.vue'
 import RecitationInsight from '../components/RecitationInsight.vue'
 import RecitationTools from '../components/RecitationTools.vue'
 import FollowUpTraining from '../components/FollowUpTraining.vue'
+import ExamPrep from '../components/ExamPrep.vue'
 
 const props = defineProps<{route:string}>()
 const materialList = ref<Material[]>([])
@@ -25,6 +26,7 @@ const mode = ref('HINT')
 const materialScope = ref<'PERSONAL'|'CLASS'>(session.classId ? 'CLASS' : 'PERSONAL')
 let materialRequest = 0
 const words = ref<string[]>([])
+const keywordEditorVersionId = ref('')
 const category = ref('')
 const archiveView = ref(false)
 const materialFilter = ref('')
@@ -151,8 +153,15 @@ function invalidateWeakCards() {
   flashcardChapterLoading.value = false
 }
 watch(flashcardModal, open => { if (!open) invalidateWeakCards() }, { flush: 'sync' })
-onBeforeUnmount(invalidateWeakCards)
+onBeforeUnmount(()=>{invalidateWeakCards();clearTimeout(timer)})
 const query = new URLSearchParams(props.route.split('?')[1])
+// 迭代三：#recite?exam=1 为课程备考首页，#recite?exam=<会话ID> 打开具体备考会话。
+const examMode = query.has('exam')
+const examSession = /^[0-9a-f-]{36}$/.test(query.get('exam') || '') ? query.get('exam')! : undefined
+function openExam(id: string | null) { location.hash = 'recite?exam=' + (id ?? '1') }
+const modeLabel = (mode?: string) => mode === 'CHALLENGE' ? '挑战' : mode === 'HINT' ? '提示' : ''
+/** R8：完成后的自评卡片上对照 AI 预评建议和最终自评。 */
+function aiSuggestion(pointId: string) { return record.value?.aiResult?.preassessment?.items?.find(item => item.knowledgePointId === pointId) }
 const queue=(query.get('queue')||'').split(',').filter(id=>/^[0-9a-f-]{36}$/.test(id)).slice(0,49)
 const nextReview=queue[0]?'#recite?'+new URLSearchParams({review:queue[0],queue:queue.slice(1).join(',')}):''
 const planLink=computed(()=>{
@@ -255,7 +264,9 @@ function restoreDraft(draft:LocalDraft) {
   text.value = draft.text
   saved.value = '已恢复本地草稿'
 }
+let localSaved=false
 function keepLocal() {
+  localSaved=false
   const item = record.value
   if (!item || !editableDraft.value || draftConflict.value !== undefined) return
   try {
@@ -263,6 +274,7 @@ function keepLocal() {
       mode:item.mode, text:text.value, revision:item.revision || undefined, reviewId:item.reviewId, taskId:item.taskId||undefined,
       title:item.title, version:item.version, stage:item.state, flow:item.flow }))
     localStorage.setItem(item.reviewId ? storage+'.review.'+item.reviewId : storage,item.id)
+    localSaved=true
   } catch { saved.value = '浏览器存储空间不足，请手动同步' }
 }
 function clearLocal() {
@@ -431,6 +443,18 @@ async function openRecord(data: ApiRecitation, reviewId?:string, discardLocal=tr
   if (item.flow === f3Flow) rememberRecord(item.id)
   void loadChallengeWords(item)
 }
+function closeKeywordEditor() {
+  editingWords.value = false
+  currentWords.value = []
+  keywordEditorVersionId.value = ''
+}
+function openKeywordEditor() {
+  const versionId = selected.value?.versionId
+  if (!versionId || mode.value !== 'HINT') return
+  currentWords.value = [...words.value]
+  keywordEditorVersionId.value = versionId
+  editingWords.value = true
+}
 async function loadKeywords(item: Material) {
   words.value = []
   if(item.archived || mode.value === 'CHALLENGE') return
@@ -441,21 +465,25 @@ async function loadKeywords(item: Material) {
   catch(e) { error.value = message(e) }
 }
 async function choose(item: Material) {
+  closeKeywordEditor()
   selected.value = item
   await loadKeywords(item)
 }
 watch(mode, () => {
+  closeKeywordEditor()
   if (selected.value && !record.value) void loadKeywords(selected.value)
 })
 async function saveKeywords() {
   const item = selected.value
-  if (!item || mode.value !== 'HINT') return
+  const versionId = keywordEditorVersionId.value
+  if (!item || mode.value !== 'HINT' || !versionId || item.versionId !== versionId) return
   await act(async () => {
-    const result = await api<{terms:string[]}>('/material-versions/' + item.versionId + '/my-keywords', 'PUT', {
+    const result = await api<{terms:string[]}>('/material-versions/' + versionId + '/my-keywords', 'PUT', {
       terms: currentWords.value.map(term => term.trim()).filter(Boolean),
     })
+    if (selected.value?.versionId !== versionId || mode.value !== 'HINT') return
     words.value = result.terms
-    editingWords.value = false
+    closeKeywordEditor()
   })
 }
 async function changeMaterialScope() {
@@ -530,14 +558,14 @@ async function autosave() {
   try { await sync(); error.value='' }
   catch(e) {
     preserveConflict(e)
-    saved.value = '草稿已保存在本机'
+    saved.value = localSaved ? '草稿已保存在本机' : '草稿未保存，请复制文字备份后重试'
     error.value = message(e)
   }
 }
 function editText() {
   if (!editableDraft.value || draftConflict.value !== undefined) return
   keepLocal()
-  saved.value = '待同步'
+  if(localSaved) saved.value = '待同步'
   clearTimeout(timer)
   timer = setTimeout(autosave,900)
 }
@@ -831,6 +859,7 @@ async function archiveMaterial() {
     materialList.value=materialList.value.filter(row=>row.id!==item.id)
     if(category.value && !categories.value.includes(category.value)) category.value=''
     selected.value=undefined
+    closeKeywordEditor()
   })
 }
 async function remove() {
@@ -860,19 +889,21 @@ async function back() {
   }
 }
 function reconnect() { if (editableDraft.value) void autosave() }
-onMounted(()=>{ void load(); window.addEventListener('online',reconnect) })
+onMounted(()=>{ if (examMode) return; void load(); window.addEventListener('online',reconnect) })
 onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListener('online',reconnect) })
 </script>
 
 <template>
+  <ExamPrep v-if="examMode" :session-id="examSession" @open="openExam" />
+  <template v-else>
   <div class="page-title"><div><h1>知识复述</h1><p>用自己的话讲一遍，再按知识点自评。</p></div>
-    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><a v-if="!record" class="secondary" href="#library">前往知识库管理材料</a></div>
+    <div class="actions compact"><a v-if="planLink" class="secondary" :href="planLink">返回学习计划</a><a v-if="!loading&&!record&&nextReview" class="secondary" :href="nextReview">继续下一个知识点</a><a v-if="!record" class="secondary" href="#recite?exam=1">课程备考</a><a v-if="!record" class="secondary" href="#library">前往知识库管理材料</a></div>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }} <button v-if="!record" class="link" @click="load">重试</button></p>
   <div v-if="loading && !record" class="panel empty">正在载入…</div>
   <div v-else-if="!record" class="split-layout">
     <section class="panel">
-      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
+      <div class="section-head"><h2>{{ archiveView?'归档材料':'课程材料' }}</h2><button class="link" :disabled="busy || loading" :data-app-back="archiveView ? true : undefined" @click="toggleArchive">{{ archiveView?'返回在用材料':'查看归档' }}</button></div>
       <label v-if="session.classId">材料来源<select v-model="materialScope" @change="changeMaterialScope"><option value="CLASS">当前班级材料</option><option value="PERSONAL">我的个人材料</option></select></label>
       <div class="material-filters">
         <label>搜索材料<input v-model="materialFilter" type="search" placeholder="输入材料标题" /></label>
@@ -885,7 +916,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <div class="section-head subhead"><h2>复述记录</h2></div>
       <p v-if="!history.length" class="empty">完成首次复述后，记录会保存在这里。</p>
       <button v-for="item in history" :key="item.id" class="material-row selectable" @click="act(async()=>openRecord(await api('/recitations/'+item.id)))">
-        <span class="motion-icon cyan"><BookOpen :size="18" /></span><span><strong>{{ item.title }}</strong><small>{{ dateLabel(item.updated) }} · {{ item.state==='COMPLETE'?'已完成':item.state==='ASSESS'?'待自评':'草稿' }}</small></span><ArrowRight :size="17" />
+        <span class="motion-icon cyan"><BookOpen :size="18" /></span><span><strong>{{ item.title }}</strong><small>{{ dateLabel(item.updated) }}<template v-if="modeLabel(item.mode)"> · {{ modeLabel(item.mode) }}模式</template> · {{ item.state==='COMPLETE'?'已完成':item.state==='ASSESS'?'待自评':'草稿' }}</small></span><ArrowRight :size="17" />
       </button>
     </section>
     <section v-if="selected" class="panel">
@@ -908,7 +939,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       </div>
       <template v-if="!selected.archived">
       <template v-if="mode === 'HINT'">
-      <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="currentWords=[...words];editingWords=true">编辑关键词</button></div>
+      <div class="section-head subhead"><h2>提示关键词</h2><button class="link" @click="openKeywordEditor">编辑关键词</button></div>
       <div v-if="words.length" class="tags"><span v-for="word in words" :key="word" class="pill blue">{{ word }}</span></div>
       <p v-else class="muted">你还没有为此版本设置关键词。</p>
       </template>
@@ -923,7 +954,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     <section v-else class="panel empty"><BookOpen :size="32" /><h3>选择一份课程材料</h3><p>你可以阅读正文、设置关键词并选择复述模式。</p></section>
   </div>
   <section v-else class="panel editor">
-    <div class="section-head"><button class="link" :disabled="busy || (checkingDraft && loading)" @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
+    <div class="section-head"><button class="link" :disabled="busy || (checkingDraft && loading)" data-app-back @click="back"><ArrowLeft :size="17" /> 返回材料</button><span class="pill blue">{{ record.mode==='CHALLENGE'?'挑战模式':'提示模式' }}</span></div>
     <h2>{{ record.title }} <small class="muted">V{{ record.version }}</small></h2>
     <div v-if="checkingDraft">
       <p v-if="loading" class="muted" role="status">正在确认服务端草稿…</p>
@@ -1036,6 +1067,12 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
       <div v-for="(point, idx) in pointList" :key="point.id" class="assessment assessment-card" :class="ratings[point.id] ? 'rated-' + ratings[point.id].toLowerCase() : ''">
         <div class="assessment-label"><span class="point-no">{{ String(idx + 1).padStart(2, '0') }}</span><strong>{{ point.pointText }}</strong></div>
         <div class="segments"><button v-for="option in options" :key="option.value" :disabled="record.state==='COMPLETE'" :class="[{chosen:ratings[point.id]===option.value}, 'rate-' + option.value.toLowerCase()]" @click="ratings[point.id]=option.value">{{ option.label }}</button></div>
+        <p v-if="record.state==='COMPLETE' && aiSuggestion(point.id)" class="muted ai-compare">
+          AI 建议：<b :class="'c-' + aiSuggestion(point.id)!.result.toLowerCase()">{{ options.find(o=>o.value===aiSuggestion(point.id)!.result)?.label }}</b>
+          → 最终自评：<b :class="'c-' + (ratings[point.id] || '').toLowerCase()">{{ options.find(o=>o.value===ratings[point.id])?.label || '—' }}</b>
+          <small v-if="ratings[point.id] && ratings[point.id] !== aiSuggestion(point.id)!.result" class="pill">已改判</small>
+          <span v-if="aiSuggestion(point.id)!.reason"> · {{ aiSuggestion(point.id)!.reason }}</span>
+        </p>
       </div>
       <label v-if="record.reviewId && record.state!=='COMPLETE'" class="checkbox"><input v-model="keepReview" type="checkbox" /> 掌握后仍安排下一次复习</label>
       <template v-if="!enhancedRecord">
@@ -1076,7 +1113,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
   </Dialog>
   <Dialog v-if="reading && selected" :title="selected.title" @close="reading=false"><MarkdownView :content="selected.content" /></Dialog>
   <Dialog v-if="showVersions" title="材料版本历史" @close="showVersions=undefined"><details v-for="version in showVersions" :key="version.versionId"><summary>V{{ version.version }} · {{ version.title }}</summary><MarkdownView :content="version.content" compact /><ul><li v-for="(point, index) in version.points" :key="index">{{ point }}</li></ul><button type="button" class="secondary" :disabled="busy" @click="chooseVersion(version)">选择这个版本</button></details></Dialog>
-  <Dialog v-if="editingWords" title="编辑提示关键词" @close="editingWords=false">
+  <Dialog v-if="editingWords" title="编辑提示关键词" @close="closeKeywordEditor">
     <form @submit.prevent="saveKeywords">
       <p class="muted">已开始的复述保留原关键词。</p><div v-for="(_,index) in currentWords" :key="index" class="field-row"><input v-model="currentWords[index]" :aria-label="'关键词 '+(index+1)" maxlength="120" /><button type="button" class="secondary" @click="currentWords.splice(index,1)">删除</button></div>
       <p v-if="error" class="error">{{ error }}</p><div class="actions"><button type="button" class="secondary" :disabled="currentWords.length>=30" @click="currentWords.push('')"><Plus :size="16" /> 添加关键词</button><button class="primary" :disabled="busy">保存关键词</button></div>
@@ -1125,6 +1162,7 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
     </form>
   </Dialog>
   <Dialog v-if="removeRecord" title="删除这条复述？" @close="removeRecord=false"><p>如果已发布关联成果，删除时将一并撤回分享。</p><p v-if="error" class="error">{{ error }}</p><button class="danger-button" :disabled="busy" @click="remove">确认删除</button></Dialog>
+  </template>
 </template>
 
 <style scoped>

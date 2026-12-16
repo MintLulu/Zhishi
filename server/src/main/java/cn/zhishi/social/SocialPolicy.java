@@ -14,18 +14,18 @@ public class SocialPolicy {
          (SELECT 1 FROM school_class sc WHERE sc.id=p.class_id AND sc.status='ACTIVE' AND sc.publish_enabled))
         """;
     static final String READABLE_POST = "(" + PUBLIC_POST
-        + " OR (p.owner_id=? AND p.state='ACTIVE' AND NOT p.visibility_locked))";
+        + " OR (p.owner_id=? AND p.state='ACTIVE'))";
     private final Store db;
     public SocialPolicy(Store db) { this.db=db; }
 
-    public record Settings(boolean likesEnabled,boolean commentsEnabled,boolean reportsEnabled,boolean publishEnabled) {}
+    public record Settings(boolean likesEnabled,boolean commentsEnabled,boolean reportsEnabled,boolean publishEnabled,boolean bookmarksEnabled) {}
 
     public Settings settings() {
         return db.find("""
-            SELECT likes_enabled,comments_enabled,reports_enabled,publish_enabled FROM school_class WHERE id=?
+            SELECT likes_enabled,comments_enabled,reports_enabled,publish_enabled,bookmarks_enabled FROM school_class WHERE id=?
             """,viewer().cohort()).map(row->new Settings(
-                enabled(row,"likes_enabled"),enabled(row,"comments_enabled"),enabled(row,"reports_enabled"),enabled(row,"publish_enabled")
-            )).orElse(new Settings(true,true,true,true));
+                enabled(row,"likes_enabled"),enabled(row,"comments_enabled"),enabled(row,"reports_enabled"),enabled(row,"publish_enabled"),enabled(row,"bookmarks_enabled")
+            )).orElse(new Settings(true,true,true,true,true));
     }
 
     private boolean enabled(Map<String,Object> row,String key) {

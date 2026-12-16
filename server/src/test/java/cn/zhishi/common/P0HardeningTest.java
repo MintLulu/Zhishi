@@ -67,7 +67,7 @@ class P0HardeningTest {
 
     @Test
     void oversizedOldPasswordIsRejectedInChangePassword() {
-        var service = new cn.zhishi.account.AuthService(null, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), null, 15, 7);
+        var service = new cn.zhishi.account.AuthService(null, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), null, new AccountLockout(), 15, 7);
         var oversized = "a".repeat(73);
         var error = assertThrows(ApiSupport.ApiProblem.class,
             () -> service.changePassword("user-1", Map.of("oldPassword", oversized, "newPassword", "ValidPass123!")));

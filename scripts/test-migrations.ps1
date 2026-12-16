@@ -12,7 +12,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $previousConsoleEncoding = [Console]::OutputEncoding
 [Console]::OutputEncoding = $OutputEncoding
 
-$client = (Get-Command $MySql -CommandType Application).Source
+$client = (Get-Command $MySql -CommandType Application | Select-Object -First 1).Source
 $schema = 'zhishi_migration_test_' + [guid]::NewGuid().ToString('N')
 $migrationPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'server/src/main/resources/db/migration'
 $migrations = Get-ChildItem -LiteralPath $migrationPath -File -Filter 'V*__*.sql' |

@@ -26,7 +26,7 @@ public class EnvelopeAdvice implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converter,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path=request.getURI().getPath();
-        if (!path.startsWith("/api/v1/") || path.equals("/api/v1/health")
+        if (!path.startsWith("/api/v1/") || path.equals("/api/v1/health") || path.equals("/api/v1/ready")
                 || !MediaType.APPLICATION_JSON.isCompatibleWith(type) || body==null) return body;
         if (body instanceof Map<?,?> map && map.containsKey("code") && map.containsKey("requestId")) return body;
         // A JsonNode avoids applying a controller's declared Map<String,String> type to the envelope.

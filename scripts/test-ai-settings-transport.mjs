@@ -47,12 +47,12 @@ async function request(base, path, {auth, method = 'GET', body, raw, status = 20
 }
 
 async function student() {
-  const {data} = await request(api, '/auth/register', {
-    method:'POST', status:201, body:{
-      account:'ai-http-test-' + randomUUID(), displayName:'AI HTTP synthetic fixture', password:'Fixture-Only-HTTP7!',
-    },
+  const account = 'ai-http-test-' + randomUUID()
+  const password = 'Fixture-Only-HTTP7!'
+  await request(api, '/auth/register', {
+    method:'POST', status:201, body:{account, displayName:'AI HTTP synthetic fixture', password},
   })
-  return data.accessToken
+  return (await request(api, '/auth/login', {method:'POST', body:{account, password}})).data.accessToken
 }
 
 function envelope(challenge, body) {

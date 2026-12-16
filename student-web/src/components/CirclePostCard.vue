@@ -4,7 +4,7 @@ import { dateLabel } from '../api'
 import type { CirclePost } from '../circle-types'
 import Media from './Media.vue'
 
-defineProps<{post:CirclePost; likesEnabled:boolean; pending:boolean}>()
+defineProps<{post:CirclePost; likesEnabled:boolean; bookmarksEnabled?:boolean; pending:boolean}>()
 defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
 </script>
 
@@ -17,6 +17,7 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
       <div class="card-labels">
         <button class="pill tag-button card-course" @click="$emit('course',post.course)">{{ post.course }}</button>
         <span class="pill blue"><component :is="post.kind==='STUDY'?Timer:BookOpen" :size="15" /> {{ post.kind==='STUDY'?'自习':'复述' }}</span>
+        <span v-if="post.visibility==='PRIVATE' && post.state==='VISIBLE'" class="pill amber">仅自己可见</span>
       </div>
     </div>
     <div v-if="post.resultCard" class="result-card">
@@ -30,7 +31,7 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
       <template v-if="post.state==='VISIBLE'">
         <button class="link" @click="$emit('open')"><MessageCircle :size="17" /> {{ post.commentCount }} 条评论</button>
         <button v-if="likesEnabled||post.liked" class="link" :aria-pressed="post.liked" :disabled="pending" @click="$emit('like')"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked?'已点赞':'点赞' }} {{ post.likeCount }}</button>
-        <button class="link" :aria-pressed="post.saved" :disabled="pending" @click="$emit('bookmark')"><Bookmark :size="16" :fill="post.saved?'currentColor':'none'" /> {{ post.saved?'已收藏':'收藏' }}</button>
+        <span v-if="post.visibility==='PRIVATE'" class="pill">仅自己可见</span><button v-else-if="bookmarksEnabled!==false || post.saved" class="link" :aria-pressed="post.saved" :disabled="pending" @click="$emit('bookmark')"><Bookmark :size="16" :fill="post.saved?'currentColor':'none'" /> {{ post.saved?'已收藏':'收藏' }}</button>
       </template>
       <span v-else class="pill amber">{{ post.state==='HIDDEN'?'已下架':'已撤回' }}</span>
     </div>

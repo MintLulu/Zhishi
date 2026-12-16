@@ -350,7 +350,9 @@ public class Reviews {
     }
     private Map<String,Object> view(Map<String,Object> row) {
         row.put("intervals",savedIntervals(row.get("intervals")));
-        row.put("dueNow","PENDING".equals(row.get("state")) && !LocalDate.parse(row.get("due").toString()).isAfter(today()));
+        boolean available="ACTIVE".equals(row.get("materialState")) && !Objects.toString(row.get("point"),"").isBlank();
+        row.put("available",available);
+        row.put("dueNow",available && "PENDING".equals(row.get("state")) && !LocalDate.parse(row.get("due").toString()).isAfter(today()));
         return row;
     }
     private LocalDate today() { return LocalDate.now(zone); }

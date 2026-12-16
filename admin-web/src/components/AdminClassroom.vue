@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { CalendarDays, ClipboardList, Copy, Plus, RefreshCw, School } from 'lucide-vue-next'
-import { api, currentClassDisabled, loadClasses, message, newId, session } from '../api/client'
+import { api, createRequestGeneration, currentClassDisabled, loadClasses, message, newId, session } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { Material } from '../types'
 import Dialog from './Dialog.vue'
@@ -37,8 +37,10 @@ const modalError = ref('')
 const notice = ref('')
 const available = computed(() => materials.value.filter(row => !row.archived))
 const sourceName = (row: Assignment) => materials.value.find(item => item.id === row.materialId)?.title || ''
+const loadGeneration = createRequestGeneration()
 
 async function load() {
+  const generation = loadGeneration.next()
   loading.value = true
   error.value = ''
   try {
@@ -47,14 +49,15 @@ async function load() {
       api<Assignment[]>('/admin/assignments'),
       api<Material[]>('/admin/classes/' + session.classId + '/materials'),
     ])
+    if (!loadGeneration.isCurrent(generation)) return
     room.value = classroom
     name.value = classroom.name
     assignments.value = rows
     materials.value = subjects
   } catch (e) {
-    error.value = message(e)
+    if (loadGeneration.isCurrent(generation)) error.value = message(e)
   } finally {
-    loading.value = false
+    if (loadGeneration.isCurrent(generation)) loading.value = false
   }
 }
 

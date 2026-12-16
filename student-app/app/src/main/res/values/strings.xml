@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Zhishi</string>
+    <string name="file_picker_unavailable">File picker unavailable</string>
+    <string name="link_cannot_be_opened">Cannot open this link</string>
+    <string name="back_again">Press back again to exit Zhishi</string>
+    <string name="offline_title">Zhishi is taking a short break</string>
+    <string name="offline_hint">We couldn’t connect. Check your network or try again in a moment.</string>
+    <string name="retry">Try again</string>
+    <string name="focus_running">Pause or end your focus session first</string>
+    <string name="reconnecting">Reconnecting…</string>
+</resources>
