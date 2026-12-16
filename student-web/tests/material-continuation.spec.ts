@@ -20,9 +20,5 @@ test('学生端 · 长文本跨批续段应用后正文无多余换行', async (
   await modal.getByRole('button', { name: '应用识别文本到正文', exact: true }).click()
   // 正文应为原文（无多余换行、无截断）
   const body = await modal.getByLabel('材料正文').inputValue()
-  expect(body.length).toBeGreaterThanOrEqual(60050)
-  expect(body.includes('甲'.repeat(100))).toBe(true)
-  expect(body.endsWith('结尾一行')).toBe(true)
-  // 切分点不应有多余换行：正文中不应出现 "甲\n\n甲" 这种额外空行（除非原文有）
-  expect(body.includes('甲\n\n甲'.slice(0, 2) + '\n' + '甲')).toBe(false)
+  expect(body).toBe(longMarkdown().toString('utf8'))
 })
