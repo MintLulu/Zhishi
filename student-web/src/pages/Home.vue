@@ -140,7 +140,7 @@ async function saveGoal() {
         <a v-for="item in materials.slice(0,4)" :key="item.id" :href="'#recite?material=' + item.id" class="material-row"><span class="motion-icon blue"><Layers3 :size="19" /></span><div><strong>{{ item.title }}</strong><small>{{ item.course || '未分类' }} · V{{ item.version }} · {{ item.points.length }} 个知识点</small></div><ChevronRight :size="17" /></a>
       </div>
     </div>
-    <div class="panel home-fixed-panel progress-panel"><div class="section-head"><h2>课程进度</h2><a class="link" href="#library">知识库 <ChevronRight :size="16" /></a></div>
+    <div class="panel home-fixed-panel progress-panel"><div class="section-head"><h2>课程进度</h2></div>
       <div class="home-panel-body">
         <p v-if="!courses.length" class="muted">添加课程和材料后，完成一次自评即可看到进度。</p>
         <div v-for="course in courses.slice(0,4)" :key="course.id" class="distribution"><div class="section-head"><span>{{ course.title }}</span><strong>{{ course.practicedMaterials??0 }} / {{ course.totalMaterials??0 }} 份</strong></div><progress :value="course.practicedMaterials||0" :max="course.totalMaterials||1"></progress></div>

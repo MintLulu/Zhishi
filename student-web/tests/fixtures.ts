@@ -157,6 +157,7 @@ export function dayOffsetIso(days: number) {
 /** 打开学生端页面入口：桌面端直接点侧边导航；手机端被收起的入口经首页“更多学习功能”进入。 */
 export async function openStudentPage(page: Page, href: string) {
   const nav = page.getByRole('navigation', { name: '学习导航' })
+  await expect(nav).toBeVisible()
   const link = nav.locator('a[href="#' + href + '"]')
   if (await link.isVisible()) { await link.click(); return }
   const home = nav.locator('a[href="#home"]')
