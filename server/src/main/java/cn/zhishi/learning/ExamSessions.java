@@ -237,6 +237,10 @@ public class ExamSessions {
         if (!"IN_PROGRESS".equals(session.get("state"))) throw conflict("本次备考已结束，不能继续作答");
         int revision = ((Number) session.get("revision")).intValue();
         int current = ((Number) session.get("currentSeq")).intValue();
+        // 页面带上自己看到的题号：旧页面的回答不能落到别的知识点上。
+        if (input.get("seq") != null && integer(input, "seq", 1, Integer.MAX_VALUE - 1) != current) {
+            throw conflict("会话已在别处更新，请刷新后继续");
+        }
         int total = ((Number) session.get("pointCount")).intValue();
         var points = db.list(POINTS, id);
         var currentPoint = item(points.get(current - 1));

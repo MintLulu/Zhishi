@@ -38,7 +38,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const chat = ref<HTMLElement | null>(null)
-let pending: { requestId: string; action: Action; content: string } | null = null
+let pending: { requestId: string; action: Action; content: string; seq: number | null } | null = null
 let startRequest: { courseId: string; requestId: string } | null = null
 
 const evaluable = computed(() => detail.value?.points.filter(p => p.state === 'ANSWERED' || p.state === 'SKIPPED') ?? [])
@@ -116,7 +116,8 @@ function send(action: Action) {
   const content = draft.value.trim()
   if (action === 'ANSWER' && !content) { error.value = '请先写下你的回答'; return }
   return run(async () => {
-    if (!pending || pending.action !== action || pending.content !== content) pending = { requestId: newId(), action, content }
+    const seq = detail.value!.currentSeq
+    if (!pending || pending.action !== action || pending.content !== content || pending.seq !== seq) pending = { requestId: newId(), action, content, seq }
     const reply = await api<{ messages: Message[]; session: Detail }>(`/exam-sessions/${detail.value!.id}/turns`, 'POST', pending)
     pending = null
     draft.value = ''

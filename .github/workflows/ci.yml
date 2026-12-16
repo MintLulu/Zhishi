@@ -177,7 +177,7 @@ jobs:
             WHERE c.class_code='$TEST_OTHER_CLASS_JOIN_CODE';
           "
       - name: Verify F3 API with MySQL and a controlled workflow
-        run: mvn -B -ntp -f server/pom.xml -Dtest=F3WorkflowIntegrationTest,ExamSessionWorkflowIntegrationTest test
+        run: mvn -B -ntp -f server/pom.xml -Dtest=F3WorkflowIntegrationTest,ExamSessionWorkflowIntegrationTest,ExamSessionDocCasesIntegrationTest test
         env:
           F3_MYSQL_IT: "true"
       - run: node scripts/test-f3-v1.mjs
