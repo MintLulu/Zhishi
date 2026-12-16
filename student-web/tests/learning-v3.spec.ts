@@ -29,6 +29,8 @@ test('移动端 · V3 知识库到复述和复习',async ({page})=>{
   await page.getByRole('button',{name:'学习材料',exact:true}).click()
   await page.getByRole('button',{name:'导入材料'}).click()
   await page.locator('input[type=file]').setInputFiles({name:'栈与队列.md',mimeType:'text/markdown',buffer:Buffer.from('# 栈\n遵循后进先出')})
+  await expect(page.getByRole('button',{name:'应用识别文本到正文'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'应用识别文本到正文'}).click()
   await page.getByLabel('评价知识点（每行一条）').fill('栈顶操作解释\n栈的应用')
   await page.getByRole('button',{name:'导入并保存'}).click()
   await expect(page.getByRole('button',{name:'更新版本'})).toBeVisible()

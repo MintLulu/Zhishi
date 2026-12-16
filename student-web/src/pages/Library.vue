@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Archive, BookOpen, FileText, Layers, Play, Plus, ScanText, StickyNote, Upload } from 'lucide-vue-next'
-import { api, message, newId, session } from '../api'
+import { api, extractBatch, message, newId, session } from '../api'
 import { listMaterials } from '../materials'
-import { parseCourseware } from '../courseware'
+import MaterialExtractPreview from '@zhishi/web-ui/MaterialExtractPreview.vue'
 import type { FlashcardItem } from '../../../packages/web-api/flashcards'
 import Dialog from '../components/Dialog.vue'
 import FlashcardDrill from '../components/FlashcardDrill.vue'
@@ -54,22 +54,12 @@ const classCourses=computed(()=>new Map(materials.value.filter(m=>m.sourceType==
 const available=computed(()=>materials.value.filter(item=>(!courseFilter.value||(item.sourceType==="TEACHER_CLASS"&&item.courseNo===courseFilter.value))&&!chapter.value?.materials.some(link=>link.id===item.id)))
 const edit=ref<Edit>()
 const coursewareBusy=ref(false)
-const coursewareSummary=ref('')
-const coursewareWarning=ref('')
-let coursewareRequest=0
-const selectedFile=ref('')
-const fileInput=ref<HTMLInputElement>()
-function resetCourseware() {
-  ++coursewareRequest
-  coursewareBusy.value=false
-  coursewareSummary.value=''
-  coursewareWarning.value=''
-  selectedFile.value=''
-}
-watch(edit,resetCourseware,{flush:'sync'})
-onBeforeUnmount(resetCourseware)
+const extractMode=ref<'AUTO' | 'HANDWRITING' | 'BOARD'>('AUTO')
 const parseMode=ref('MANUAL')
 const form=ref({title:'',description:'',body:'',question:'',answer:'',points:'',source:'',materialId:'',requestId:''})
+function handleAutoParse() {
+  if(!form.value.points.trim()) parseMode.value='AUTO'
+}
 const loading=ref(false)
 const busy=ref(false)
 const error=ref('')
@@ -122,7 +112,7 @@ async function openVersion(link:{id:string}) {
   if(!item || item.ownerId!==session.user?.id) return
   try {
     const detail=await api<Material>('/materials/'+item.id)
-    resetCourseware()
+    extractMode.value='AUTO'
     edit.value={kind:'version',id:detail.id}
     parseMode.value=detail.parseStatus==='READY'?'MANUAL':'AUTO'
     form.value={title:detail.title,description:'',body:detail.content,question:'',answer:'',points:detail.points.join('\n'),source:'',materialId:'',requestId:newId()}
@@ -130,7 +120,7 @@ async function openVersion(link:{id:string}) {
   } catch(e) { error.value=message(e) }
 }
 function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:string;body?:string;question?:string;answer?:string}) {
-  resetCourseware()
+  extractMode.value='AUTO'
   dialogError.value=''
   parseMode.value='MANUAL'
   edit.value={kind,id:item?.id}
@@ -140,37 +130,6 @@ function open(kind:Edit['kind'], item?:{id:string;title?:string;description?:str
     materials.value=[]
     busy.value=true
     listLibraryMaterials().then(rows=>materials.value=rows).catch(e=>dialogError.value=message(e)).finally(()=>busy.value=false)
-  }
-}
-function pickFile() {
-  if(fileInput.value) fileInput.value.value=''
-  fileInput.value?.click()
-}
-function clearFile() {
-  if(fileInput.value) fileInput.value.value=''
-  selectedFile.value=''
-}
-async function readFile(event:Event) {
-  const input=event.target as HTMLInputElement
-  const file=input.files?.[0]
-  if(!file)return
-  selectedFile.value=file.name
-  const request=++coursewareRequest
-  coursewareBusy.value=true
-  coursewareSummary.value='';coursewareWarning.value='';dialogError.value=''
-  try {
-    const result=await parseCourseware(file)
-    if(request!==coursewareRequest||!['import','version'].includes(edit.value?.kind||''))return
-    form.value.body=result.content
-    form.value.source=result.source.slice(0,120)
-    if(!form.value.title)form.value.title=result.title.slice(0,120)
-    if(/\.(pdf|docx|pptx)$/i.test(file.name)&&!form.value.points.trim())parseMode.value='AUTO'
-    coursewareSummary.value=result.summary
-    coursewareWarning.value=result.warning
-  } catch(cause) {
-    if(request===coursewareRequest)dialogError.value=message(cause)
-  } finally {
-    if(request===coursewareRequest)coursewareBusy.value=false
   }
 }
 async function save() {
@@ -198,6 +157,7 @@ async function save() {
         break
       }
       case 'import': {
+        if(value.body.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
         const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
         if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
         await api('/library/chapters/'+chapterId+'/import','POST',{title:value.title,content:value.body,points,parseMode:parseMode.value,
@@ -207,6 +167,7 @@ async function save() {
       case 'version': {
         const current=materials.value.find(item=>item.id===operation.id)
         if(!current) throw new Error('未找到这份个人材料，请刷新后重试。')
+        if(value.body.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
         const points=parseMode.value==='AUTO' ? [] : value.points.split('\n').map(item=>item.trim()).filter(Boolean)
         if(parseMode.value==='MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
         await api('/materials/'+operation.id+'/versions','POST',{
@@ -370,24 +331,22 @@ onMounted(()=>{
         <label>答案<textarea v-model.trim="form.answer" maxlength="4000" required rows="4"></textarea></label>
       </template>
       <template v-else>
-        <div v-if="edit.kind==='import' || edit.kind==='version'" class="file-field">
-          <span class="file-label">文件（TXT / MD / PDF / DOCX / PPTX）</span>
-          <div class="file-picker">
-            <button type="button" class="secondary" :disabled="busy" @click="pickFile">选择文件</button>
-            <span class="file-name" :class="{muted:!selectedFile}" role="status">{{ selectedFile || '未选择文件' }}</span>
-            <button v-if="selectedFile" type="button" class="link" @click="clearFile">清除</button>
-          </div>
-          <input ref="fileInput" class="sr-only" type="file" tabindex="-1" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" aria-label="材料文件" @change="readFile" />
-        </div>
+        <MaterialExtractPreview
+          v-if="edit.kind==='import' || edit.kind==='version'"
+          :key="edit.kind + ':' + (edit.id ?? 'new')"
+          v-model:content="form.body"
+          v-model:title="form.title"
+          v-model:mode="extractMode"
+          v-model:busy="coursewareBusy"
+          :extract="extractBatch"
+          :disabled="busy"
+          @auto-parse="handleAutoParse"
+          @source="form.source = $event"
+        />
         <label>标题<input v-model.trim="form.title" :maxlength="edit.kind==='course'?80:120" required /></label>
         <label v-if="edit.kind==='course'">课程简介<textarea v-model.trim="form.description" maxlength="400" rows="2"></textarea></label>
-        <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:16000" required rows="6"></textarea></label>
-        <label v-if="edit.kind==='import' || edit.kind==='version'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 本地提取，确认后使用</option></select></label><label v-if="(edit.kind==='import' || edit.kind==='version') && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import' || edit.kind==='version'" class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p>
-      </template>
-      <template v-if="edit.kind==='import' || edit.kind==='version'">
-        <p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p>
-        <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
-        <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
+        <label v-if="edit.kind==='note' || edit.kind==='import' || edit.kind==='version'">{{ edit.kind==='note'?'笔记正文':'材料正文' }}<textarea v-model="form.body" :maxlength="edit.kind==='note'?12000:undefined" required rows="6"></textarea></label>
+        <label v-if="edit.kind==='import' || edit.kind==='version'">知识点提取方式<select v-model="parseMode" @change="parseMode==='AUTO' && (form.points='')"><option value="MANUAL">MANUAL · 手动填写</option><option value="AUTO">AUTO · 自动提取，确认后使用</option></select></label><label v-if="(edit.kind==='import' || edit.kind==='version') && parseMode==='MANUAL'">评价知识点（每行一条）<textarea v-model="form.points" rows="3" required></textarea></label><p v-else-if="edit.kind==='import' || edit.kind==='version'" class="muted">保存后将由服务端自动提取知识点建议，确认后即可开始复述。</p>
       </template>
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
       <button class="primary" :disabled="busy || coursewareBusy || (edit.kind==='attach' && !available.length)">{{ busy?'处理中…':edit.kind==='import'?'导入并保存':edit.kind==='version'?'保存新版本':'保存' }}</button>

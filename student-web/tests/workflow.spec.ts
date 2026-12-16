@@ -24,6 +24,8 @@ test('学生闭环 · 版本、挑战、自评、改日、成果图片与评论'
   const title='复述测试 '+suffix()
   await page.getByRole('button',{name:'导入材料'}).click()
   await page.locator('input[type=file]').setInputFiles({name:'验收材料.md',mimeType:'text/markdown',buffer:Buffer.from('# '+title+'\n这是初始材料正文。')})
+  await expect(page.getByRole('button',{name:'应用识别文本到正文'})).toBeEnabled({timeout:30000})
+  await page.getByRole('button',{name:'应用识别文本到正文'}).click()
   await page.getByLabel('评价知识点（每行一条）').fill('第一点定义\n第二点应用')
   await page.getByRole('button',{name:'导入并保存'}).click()
   await expect(page.getByRole('button',{name:'更新版本'})).toBeVisible()

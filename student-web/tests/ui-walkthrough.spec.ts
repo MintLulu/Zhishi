@@ -18,7 +18,9 @@ async function mock(page: Page) {
     const url = new URL(request.url())
     const path = url.pathname.slice('/api/v1'.length)
     let data: unknown = {}
-    if (request.method() !== 'GET') {
+    if (path === '/materials/extract' && request.method() === 'POST') {
+      data = { blocks: [{ source: '测试文件', kind: 'TEXT', text: '# 需求分析\n需求分析包括获取和分析需求。', continuation: false, reviewLines: [], confidence: null }], warnings: [], nextOffset: null }
+    } else if (request.method() !== 'GET') {
       putBodies.push({ path, body: request.postDataJSON() })
       data = path === '/settings' ? request.postDataJSON() : review
     } else if (path === '/users/me') {
@@ -124,6 +126,8 @@ test('导入材料选中文件后显示文件名而不是未选择文件', async
   await dialog.locator('input[type=file]').setInputFiles({ name: '第二章笔记.md', mimeType: 'text/markdown', buffer: Buffer.from('# 需求分析\n需求分析包括获取和分析需求。') })
   await expect(dialog.getByText('第二章笔记.md')).toBeVisible()
   await expect(dialog.getByText('未选择文件')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '应用识别文本到正文' })).toBeEnabled()
+  await dialog.getByRole('button', { name: '应用识别文本到正文' }).click()
   await expect(dialog.getByLabel('材料正文')).toHaveValue(/需求分析/)
 })
 

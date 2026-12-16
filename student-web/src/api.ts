@@ -9,7 +9,7 @@ export type { AiProtocol, AiSettings, Classroom, Membership, Page, Session, User
 const key = inAndroid ? 'zhishi.student.android' : 'zhishi.student'
 export const session = reactive(initialState(key))
 const client = createClient(session, key, import.meta.env.VITE_API_BASE_URL)
-export const { api, aiSettingsTransport, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass, startSessionMonitor } =
+export const { api, extractBatch, aiSettingsTransport, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass, startSessionMonitor } =
   client
 
 export function saveAiSettings(data: { protocol: AiProtocol; endpoint: string; model: string; apiKey?: string }) {
