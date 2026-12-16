@@ -139,6 +139,12 @@ const joinCodeDraft = ref<ClassRow | null>(null)
 const joinCodeInput = ref('')
 
 const courseFilter = ref('')
+const circleQuery = ref('')
+const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'>('ALL')
+const shownPosts = computed(() => posts.value.filter(row =>
+  (!circleQuery.value || [row.author, row.text, row.course || ''].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
+  (circleState.value === 'ALL' || row.state === circleState.value),
+))
 const classFilter = ref('')
 const classStatus = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
 const shownClasses = computed(() => classRows.value.filter(row =>
@@ -1031,16 +1037,23 @@ onMounted(() => {
           <!-- ===== 班级空间：4. 学习圈子（为刘名芝预留独立模块容器） ===== -->
           <section v-else-if="tab === 'circle'" class="panel table-panel" :data-circle-class-id="session.classId">
             <div class="section-head">
-              <h2>学习圈子内容管理</h2>
-              <span class="pill">共 {{ posts.length }} 条公开成果</span>
+              <div><h2>学习圈子内容管理</h2><p class="muted">查看成果详情、图片、评论和审核状态。</p></div>
+              <span class="pill">显示 {{ shownPosts.length }} / {{ posts.length }} 条</span>
             </div>
-            <ElTable :data="posts" empty-text="暂无可管理的学习圈子成果" stripe>
+            <div class="filters circle-admin-filters">
+              <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文或课程" aria-label="搜索学习圈子成果" />
+              <select v-model="circleState" aria-label="筛选成果状态">
+                <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
+              </select>
+              <ElButton link type="primary" @click="circleQuery='';circleState='ALL'">清除筛选</ElButton>
+            </div>
+            <ElTable :data="shownPosts" empty-text="暂无符合筛选条件的成果" stripe>
               <ElTableColumn prop="author" label="发布者" min-width="115" />
               <ElTableColumn prop="text" label="公开文案" min-width="220" show-overflow-tooltip />
               <ElTableColumn prop="commentCount" label="评论" min-width="75" />
               <ElTableColumn label="状态" min-width="95">
                 <template #default="{ row }">
-                  <ElTag :type="row.state === 'VISIBLE' ? 'success' : 'warning'">{{ row.state === 'VISIBLE' ? '可见' : '已下架' }}</ElTag>
+                  <ElTag :type="row.state === 'VISIBLE' ? 'success' : 'warning'">{{ row.state === 'VISIBLE' ? '可见' : row.state === 'HIDDEN' ? '已下架' : '已撤回' }}</ElTag>
                 </template>
               </ElTableColumn>
               <ElTableColumn label="操作" min-width="140" fixed="right">
