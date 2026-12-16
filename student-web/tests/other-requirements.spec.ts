@@ -143,3 +143,47 @@ test('本人可切换并删除自己的评论', async ({ page }) => {
   await expect(page.getByText('还没有评论。')).toBeVisible()
   expect(deleted).toBe(true)
 })
+
+test('移动端举报反馈与失败重试', async ({ page }) => {
+  const user = { id: 'u1', account: 'demo', username: 'demo', displayName: '测试同学', name: '测试同学', role: 'STUDENT', status: 'ACTIVE' }
+  const post = {
+    id: 'p1', text: '我的成果', kind: 'STUDY', tags: [], images: [], state: 'VISIBLE', visibility: 'PUBLIC',
+    author: '测试同学', mine: false, created: '2026-12-10T08:00:00Z', commentCount: 0, course: '软件工程',
+    resultCard: '专注 25 分钟', likeCount: 0, liked: false, saved: false, comments: [],
+  }
+  let attempts = 0
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('zhishi.student.access', 'test-token')
+    sessionStorage.setItem('zhishi.student.refresh', 'test-refresh')
+    sessionStorage.setItem('zhishi.student.class', 'c1')
+  })
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1', '')
+    let data: unknown = []
+    if (path === '/users/me') data = user
+    else if (path === '/classes/mine') data = [{ membershipId: 'm1', class: { id: 'c1', name: '软件工程 1 班' }, memberRole: 'STUDENT', state: 'ACTIVE', joinedAt: '2026-09-01T00:00:00Z' }]
+    else if (path === '/settings') data = { theme: 'SYSTEM', fontSize: 'NORMAL', avatar: 'INITIAL', focusGoal: 25, reviewGoal: 3, reminders: true }
+    else if (path === '/circle/settings') data = { likesEnabled: true, commentsEnabled: true, reportsEnabled: true }
+    else if (path === '/notices') data = []
+    else if (path === '/posts/p1/reports') {
+      expect(request.postDataJSON().reason).toBe('请复核')
+      if (++attempts === 1) return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '服务不可用' } })
+      data = { id: 'r1', state: 'OPEN' }
+    } else if (path === '/posts/p1') data = post
+    else if (path === '/posts') data = [post]
+    await route.fulfill({ json: { code: 'OK', message: 'ok', data } })
+  })
+  await page.goto('/#circle?post=p1')
+  await page.getByRole('button', { name: '举报成果' }).click()
+  await page.getByLabel('举报原因').fill('请复核')
+  const submit = page.getByRole('button', { name: '提交举报' })
+  await submit.click()
+  await expect(page.getByText(/举报提交未确认/)).toBeVisible()
+  await expect(page.getByLabel('举报原因')).toHaveValue('请复核')
+  await submit.click()
+  await expect(page.getByText(/举报已提交/)).toBeVisible()
+  await page.getByRole('button', { name: '知道了' }).click()
+  await expect(page.getByRole('button', { name: '举报成果' })).toBeVisible()
+})
