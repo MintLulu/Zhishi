@@ -31,12 +31,16 @@ class AccountSessionTest {
         verify(db, times(2)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
     }
 
-    @Test void omissionCannotBypassNormalStudentOrNonDefaultCredentials() {
-        for (var scenario : List.of(List.of("TEACHER", false, "12345678"), List.of("STUDENT", true, "12345678"), List.of("ADMIN", true, "OtherPassword123!"))) {
-            user((String) scenario.get(0), (Boolean) scenario.get(1), (String) scenario.get(2));
-            assertThrows(ApiProblem.class, () -> auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "mustChangePassword", true)));
+    @Test void forcedChangeAllowsOmittingOldPasswordOnlyWhileFlagged() {
+        for (String role : List.of("TEACHER", "STUDENT", "ADMIN")) {
+            user(role, true, "RandomInitialSecret!");
+            assertNotNull(auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
         }
-        verify(db, never()).run(startsWith("UPDATE"), any());
+        verify(db, times(3)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
+        for (String role : List.of("TEACHER", "STUDENT", "ADMIN")) {
+            user(role, false, "OldPassword123!");
+            assertThrows(ApiProblem.class, () -> auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
+        }
     }
 
     @Test void explicitWrongOldPasswordStillFailsDuringForcedFlow() {

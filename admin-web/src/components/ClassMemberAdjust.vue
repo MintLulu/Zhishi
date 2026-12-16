@@ -87,7 +87,7 @@ onMounted(() => void loadCandidates())
       <label>搜索昵称或账号<input v-model="search" placeholder="输入名字或账号后搜索" :disabled="disabled || busy" /></label>
       <button type="submit" class="secondary search-submit" :disabled="disabled || busy || loading">搜索</button>
     </form>
-    <p class="muted">{{ isSuper ? '可调整本班教师与学生。' : '仅可调整学生，教师任教关系由超级管理员维护。' }}{{ action === 'ADD' ? '已有成员已排除；最多显示 100 位候选，可搜索缩小范围。' : '仅列出本班已有成员。' }}</p>
+    <p class="muted">{{ isSuper ? '可调整本班教师与学生。' : '仅可调整学生（可从全校未入班学生中选择加入本班；教师任教关系由超级管理员维护）。' }}{{ action === 'ADD' ? '已有成员已排除；最多显示 100 位候选，可搜索缩小范围。' : '仅列出本班已有成员。' }}</p>
     <p v-if="disabled" class="muted">恢复班级后可调整成员。</p>
     <p v-if="loading" class="empty" role="status">正在加载成员…</p>
     <p v-else-if="!shownCandidates.length" class="empty">暂无符合条件的成员</p>

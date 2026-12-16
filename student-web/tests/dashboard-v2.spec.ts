@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { adminLogin, adminHeaders, createMaterial, registerStudent } from './fixtures'
+import { adminLogin, adminHeaders, createMaterial, openStudentPage, registerStudent } from './fixtures'
 
 async function login(page:Page, username:string, password:string) {
   await page.goto('/#home')
@@ -17,9 +17,8 @@ test('移动端 · 首页与报告统计可切换，个人中心保留摘要且�
   await expect(homeChart.getByRole('listitem')).toHaveCount(7)
   await page.getByRole('button',{name:'复述',exact:true}).click()
   await expect(page.getByRole('list',{name:'学习活动 · 复述'}).getByRole('listitem')).toHaveCount(7)
-  const navigation=page.getByRole('navigation',{name:'学习导航'})
-  for(const name of ['知识复述','自习专注','复习中心','学习圈子','个人中心']) {
-    await navigation.getByRole('link',{name,exact:true}).click()
+  for(const [name,href] of [['知识复述','recite'],['自习专注','focus'],['复习中心','review'],['学习圈子','circle'],['个人中心','profile']] as const) {
+    await openStudentPage(page,href)
     await expect(page.getByRole('heading',{name,exact:true})).toBeVisible()
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   }
@@ -27,7 +26,7 @@ test('移动端 · 首页与报告统计可切换，个人中心保留摘要且�
   await expect(page.locator('.metric-grid .quick-card')).toHaveCount(4)
   await expect(page.getByRole('heading',{name:'我的班级',exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'学习活动'})).toHaveCount(0)
-  await navigation.getByRole('link',{name:'学习报告',exact:true}).click()
+  await openStudentPage(page,'report')
   await expect(page.getByRole('heading',{name:'学习报告',exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'学习活动'})).toBeVisible()
   await expect(page.getByRole('list',{name:'学习活动 · 自习'}).getByRole('listitem')).toHaveCount(7)

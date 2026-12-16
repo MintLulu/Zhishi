@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, expandReviewGroups, joinClass, openReviewActions, registerAndLogin, registerStudent, studentHeaders, todayIso } from './fixtures'
+import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, expandReviewGroups, joinClass, openReviewActions, openStudentPage, registerAndLogin, registerStudent, studentHeaders, todayIso } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
@@ -125,7 +125,7 @@ test('移动端 · 断网草稿及计时重开恢复', async ({page,context})=>{
   await expect(page.getByText('草稿已保存在本机',{exact:false})).toBeVisible()
   await context.setOffline(false)
   await expect(page.getByText(/已同步/)).toBeVisible()
-  await page.getByRole('link',{name:'自习专注',exact:true}).click()
+  await openStudentPage(page,'focus')
   await page.getByRole('button',{name:'开始自习'}).click()
   await expect(page.getByText('进行中',{exact:true})).toBeVisible()
   await expect.poll(async()=>Number((await page.getByText(/已确认 \d+ 秒/).innerText()).match(/\d+/)?.[0])).toBeGreaterThan(0)

@@ -336,8 +336,8 @@ async function createAdmin() {
       copyValue: result.setupToken,
       lines: [
         `账号：${d.account}（${d.displayName}）`,
-        `一次性设置口令：${result.setupToken}`,
-        '请通知对方在登录页使用「设置初始密码」，输入该口令后自行设置登录密码。口令仅显示一次。',
+        `初始登录口令：${result.setupToken}`,
+        '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
       ],
     }
     await load('admins')
@@ -362,7 +362,7 @@ function toggleAdmin(row: AdminAccount) {
 function resetAdminPwd(row: AdminAccount) {
   askAction(
     '重置教师密码',
-    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，对方当前登录会话全部失效。`,
+    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发初始登录口令，对方当前登录会话全部失效。`,
     async () => {
       const result = await api<{ setupToken: string }>('/admin/admins/' + row.id + '/password', 'PUT')
       resultDialog.value = {
@@ -370,8 +370,8 @@ function resetAdminPwd(row: AdminAccount) {
         copyValue: result.setupToken,
         lines: [
           `教师账号：${row.account}（${row.displayName}）`,
-          `一次性设置口令：${result.setupToken}`,
-          '请通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+          `初始登录口令：${result.setupToken}`,
+          '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
         ],
       }
       await load('admins')
@@ -407,11 +407,11 @@ function batchAdmins(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE')
       const tokens = res.items.filter(item => item.success && item.setupToken)
       if (action === 'RESET_PASSWORD' && tokens.length) {
         resultDialog.value = {
-          title: '已签发一次性设置口令',
+          title: '已签发初始登录口令',
           copyValue: tokens.map(item => `${item.id}: ${item.setupToken}`).join('\n'),
           lines: [
             ...tokens.map(item => `${item.id}：${item.setupToken}`),
-            '请分别通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+            '请分别通知对方：在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
           ],
         }
       }
@@ -1281,7 +1281,7 @@ onMounted(() => {
     <form @submit.prevent="createAdmin">
       <label>账号<input v-model.trim="adminDraft.account" required maxlength="254" placeholder="如工号或拼音名" /></label>
       <label>显示名<input v-model.trim="adminDraft.displayName" required maxlength="80" placeholder="如李老师" /></label>
-      <p class="muted">创建后会显示一次性设置口令。请通知对方在登录页使用「设置初始密码」，口令仅显示一次。</p>
+      <p class="muted">创建后会显示初始登录口令。请通知对方在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码；口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <button class="primary" :disabled="busy || !adminDraft.account || !adminDraft.displayName">创建教师</button>
     </form>

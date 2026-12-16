@@ -32,8 +32,13 @@ const navigation = [
   { id: 'report', name: '学习报告', icon: BarChart3, page: Report },
   { id: 'profile', name: '个人中心', icon: UserRound, page: Profile },
 ]
+// 手机端底部导航只保留四项高频入口，其余功能从首页的“更多学习功能”进入；桌面端侧边导航保持全部入口。
+const mobileNavIds = new Set(['home', 'library', 'recite', 'profile'])
 const path = ref(location.hash.slice(1) || 'home')
 const active = computed(() => navigation.find(item => item.id === path.value.split('?')[0]) || navigation[0])
+// 不在手机底部 4 项里的页面（学习计划/自习专注/复习中心/学习圈子/学习报告）视为二级页：顶栏给返回首页箭头
+const isSecondary = computed(() => !mobileNavIds.has(active.value.id))
+function goHome() { location.hash = 'home' }
 const register = ref(false)
 const setup = ref(false)
 const busy = ref(false)
@@ -43,16 +48,16 @@ const error = ref('')
 const online = ref(navigator.onLine)
 const minimal = ref(false)
 const login = ref({ account: '', password: '', confirm: '', displayName: '', setupToken: '' })
-// 密码被管理员重置后，登录必须先设置新密码才能进入工作台
+// 首次登录（初始口令）或密码被管理员重置后，登录必须先设置新密码才能进入工作台
 const mustChange = computed(() => session.user?.mustChangePassword === true)
-const forced = ref({ current: '', next: '', confirm: '', busy: false, error: '' })
+const forced = ref({ next: '', confirm: '', busy: false, error: '' })
 // 小眼睛：强制改密页逐框独立切换明文/密文
-const forcedVisible = ref({ current: false, next: false, confirm: false })
+const forcedVisible = ref({ next: false, confirm: false })
 // 登录/注册框密码也支持小眼睛切换明文/密文
 const loginVisible = ref(false)
 watch(()=>session.user?.id,()=>{
-  forced.value={current:'',next:'',confirm:'',busy:false,error:''}
-  forcedVisible.value={current:false,next:false,confirm:false}
+  forced.value={next:'',confirm:'',busy:false,error:''}
+  forcedVisible.value={next:false,confirm:false}
 },{flush:'sync'})
 async function forcedChange() {
   forced.value.error = ''
@@ -65,15 +70,17 @@ async function forcedChange() {
   }
   forced.value.busy = true
   try {
+    // 强制改密只需两次新密码；后端仅在 must_change_password 状态下允许省略原密码
     await api('/auth/password', 'PUT', {
-      oldPassword: forced.value.current, newPassword: forced.value.next, confirmPassword: forced.value.confirm,
+      newPassword: forced.value.next, confirmPassword: forced.value.confirm,
     })
+    error.value = ''
     signOut('密码已更新，请重新登录')
   } catch (cause) { forced.value.error = message(cause) }
   finally { forced.value.busy = false }
 }
 watch(()=>session.user?.id,()=>{if(session.user?.role==='STUDENT')void loadPreferences().catch(()=>{});else resetPreferences()},{immediate:true})
-const avatar=computed(()=>avatarLabel[preferences.avatar]||session.user?.name[0]||'学')
+const avatar=computed(()=>avatarLabel[preferences.avatar]||session.user?.name?.trim()?.[0]||'学')
 function changeRoute() {
   if(minimal.value && location.hash.split('?')[0]!=='#focus'){location.replace('#focus');return}
   if(studyFloater.running && location.hash.split('?')[0]==='#circle'){location.replace('#focus');return}
@@ -122,12 +129,21 @@ function handleAndroidBack(): boolean {
     action.click()
     return true
   }
-  const current = location.hash.slice(1)
-  if (!current.includes('?') || minimal.value) return false
-  const fallback = /^profile\?section=(preferences|ai)$/.test(current) ? 'profile?section=settings' : current.split('?')[0]
-  returning = true
-  location.replace('#' + (parents.pop() || fallback))
-  return true
+  const current = location.hash.slice(1) || 'home'
+  if (minimal.value) return false
+  if (current.includes('?')) {
+    const fallback = /^profile\?section=(preferences|ai)$/.test(current) ? 'profile?section=settings' : current.split('?')[0]
+    returning = true
+    location.replace('#' + (parents.pop() || fallback))
+    return true
+  }
+  // 非首页的一级页面（含底部 tab 与二级页）按返回键先回到学习首页
+  if (current !== 'home') {
+    returning = true
+    location.replace('#home')
+    return true
+  }
+  return false
 }
 if (inAndroid) {
   Object.assign(window, {zhishiBack: handleAndroidBack})
@@ -200,9 +216,9 @@ async function authenticate() {
     }
     signIn(result)
     login.value.password = ''
-    if (result.user.mustChangePassword) forced.value.current = password
     if (!navigation.some(item => item.id === path.value.split('?')[0])) location.hash = 'home'
-    await reloadClasses()
+    // 强制改密前业务接口会被 403 拦截，跳过班级加载以免在登录页残留过期报错
+    if (!result.user.mustChangePassword) await reloadClasses()
   } catch (cause) {
     // 停用状态只在密码正确时由服务端返回；这里固定成用户可读的短提示，避免被通用错误覆盖。
     error.value = cause instanceof RequestError && cause.code === 'ACCOUNT_DISABLED'
@@ -268,9 +284,8 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     <section class="panel">
       <Brand caption="学习工作台" />
       <h1>设置新密码</h1>
-      <p>检测到你的密码刚被重置。为了账号安全，请先设置自己的新密码，再进入学习空间。</p>
+      <p>首次登录或密码刚被管理员重置：请直接设置自己的新密码（输入两次新密码即可，无需输入原密码），保存后重新登录。</p>
       <form class="auth-form" @submit.prevent="forcedChange">
-        <label>当前密码<span class="pwd-field"><input v-model="forced.current" required :type="forcedVisible.current ? 'text' : 'password'" maxlength="72" autocomplete="current-password" placeholder="教师重置的默认密码" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.current ? '隐藏当前密码' : '显示当前密码'" @click="forcedVisible.current = !forcedVisible.current"><Eye v-if="forcedVisible.current" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <label>新密码<span class="pwd-field"><input v-model="forced.next" required :type="forcedVisible.next ? 'text' : 'password'" maxlength="72" autocomplete="new-password" placeholder="至少 8 个字符，最多 72 字节" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.next ? '隐藏新密码' : '显示新密码'" @click="forcedVisible.next = !forcedVisible.next"><Eye v-if="forcedVisible.next" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <p class="password-hint">{{ passwordHint }}</p>
         <label>确认新密码<span class="pwd-field"><input v-model="forced.confirm" required :type="forcedVisible.confirm ? 'text' : 'password'" maxlength="72" autocomplete="new-password" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="forcedVisible.confirm = !forcedVisible.confirm"><Eye v-if="forcedVisible.confirm" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
@@ -294,10 +309,10 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     </section>
   </main>
   <div v-else class="workspace" :class="[{minimal}, 'work-area-'+active.id]">
-    <aside v-if="!minimal" class="sidebar">
+    <aside v-if="!minimal" class="sidebar" @contextmenu.prevent>
       <a href="#home" class="brand-link"><Brand caption="学习工作台" /></a>
       <nav class="main-nav" aria-label="学习导航">
-        <a v-for="item in navigation.filter(n=>!studyFloater.running || n.id!=='circle')" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id }">
+        <a v-for="item in navigation.filter(n=>!studyFloater.running || n.id!=='circle')" :key="item.id" :href="'#' + item.id" :aria-current="active.id===item.id?'page':undefined" :class="{ selected: active.id === item.id, 'mobile-secondary-nav': !mobileNavIds.has(item.id), 'mobile-home-context': isSecondary && item.id === 'home' }">
           <component :is="item.icon" :size="20" /><span>{{ item.name }}</span>
         </a>
       </nav>
@@ -307,9 +322,12 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
       </div>
     </aside>
     <div class="workspace-main">
-      <header v-if="!minimal" class="topbar">
-        <span>{{ active.name }}</span>
-        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a v-if="adminUrl" :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
+      <header v-if="!minimal" class="topbar" @contextmenu.prevent>
+        <div class="topbar-title">
+          <button v-if="isSecondary" type="button" class="topbar-back" aria-label="返回学习首页" title="返回学习首页" @click="goHome"><ArrowLeft :size="19" /></button>
+          <span>{{ active.name }}</span>
+        </div>
+        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a v-if="adminUrl" class="topbar-admin-link" :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#profile" class="topbar-user" :aria-label="session.user.name" :title="session.user.name"><span class="avatar">{{ avatar }}</span></a><button class="icon-button mobile-only topbar-logout" aria-label="退出登录" title="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
       <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
