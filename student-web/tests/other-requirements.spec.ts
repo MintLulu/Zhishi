@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('首页入口、复习到期与圈子发布班级', async ({ page }) => {
   const user = { id: 'u1', account: 'demo', username: 'demo', displayName: '测试同学', name: '测试同学', role: 'STUDENT', status: 'ACTIVE' }
-  const days = Array.from({ length: 7 }, (_, i) => ({ date: '2026-12-' + String(4 + i).padStart(2, '0'), focusMs: 25 * 60000, reviews: 2 }))
+  const days = Array.from({ length: 7 }, (_, i) => ({ recitations: 1, day: '2026-12-' + String(4 + i).padStart(2, '0'), focusMs: 25 * 60000, reviews: 2 }))
   const plan = { today: '2026-12-10', tasks: [
     { id: 't1', title: '今天整理错题', notes: '', kind: 'TASK', priority: 'HIGH', due: '2026-12-10', done: false, completedAt: null, parentId: null, courseId: null, course: null, sourceKind: null, sourceId: null, sourcePost: null, revision: 1, recitationId: null, studyId: null },
     { id: 't2', title: '补交复述', notes: '', kind: 'TASK', priority: 'NORMAL', due: '2026-12-09', done: false, completedAt: null, parentId: null, courseId: null, course: null, sourceKind: null, sourceId: null, sourcePost: null, revision: 1, recitationId: null, studyId: null },
@@ -49,8 +49,11 @@ test('首页入口、复习到期与圈子发布班级', async ({ page }) => {
   await page.locator('.main-nav a[href="#circle"]').click()
   await page.getByRole('button', { name: '发布成果' }).click()
   await page.getByLabel('关联有效记录').selectOption('RECITATION:rec1')
-  await expect(page.getByLabel('发布到班级')).toHaveValue('c1')
-  await expect(page.locator('option[value="c1"]').last()).toHaveText('软件工程 1 班')
+  await expect(page.getByText('发布班级 · 软件工程 1 班')).toBeVisible()
+  await page.getByLabel('公开文案').fill('复述记录')
+  const sent = page.waitForRequest(r => r.url().endsWith('/api/v1/posts') && r.method() === 'POST')
+  await page.getByRole('button', { name: '确认发布' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ classId: 'c1', recordId: 'rec1' })
 })
 
 test('本人可切换成果公开状态', async ({ page }) => {
@@ -88,8 +91,12 @@ test('本人可切换成果公开状态', async ({ page }) => {
   await page.goto('/#circle?post=p1')
   await expect(page.getByRole('button', { name: '设为非公开' })).toBeVisible()
   await page.getByRole('button', { name: '设为非公开' }).click()
-  await expect(page.getByRole('button', { name: '恢复公开' })).toBeVisible()
+  await expect(page.getByText('成果已设为非公开')).toBeVisible()
   expect(visibility).toBe('PRIVATE')
+  await page.getByRole('button', { name: '0 条评论' }).click()
+  await page.getByRole('button', { name: '设为公开', exact: true }).click()
+  await expect(page.getByText('成果已公开')).toBeVisible()
+  expect(visibility).toBe('PUBLIC')
 })
 
 test('本人可切换并删除自己的评论', async ({ page }) => {

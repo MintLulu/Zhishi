@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, expandReviewGroups, joinClass, openReviewActions, registerAndLogin, studentHeaders, todayIso } from './fixtures'
+import { adminEnterClass, adminExitClass, adminLogin, api, completeRecitation, createMaterial, expandReviewGroups, joinClass, openReviewActions, registerAndLogin, registerStudent, studentHeaders, todayIso } from './fixtures'
 
 const suffix = () => Math.random().toString(36).slice(2,10)
 const password = 'Student-test-2026'
@@ -191,7 +191,12 @@ test('管理端 · 材料维护、停用与恢复、审计', async ({page,browse
   await page.getByRole('button',{name:'掌握情况',exact:true}).click()
   await page.getByLabel('班级材料',{exact:true}).selectOption({label:title})
   const progress=page.getByRole('row').filter({hasText:'可评价知识点'})
-  await expect(progress.getByRole('cell')).toHaveText(['1','0','0','1'])
+  const counts=progress.getByRole('cell')
+  await expect(counts).toHaveCount(5)
+  const total=Number(await counts.last().innerText())
+  expect(total).toBeGreaterThan(0)
+  await expect(counts).toHaveText(['1','0','0',String(total-1),String(total)])
+  const viewer=await registerStudent(studentPage.request,'reader_'+suffix(),password,'同班读者')
   const publicText='治理成果 '+suffix()
   const published=await api<{id:string}>(studentPage.request,'/posts','POST',{id:crypto.randomUUID(),kind:'RECITATION',recordId:recitation,text:publicText,tags:[],images:[]},student.headers)
   await api(studentPage.request,'/posts/'+published.id+'/comments','POST',{id:crypto.randomUUID(),text:'待治理评论'},student.headers)
@@ -202,13 +207,13 @@ test('管理端 · 材料维护、停用与恢复、审计', async ({page,browse
   await page.getByRole('button',{name:'下架评论'}).click()
   await page.getByLabel('操作原因').fill('验收评论治理')
   await page.getByRole('button',{name:'确认下架评论'}).click()
-  await expect(page.getByRole('dialog')).toContainText('已下架')
+  await expect(page.getByRole('dialog')).toContainText('已隐藏')
   await page.getByRole('button',{name:'关闭'}).click()
   await postRow.getByRole('button',{name:'下架',exact:true}).click()
   await page.getByLabel('操作原因').fill('验收成果治理')
   await page.getByRole('button',{name:'确认下架成果'}).click()
   await expect(postRow).toContainText('已下架')
-  const publicRead=await studentPage.request.get('/api/v1/posts/'+published.id,{headers:student.headers})
+  const publicRead=await studentPage.request.get('/api/v1/posts/'+published.id,{headers:viewer.headers})
   expect(publicRead.status()).toBe(404)
   await adminExitClass(page)
   await page.getByRole('button',{name:'操作审计'}).click()
