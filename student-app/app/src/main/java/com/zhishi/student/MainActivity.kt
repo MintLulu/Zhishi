@@ -74,6 +74,13 @@ class MainActivity : Activity() {
             settings.userAgentString += " ZhishiStudent/${BuildConfig.VERSION_NAME} (AndroidWebView)"
             settings.allowFileAccess = false
             settings.allowContentAccess = true
+            // 页面是响应式移动端界面，禁用双指缩放，避免误触放大后界面错位
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            // 禁用长按唤起链接网址/文本选择菜单，避免长按导航图标弹出网址
+            isLongClickable = false
+            setOnLongClickListener { true }
             webViewClient = StudentWebViewClient()
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(
@@ -162,7 +169,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateBars(dark: Boolean) {
-        val background = Color.parseColor(if (dark) "#0F1820" else "#F0FDFC")
+        val background = Color.parseColor(if (dark) "#0F1820" else "#F2F2F7")
         pageContainer.setBackgroundColor(background)
         webView?.setBackgroundColor(background)
         val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or

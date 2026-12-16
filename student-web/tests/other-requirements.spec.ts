@@ -38,7 +38,9 @@ test('首页入口、复习到期与圈子发布班级', async ({ page }) => {
   await page.goto('/#home')
   await expect(page.getByRole('heading', { name: /测试同学/ })).toBeVisible()
   await expect(page.locator('a.hero-progress')).toHaveAttribute('href', '#report')
-  await expect(page.locator('.home-tools .quick-card')).toHaveCount(6)
+  await expect(page.getByRole('heading', { name: '学习工具' })).toHaveCount(0)
+  await expect(page.locator('.home-tools')).toHaveCount(0)
+  await expect(page.locator('.mobile-tools')).toBeHidden()
   await expect(page.getByText('今天截止').first()).toBeVisible()
 
   await page.locator('.main-nav a[href="#review"]').click()

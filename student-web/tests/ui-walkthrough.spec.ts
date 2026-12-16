@@ -126,3 +126,63 @@ test('导入材料选中文件后显示文件名而不是未选择文件', async
   await expect(dialog.getByText('未选择文件')).toHaveCount(0)
   await expect(dialog.getByLabel('材料正文')).toHaveValue(/需求分析/)
 })
+
+test('移动端底部导航精简为四项，其余功能从首页进入；桌面端不显示首页学习工具', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mock(page)
+  await page.goto('/#home')
+  const nav = page.getByRole('navigation', { name: '学习导航' })
+  await expect(nav.getByRole('link')).toHaveCount(4)
+  for (const name of ['学习首页', '知识库', '知识复述', '个人中心']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible()
+  for (const name of ['学习计划', '自习专注', '复习中心', '学习圈子', '学习报告']) await expect(nav.getByRole('link', { name, exact: true })).toBeHidden()
+  const tools = page.getByRole('region', { name: '更多学习功能' })
+  for (const [name, id] of [['学习计划', 'plan'], ['自习专注', 'focus'], ['复习中心', 'review'], ['学习圈子', 'circle'], ['学习报告', 'report']]) {
+    await expect(tools.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href', '#' + id)
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect(page.locator('.topbar-user-name')).toHaveCount(0)
+  await expect(page.locator('.topbar-admin-link')).toBeHidden()
+  await expect(page.locator('.topbar-review-link')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '查看复习任务' })).toHaveCount(0)
+  await expect(page.locator('.topbar-logout')).toBeHidden()
+  await expect(page.locator('.topbar-back')).toHaveCount(0)
+
+  // 二级页：顶栏出现返回首页箭头，底部「学习首页」弱高亮提示归属
+  await page.goto('/#plan')
+  await expect(page.locator('.topbar-back')).toBeVisible()
+  await expect(nav.getByRole('link', { name: '学习首页', exact: true })).toHaveClass(/mobile-home-context/)
+  await page.locator('.topbar-back').click()
+  await expect(page).toHaveURL(/#home$/)
+  await expect(page.locator('.topbar-back')).toHaveCount(0)
+
+  // 个人中心提供退出登录按钮
+  await page.goto('/#profile')
+  await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible()
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/#home')
+  await expect(nav.getByRole('link')).toHaveCount(9)
+  await expect(page.locator('.mobile-tools')).toBeHidden()
+  await expect(page.getByRole('heading', { name: '学习工具' })).toHaveCount(0)
+  await expect(page.locator('.topbar-user .avatar')).toHaveText('界')
+  await expect(page.locator('.topbar-user-name')).toHaveCount(0)
+})
+
+test('桌面端首页卡片左右等高，手机单列不固定高度', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await mock(page)
+  await page.goto('/#home')
+  await expect(page.getByRole('heading', { name: '每日目标' })).toBeVisible()
+  const rows = await page.locator('.home-row').all()
+  expect(rows.length).toBe(2)
+  for (const row of rows) {
+    const heights = await row.locator('.home-fixed-panel').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))
+    expect(heights.length).toBe(2)
+    expect(Math.abs(heights[0] - heights[1])).toBeLessThan(1)
+  }
+  const overflow = await page.locator('.home-panel-body').first().evaluate(element => getComputedStyle(element).overflowY)
+  expect(overflow).toBe('auto')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileHeights = await page.locator('.home-row').first().locator('.home-fixed-panel').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))
+  expect(Math.abs(mobileHeights[0] - mobileHeights[1])).toBeGreaterThan(1)
+})
