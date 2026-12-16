@@ -1,0 +1,22 @@
+/* Loaded after shared UI tokens so the WebView and its inset backgrounds agree. */
+:root[data-client=android] {
+  color-scheme: light;
+  --canvas: #f0fdfc;
+  --glass-bg: rgba(240, 253, 252, .96);
+}
+:root[data-client=android][data-theme=dark] {
+  color-scheme: dark;
+  --ui-bg: #0f1820;
+  --ui-surface: #17232c;
+  --ui-surface-subtle: #1c2e39;
+  --ui-ink: #e3f1f5;
+  --ui-muted: #a7c0ce;
+  --ui-primary: #5cd6bf;
+  --ui-primary-strong: #85e4d0;
+  --ui-primary-soft: #1c3f38;
+  --ui-line: #334954;
+  --canvas: var(--ui-bg);
+  --paper: var(--ui-surface);
+  --glass-bg: rgba(15, 24, 32, .96);
+  --glass-border: var(--ui-line);
+}

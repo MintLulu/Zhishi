@@ -1,11 +1,12 @@
 import { reactive } from 'vue'
+import { inAndroid } from './android'
 import { createClient, initialState, RequestError } from '../../packages/web-api'
 import type { AiProtocol, AiSettings } from '../../packages/web-api'
 import { sealAiSettings } from '../../packages/web-api/ai-envelope'
 export { RequestError, createRequestGeneration, dateLabel, message, newId } from '../../packages/web-api'
 export type { AiProtocol, AiSettings, Classroom, Membership, Page, Session, User, UserProfile } from '../../packages/web-api'
 
-const key = 'zhishi.student'
+const key = inAndroid ? 'zhishi.student.android' : 'zhishi.student'
 export const session = reactive(initialState(key))
 const client = createClient(session, key, import.meta.env.VITE_API_BASE_URL)
 export const { api, aiSettingsTransport, keepalive, blob, media, setUser, signIn, signOut, logout, revokeToken, loadClasses, selectClass, joinClass, startSessionMonitor } =

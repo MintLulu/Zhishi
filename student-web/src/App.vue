@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
 import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, signOut, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
+import { inAndroid, tellAndroid } from './android'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
 import Focus from './pages/Focus.vue'
@@ -16,7 +17,9 @@ import { avatarLabel,loadPreferences,preferences,resetPreferences,studyFloater }
 import { invalidNewPassword, passwordHint } from './passwordRules'
 const Library = defineAsyncComponent(() => import('./pages/Library.vue'))
 // 线上同域部署在 /admin/，本地联调默认指向管理端 dev server；可用 VITE_ADMIN_WEB_URL 覆盖
-const adminUrl = import.meta.env.VITE_ADMIN_WEB_URL || (import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5174/admin/` : '/admin/')
+const adminUrl = inAndroid ? '' : import.meta.env.VITE_ADMIN_WEB_URL ||
+  (import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5174/admin/` : '/admin/')
+const studentOnlyMessage = inAndroid ? '智识有方 App 仅支持学生账号登录。' : '教师和管理员请使用管理端登录。'
 
 const navigation = [
   { id: 'home', name: '学习首页', icon: LayoutGrid, page: Home },
@@ -78,7 +81,61 @@ function changeRoute() {
   if (active.value.id !== 'focus') minimal.value = false
   error.value = ''
 }
-window.addEventListener('hashchange', changeRoute)
+// Tab switches are roots. Keep only the return path for nested hash routes.
+const parents: string[] = []
+let returning = false
+function routeChanged(event: HashChangeEvent) {
+  if (!inAndroid) return changeRoute()
+  const next = location.hash.slice(1) || 'home'
+  const previous = new URL(event.oldURL).hash.slice(1) || 'home'
+  tellAndroid('navigated')
+  if (!next.includes('?')) parents.length = 0
+  else if (!returning && previous !== next) {
+    const duplicate = parents.indexOf(next)
+    if (duplicate >= 0) parents.length = duplicate
+    else parents.push(previous)
+  }
+  returning = false
+  changeRoute()
+}
+window.addEventListener('hashchange', routeChanged)
+watch(() => session.user?.id, () => {
+  parents.length = 0
+  if (inAndroid) tellAndroid('navigated')
+})
+
+function handleAndroidBack(): boolean {
+  const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]')
+  if (dialogs.length) {
+    const dialog = dialogs[dialogs.length - 1]
+    if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close()
+    return true
+  }
+  if (register.value || setup.value) {
+    if (!busy.value) setAuthMode(false)
+    return true
+  }
+  if (!session.user || mustChange.value) return false
+  const action = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-app-back]'))
+    .find(button => button.getClientRects().length > 0)
+  if (action) {
+    action.click()
+    return true
+  }
+  const current = location.hash.slice(1)
+  if (!current.includes('?') || minimal.value) return false
+  const fallback = /^profile\?section=(preferences|ai)$/.test(current) ? 'profile?section=settings' : current.split('?')[0]
+  returning = true
+  location.replace('#' + (parents.pop() || fallback))
+  return true
+}
+if (inAndroid) {
+  Object.assign(window, {zhishiBack: handleAndroidBack})
+}
+onUnmounted(() => {
+  window.removeEventListener('hashchange', routeChanged)
+  if (inAndroid) Reflect.deleteProperty(window, 'zhishiBack')
+})
 window.addEventListener('online', () => online.value = true)
 window.addEventListener('offline', () => online.value = false)
 async function reloadClasses() {
@@ -95,7 +152,7 @@ async function restore() {
     const user = setUser(await api<UserProfile>('/users/me'))
     if (user.role !== 'STUDENT') {
       await endSession()
-      throw new Error('教师和管理员请使用管理端登录。')
+      throw new Error(studentOnlyMessage)
     }
     await reloadClasses()
   } catch (cause) {
@@ -139,7 +196,7 @@ async function authenticate() {
     const result = await api<Session>('/auth/login', 'POST', { account, password })
     if (result.user.role !== 'STUDENT') {
       await revokeToken(result.accessToken)
-      throw new Error('教师和管理员请使用管理端登录。')
+      throw new Error(studentOnlyMessage)
     }
     signIn(result)
     login.value.password = ''
@@ -201,8 +258,8 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
         <p v-if="error || session.authNotice" :class="error ? 'error' : 'notice'" :role="error ? 'alert' : 'status'">{{ error || session.authNotice }}</p>
         <button class="primary auth-button" :disabled="busy">{{ busy ? (register ? '正在注册…' : '正在验证…') : (register ? '注册' : '登录') }} <ArrowRight :size="16" /></button>
         <button class="link auth-mode-switch" type="button" @click="setAuthMode(!register)">{{ register ? '已有账号，去登录' : '没有账号，去注册' }}</button>
-        <div class="auth-links">
-          <a v-if="adminUrl" :href="adminUrl">管理端入口</a>
+        <div v-if="adminUrl" class="auth-links">
+          <a :href="adminUrl">管理端入口</a>
         </div>
       </form>
     </section>
@@ -231,7 +288,7 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
       <JoinClass v-else />
       <a v-if="!classesFailed" href="#library" class="secondary">进入个人知识库</a>
       <div class="enrollment-links">
-        <a class="link" :href="adminUrl">教师 / 管理员？前往管理端</a>
+        <a v-if="adminUrl" class="link" :href="adminUrl">教师 / 管理员？前往管理端</a>
         <button class="link" type="button" @click="logout">退出登录</button>
       </div>
     </section>
@@ -252,7 +309,7 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     <div class="workspace-main">
       <header v-if="!minimal" class="topbar">
         <span>{{ active.name }}</span>
-        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
+        <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a v-if="adminUrl" :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><a href="#review" title="查看复习任务" aria-label="查看复习任务"><CalendarCheck :size="19" /></a><a href="#profile" class="avatar" :aria-label="session.user.name">{{ avatar }}</a><button class="icon-button mobile-only" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
       <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
