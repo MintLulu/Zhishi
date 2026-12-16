@@ -1,10 +1,11 @@
 import { createApp, watch } from 'vue'
 import { connectAndroid, inAndroid, saveAndroidSession } from './android'
 import { session } from './api'
+// 共享 tokens.css 先载入，学生端旧版灰白主题样式后载入并覆盖绿色实验主题
+import '../../packages/web-ui/tokens.css'
 import App from './App.vue'
 import './style.css'
 import './workspace.css'
-import '../../packages/web-ui/tokens.css'
 import './android.css'
 
 async function start() {

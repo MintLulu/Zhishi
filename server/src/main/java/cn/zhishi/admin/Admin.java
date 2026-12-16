@@ -268,7 +268,7 @@ public class Admin {
         }
         var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,?,'SUCCESS')",
-            viewer().id(), "USER_PASSWORD_RESET", id, "已签发一次性设置口令", viewer().cohort());
+            viewer().id(), "USER_PASSWORD_RESET", id, "已签发初始登录口令", viewer().cohort());
         return issued.payload(id);
     }
 
@@ -316,7 +316,7 @@ public class Admin {
             syncUserClasses(id, cleanIds(rawList));
         }
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "ADMIN_CREATE", id, "已签发一次性设置口令");
+            viewer().id(), "ADMIN_CREATE", id, "已签发初始登录口令");
         return issued.payload(id);
     }
 
@@ -365,7 +365,7 @@ public class Admin {
         db.row("SELECT id FROM app_user WHERE id=? AND role='TEACHER' AND status='ACTIVE' FOR UPDATE", id);
         var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "ADMIN_PASSWORD_RESET", id, "已签发一次性设置口令");
+            viewer().id(), "ADMIN_PASSWORD_RESET", id, "已签发初始登录口令");
         return issued.payload(id);
     }
 
@@ -467,7 +467,7 @@ public class Admin {
             syncUserClasses(id, cleanIds(rawList));
         }
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "STUDENT_CREATE", id, "已签发一次性设置口令");
+            viewer().id(), "STUDENT_CREATE", id, "已签发初始登录口令");
         return issued.payload(id);
     }
 
@@ -509,7 +509,7 @@ public class Admin {
         db.row("SELECT id FROM app_user WHERE id=? AND role='STUDENT' AND status='ACTIVE' FOR UPDATE", id);
         var issued = rotateCredentials(id);
         db.run("INSERT INTO audit(actor_id,action,target_type,target_id,reason,class_id,result) VALUES(?,?,'USER',?,?,NULL,'SUCCESS')",
-            viewer().id(), "USER_PASSWORD_RESET", id, "已签发一次性设置口令");
+            viewer().id(), "USER_PASSWORD_RESET", id, "已签发初始登录口令");
         return issued.payload(id);
     }
 
@@ -701,7 +701,9 @@ public class Admin {
         if (!teacher) requireSuper();
         scope.require(classId);
         String term = text(q, "搜索词", 80, false).strip();
-        if (term.isEmpty() || (term.length() == 1 && term.codePointAt(0) < 128)) return List.of();
+        // 空搜索词直接返回未入班候选（最多 100 位），避免打开「加入本班」弹窗时列表为空；
+        // 单个 ASCII 字符不查询，中文单字可查。
+        if (term.length() == 1 && term.codePointAt(0) < 128) return List.of();
         return db.list("""
             SELECT a.id,a.account_norm AS account,a.display_name AS displayName,a.role,FALSE AS isMember
             FROM app_user a WHERE a.status<>'DELETED'

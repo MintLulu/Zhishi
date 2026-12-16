@@ -135,7 +135,7 @@ function retryFailedRows() {
   <Dialog :title="roleTitle + '账号 Excel 批量导入'" wide @close="emit('close')">
     <div class="import-body">
       <p class="muted import-hint">
-        角色固定为<strong>{{ roleTitle }}</strong><template v-if="props.kind === 'TEACHER'">（不支持导入超级管理员）</template>；成功行会各自签发一次性设置口令，请通知对方在登录页使用「设置初始密码」。
+        角色固定为<strong>{{ roleTitle }}</strong><template v-if="props.kind === 'TEACHER'">（不支持导入超级管理员）</template>；成功行会各自签发初始登录口令，请通知对方用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。
         必填列：<code>用户名</code>、<code>昵称</code>；可选列：<code>入班码</code>（兼容“所属班级编号”，多个用逗号分隔）。
       </p>
 
@@ -157,7 +157,7 @@ function retryFailedRows() {
         <div class="result-banner">
           <ElTag type="success">成功 {{ result.succeeded }} 条</ElTag>
           <ElTag :type="result.failed ? 'danger' : 'info'">失败 {{ result.failed }} 条</ElTag>
-          <span class="muted">一次性口令仅显示一次，请立即复制发给对应账号。</span>
+          <span class="muted">初始登录口令仅显示一次，请立即复制发给对应账号；对方用「账号 + 初始登录口令」正常登录后会被强制设置新密码。</span>
         </div>
         <ElTable :data="result.items" max-height="320" stripe>
           <ElTableColumn prop="rowNo" label="行号" width="66" />
@@ -168,7 +168,7 @@ function retryFailedRows() {
               <ElTag :type="row.success ? 'success' : 'danger'">{{ row.success ? '成功' : '失败' }}</ElTag>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="一次性口令" min-width="140">
+          <ElTableColumn label="初始登录口令" min-width="140">
             <template #default="{ row }">{{ row.setupToken || '—' }}</template>
           </ElTableColumn>
           <ElTableColumn prop="message" label="说明" min-width="180" />

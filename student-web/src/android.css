@@ -1,8 +1,6 @@
 /* Loaded after shared UI tokens so the WebView and its inset backgrounds agree. */
 :root[data-client=android] {
   color-scheme: light;
-  --canvas: #f0fdfc;
-  --glass-bg: rgba(240, 253, 252, .96);
 }
 :root[data-client=android][data-theme=dark] {
   color-scheme: dark;
