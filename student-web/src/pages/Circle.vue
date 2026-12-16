@@ -42,6 +42,7 @@ const inboxError=ref('')
 const unread=computed(()=>inbox.value.filter(item=>!item.read).length)
 const reporting=ref<{postId:string;commentId?:string}>()
 const reportReason=ref('')
+const reportResult=ref('')
 const loading=ref(true)
 const busy=ref(false)
 const uploading=ref(false)
@@ -233,16 +234,19 @@ async function read(item:CircleNotice) {
   }catch(e){inboxError.value=message(e)}
 }
 function report(postId:string,commentId?:string) {
-  reporting.value={postId,commentId};reportReason.value='';modalError.value=''
+  reporting.value={postId,commentId};reportReason.value='';reportResult.value='';modalError.value=''
 }
 async function sendReport() {
   const target=reporting.value
-  if(!target)return
-  await act(async()=>{
-    await api('/posts/'+target.postId+'/reports','POST',{commentId:target.commentId,reason:reportReason.value})
-    reporting.value=undefined
-    detailNotice.value='举报已提交，可在通知中查看处理结果'
-  })
+  if(!target || busy.value || reportResult.value || !reportReason.value)return
+  busy.value=true
+  modalError.value=''
+  try {
+    const result=await api<{state:string}>('/posts/'+target.postId+'/reports','POST',{commentId:target.commentId,reason:reportReason.value})
+    reportResult.value=result.state==='OPEN'?'举报已提交，可在通知中查看处理结果':'该举报已处理，请到通知中查看结果'
+  } catch(e) {
+    modalError.value='举报提交未确认。'+message(e)
+  } finally { busy.value=false }
 }
 async function toggleVisibility(post:CirclePost) {
   const visibility=post.visibility==='PRIVATE'?'PUBLIC':'PRIVATE'
@@ -343,10 +347,14 @@ onMounted(async()=>{
     <p v-else class="muted">本班暂未开放评论。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
   </Dialog>
-  <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="reporting=undefined">
-    <form @submit.prevent="sendReport"><label>举报原因<textarea v-model.trim="reportReason" rows="4" maxlength="500" required></textarea></label>
+  <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="!busy && (reporting=undefined)">
+    <div v-if="reportResult">
+      <p role="status">{{ reportResult }}</p>
+      <button class="primary" @click="reporting=undefined">知道了</button>
+    </div>
+    <form v-else @submit.prevent="sendReport"><label>举报原因<textarea v-model.trim="reportReason" :disabled="busy" rows="4" maxlength="500" required></textarea></label>
       <p class="muted">举报原因仅向负责本班内容的管理人员提供。</p>
-      <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reportReason">提交举报</button>
+      <p v-if="modalError" class="error" role="alert">{{ modalError }}</p><button class="primary" :disabled="busy||!reportReason">{{ busy?'提交中…':'提交举报' }}</button>
     </form>
   </Dialog>
   <Dialog v-if="inboxOpen" title="班级通知" @close="inboxOpen=false">

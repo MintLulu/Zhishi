@@ -56,6 +56,7 @@ onMounted(load)
 <style scoped>
 .insight{border:1px solid #cee7eb;background:linear-gradient(155deg,#f0fafb,#fff 68%);border-radius:15px;padding:1rem;margin:1.15rem 0}
 .insight h3{display:flex;align-items:center;gap:.45rem;color:#16495e;margin:0}
+.insight > .muted{color:var(--ink)}
 .insight p{margin:.45rem 0}
 .insight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin:.75rem 0}
 .insight-grid article{display:flex;align-items:flex-start;flex-direction:column;gap:.5rem;border:1px solid #e0eaf2;background:#fff;padding:.75rem;border-radius:11px}

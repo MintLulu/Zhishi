@@ -50,7 +50,7 @@ class CircleHideNoticeTest {
         when(db.row(contains("FROM posts"), eq(POST), eq(CID)))
             .thenReturn(Map.of("ownerId", OWNER, "state", "VISIBLE"));
         circle.hidePost(POST, Map.of("reason", "不当内容"));
-        verify(notices).moderation(OWNER, POST, null, "不当内容");
+        verify(notices).moderation(OWNER, false, "不当内容");
     }
 
     @Test
@@ -58,7 +58,7 @@ class CircleHideNoticeTest {
         when(db.row(contains("FROM posts"), eq(POST), eq(CID)))
             .thenReturn(Map.of("ownerId", OWNER, "state", "HIDDEN"));
         circle.hidePost(POST, Map.of("reason", "不当内容"));
-        verify(notices, never()).moderation(any(), any(), any(), any());
+        verifyNoInteractions(notices);
         verify(db, never()).run(contains("UPDATE posts"), any(), any(), any());
     }
 
@@ -70,6 +70,6 @@ class CircleHideNoticeTest {
         when(db.row(contains("FROM comments"), eq(COMMENT), eq(POST)))
             .thenReturn(Map.of("ownerId", OWNER, "state", "VISIBLE"));
         circle.hideComment(COMMENT, Map.of("reason", "不当评论"));
-        verify(notices).moderation(OWNER, POST, COMMENT, "不当评论");
+        verify(notices).moderation(OWNER, true, "不当评论");
     }
 }

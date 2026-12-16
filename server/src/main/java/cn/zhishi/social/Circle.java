@@ -446,9 +446,8 @@ public class Circle {
             """,id,viewer().cohort());
         if ("HIDDEN".equals(row.get("state"))) return ok();
         db.run("UPDATE posts SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
-        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的成果已下架',? FROM posts WHERE id=?",uuid(),reason,id);
         audit("POST_HIDE",id,reason);
-        notices.moderation((String)row.get("ownerId"),id,null,reason);
+        notices.moderation((String)row.get("ownerId"),false,reason);
         return ok();
     }
     @PostMapping("/admin/posts/{id}/restore") @Transactional
@@ -480,9 +479,8 @@ public class Circle {
         if ("HIDDEN".equals(row.get("state"))) return ok();
         if (!"VISIBLE".equals(row.get("state"))) throw missing();
         db.run("UPDATE comments SET visibility='PRIVATE',visibility_locked=TRUE,moderated_by=?,moderation_reason=? WHERE id=?",viewer().id(),reason,id);
-        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) SELECT ?,owner_id,'MODERATION','你的评论已下架',? FROM comments WHERE id=?",uuid(),reason,id);
         audit("COMMENT_HIDE",id,reason);
-        notices.moderation((String)row.get("ownerId"),(String)post,id,reason);
+        notices.moderation((String)row.get("ownerId"),true,reason);
         return ok();
     }
     @PostMapping("/admin/comments/{id}/restore") @Transactional
@@ -521,7 +519,7 @@ public class Circle {
                 OR (
                     p.owner_id=i.owner_id AND p.class_id=?
                     AND (
-                        %s
+                        (%s AND NOT p.visibility_locked)
                         OR (? IN ('ADMIN','TEACHER') AND (
                             p.state='ACTIVE'
                             OR (p.state='DELETED' AND (

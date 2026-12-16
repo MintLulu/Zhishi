@@ -23,6 +23,7 @@ onMounted(async () => {
   ;(initial || dialog.value)?.focus()
 })
 onBeforeUnmount(() => {
+  dialog.value?.close()
   if (restoreFocus?.isConnected) restoreFocus.focus()
 })
 </script>
