@@ -18,6 +18,8 @@ export function saveAndroidSession({token, refreshToken, classId}: Snapshot) {
 export function connectAndroid(): Promise<Snapshot | null | undefined> {
   if (!inAndroid) return Promise.resolve(undefined)
   document.documentElement.dataset.client = 'android'
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content',
+    'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
   return new Promise(resolve => {
     // Keep the login page usable if a non-app client sent a matching user agent.
     const timer = window.setTimeout(() => {
