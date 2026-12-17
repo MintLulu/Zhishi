@@ -17,6 +17,7 @@ import { parseCourseware } from '../courseware'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
 import CircleMonitor from '../components/CircleMonitor.vue'
+import AdminCirclePostCard from '../components/AdminCirclePostCard.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
@@ -1050,25 +1051,18 @@ onMounted(() => {
               </select>
               <ElButton link type="primary" @click="circleQuery='';circleState='ALL'">清除筛选</ElButton>
             </div>
-            <ElTable :data="shownPosts" empty-text="暂无符合筛选条件的成果" stripe>
-              <ElTableColumn prop="author" label="发布者" min-width="115" />
-              <ElTableColumn prop="course" label="课程" min-width="125" show-overflow-tooltip />
-              <ElTableColumn prop="text" label="公开文案" min-width="220" show-overflow-tooltip />
-              <ElTableColumn prop="commentCount" label="评论" min-width="75" />
-              <ElTableColumn label="配图" min-width="75"><template #default="{ row }">{{ row.images?.length ? row.images.length + ' 张' : '无' }}</template></ElTableColumn>
-              <ElTableColumn label="状态" min-width="95">
-                <template #default="{ row }">
-                  <ElTag :type="row.state === 'VISIBLE' && row.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ row.state === 'HIDDEN' ? '已下架' : row.state === 'WITHDRAWN' ? '已撤回' : row.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="操作" min-width="140" fixed="right">
-                <template #default="{ row }">
-                  <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
-                  <ElButton v-if="row.state === 'HIDDEN'" link type="success" @click="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')">恢复公开</ElButton>
-                  <ElButton v-if="row.state === 'VISIBLE' && row.visibility === 'PUBLIC' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
-                </template>
-              </ElTableColumn>
-            </ElTable>
+            <div v-if="shownPosts.length" class="circle-feed">
+              <AdminCirclePostCard
+                v-for="row in shownPosts"
+                :key="row.id"
+                :post="row"
+                :disabled="currentClassDisabled"
+                @open="open(row.id)"
+                @hide="confirm('下架成果', '/admin/posts/' + row.id + '/hide')"
+                @restore="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')"
+              />
+            </div>
+            <p v-else class="empty circle-empty">暂无符合筛选条件的成果</p>
             </div>
           </section>
 

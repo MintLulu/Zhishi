@@ -233,6 +233,9 @@ details p { margin-top: 10px }
 .metric-grid .quick-card > svg { color: #3370da }
 .admin-metrics { grid-template-columns: repeat(5,minmax(0,1fr)) }
 .table-panel { overflow: hidden }
+.circle-feed { display: grid; gap: 12px }
+.circle-feed .post-card { margin: 0; background: var(--surface) }
+.circle-empty { padding: 36px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 12px }
 .el-table .cell { overflow-wrap: anywhere }
 .mobile-only { display: none }
 .loading-screen { min-height: 100dvh; display: flex; align-items: center; justify-content: center; gap: 10px; color: #365884 }
