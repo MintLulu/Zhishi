@@ -1049,8 +1049,10 @@ onMounted(() => {
             </div>
             <ElTable :data="shownPosts" empty-text="暂无符合筛选条件的成果" stripe>
               <ElTableColumn prop="author" label="发布者" min-width="115" />
+              <ElTableColumn prop="course" label="课程" min-width="125" show-overflow-tooltip />
               <ElTableColumn prop="text" label="公开文案" min-width="220" show-overflow-tooltip />
               <ElTableColumn prop="commentCount" label="评论" min-width="75" />
+              <ElTableColumn label="配图" min-width="75"><template #default="{ row }">{{ row.images?.length ? row.images.length + ' 张' : '无' }}</template></ElTableColumn>
               <ElTableColumn label="状态" min-width="95">
                 <template #default="{ row }">
                   <ElTag :type="row.state === 'VISIBLE' && row.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ row.state === 'HIDDEN' ? '已下架' : row.state === 'WITHDRAWN' ? '已撤回' : row.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
