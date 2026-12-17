@@ -56,13 +56,13 @@ class NoticesModerationTest {
 
     @Test
     void listQueryIncludesModerationKind() {
-        when(db.list(anyString(), any(), any(), any(), any(), any())).thenReturn(List.of());
+        when(db.list(anyString(), any(), any(), any(), any())).thenReturn(List.of());
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
             new CurrentUser(OWNER, "STUDENT", "ACTIVE", false), null, List.of()));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(ClassScope.class.getName() + ".scope", "00000000-0000-0000-0000-000000000010");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         notices.list();
-        verify(db).list(contains("n.kind='MODERATION'"), eq(OWNER), any(), any(), any(), eq(OWNER));
+        verify(db).list(contains("n.kind='MODERATION'"), eq(OWNER), any(), any(), eq(OWNER));
     }
 }
