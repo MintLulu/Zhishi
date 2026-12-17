@@ -16,6 +16,7 @@ import MarkdownView from '../components/MarkdownView.vue'
 import { parseCourseware } from '../courseware'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
+import CircleMonitor from '../components/CircleMonitor.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
@@ -1035,7 +1036,9 @@ onMounted(() => {
           <ClassRecords v-else-if="tab === 'progress'" view="progress" />
 
           <!-- ===== 班级空间：4. 学习圈子（为刘名芝预留独立模块容器） ===== -->
-          <section v-else-if="tab === 'circle'" class="panel table-panel" :data-circle-class-id="session.classId">
+          <section v-else-if="tab === 'circle'" class="circle-workspace" :data-circle-class-id="session.classId">
+            <CircleMonitor :key="session.classId" :class-id="session.classId" @open-reports="navigate('reports')" />
+            <div class="panel table-panel">
             <div class="section-head">
               <div><h2>学习圈子内容管理</h2><p class="muted">查看成果详情、图片、评论和审核状态。</p></div>
               <span class="pill">显示 {{ shownPosts.length }} / {{ posts.length }} 条</span>
@@ -1066,6 +1069,7 @@ onMounted(() => {
                 </template>
               </ElTableColumn>
             </ElTable>
+            </div>
           </section>
 
           <!-- ===== 班级空间：5. 举报管理 ===== -->
