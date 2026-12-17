@@ -390,4 +390,13 @@ onMounted(async()=>{
 .detail-card small{color:var(--muted)}
 .detail-card strong{color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.circle-page :deep(.post-card){transition:none}.circle-page :deep(.post-card:hover){transform:none}}
+/* 手机端：操作按钮与成果切换标签铺满面板同宽并均分居中，避免只占左半边、右侧留白 */
+@media (max-width: 760px) {
+  .circle-page .page-title { flex-direction: column; align-items: stretch; gap: 12px; }
+  .circle-page .page-title .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+  .circle-page .page-title .actions button { width: 100%; justify-content: center; }
+  .circle-page .circle-panel .section-head { display: block; }
+  .circle-page .circle-panel .segments { display: flex; width: 100%; }
+  .circle-page .circle-panel .segments button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 38px; padding: 8px 4px; }
+}
 </style>
