@@ -26,32 +26,42 @@ class AccountSessionTest {
     @Test void defaultPasswordForcedTeacherAndAdminCanOmitOldPassword() {
         for (String role : List.of("TEACHER", "ADMIN")) {
             user(role, true, "12345678");
-            assertNotNull(auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
+            var result = auth.changePassword("u", "session-current", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!"));
+            assertNotNull(result);
+            assertEquals(Boolean.FALSE, result.get("loginRequired"));
         }
-        verify(db, times(2)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
+        // 改密保留当前会话，仅注销其他设备的会话
+        verify(db, times(2)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id<>?", "u", "session-current");
     }
 
     @Test void forcedChangeAllowsOmittingOldPasswordOnlyWhileFlagged() {
         for (String role : List.of("TEACHER", "STUDENT", "ADMIN")) {
             user(role, true, "RandomInitialSecret!");
-            assertNotNull(auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
+            assertNotNull(auth.changePassword("u", "session-current", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
         }
-        verify(db, times(3)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
+        verify(db, times(3)).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id<>?", "u", "session-current");
         for (String role : List.of("TEACHER", "STUDENT", "ADMIN")) {
             user(role, false, "OldPassword123!");
-            assertThrows(ApiProblem.class, () -> auth.changePassword("u", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
+            assertThrows(ApiProblem.class, () -> auth.changePassword("u", "session-current", Map.of("newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!")));
         }
     }
 
     @Test void explicitWrongOldPasswordStillFailsDuringForcedFlow() {
         user("TEACHER", true, "12345678");
-        var error = assertThrows(ApiProblem.class, () -> auth.changePassword("u", Map.of("oldPassword", "incorrect", "newPassword", "NewPassword123!")));
+        var error = assertThrows(ApiProblem.class, () -> auth.changePassword("u", "session-current", Map.of("oldPassword", "incorrect", "newPassword", "NewPassword123!")));
         assertEquals("WRONG_OLD_PASSWORD", error.code);
     }
 
-    @Test void normalPasswordChangeRequiresCorrectOldPasswordAndRotatesAllSessions() {
+    @Test void normalPasswordChangeRequiresCorrectOldPasswordAndRevokesOtherSessions() {
         user("TEACHER", false, "OldPassword123!");
-        auth.changePassword("u", Map.of("oldPassword", "OldPassword123!", "newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!"));
+        var result = auth.changePassword("u", "session-current", Map.of("oldPassword", "OldPassword123!", "newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!"));
+        assertEquals(Boolean.FALSE, result.get("loginRequired"));
+        verify(db).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id<>?", "u", "session-current");
+    }
+
+    @Test void missingSessionIdFallsBackToRevokingAllSessions() {
+        user("STUDENT", false, "OldPassword123!");
+        auth.changePassword("u", " ", Map.of("oldPassword", "OldPassword123!", "newPassword", "NewPassword123!", "confirmPassword", "NewPassword123!"));
         verify(db).run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?", "u");
     }
 

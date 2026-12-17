@@ -62,7 +62,9 @@ const teacherSetup = await request('/auth/password', {
   method: 'PUT', token: teacherToken1,
   body: { newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
 })
-check('ordinary admin completes forced password change with two new passwords only', teacherSetup.code === 'OK' && teacherSetup.data?.user?.mustChangePassword === false, teacherSetup)
+check('ordinary admin completes forced password change with two new passwords only', teacherSetup.code === 'OK' && teacherSetup.data?.loginRequired === false, teacherSetup)
+check('session survives the forced password change (no re-login required)', (await request('/users/me', { token: teacherToken1 })).code === 'OK', teacherSetup)
+check('old setup token stops working after the password change', (await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: teacherCreated.data?.setupToken } })).status === 401, teacherCreated)
 const teacherLogin2 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: NEW_PASSWORD } })
 check('ordinary admin re-signs in after the password change', teacherLogin2.code === 'OK' && teacherLogin2.data?.user?.mustChangePassword === false, teacherLogin2)
 const teacherToken = teacherLogin2.data?.accessToken
@@ -125,7 +127,8 @@ const teacherSetup2 = await request('/auth/password', {
   method: 'PUT', token: teacherLogin4.data?.accessToken,
   body: { newPassword: 'Teacher-2026-New!', confirmPassword: 'Teacher-2026-New!' },
 })
-check('ordinary admin can complete forced password change after reset', teacherSetup2.code === 'OK' && teacherSetup2.data?.user?.mustChangePassword === false, teacherSetup2)
+check('ordinary admin can complete forced password change after reset', teacherSetup2.code === 'OK' && teacherSetup2.data?.loginRequired === false, teacherSetup2)
+check('no re-login needed after the forced change following reset', (await request('/users/me', { token: teacherLogin4.data?.accessToken })).code === 'OK', teacherSetup2)
 
 // --- audit trail (super admin only) ---
 const audit = await request('/admin/audit', { token: superToken })
