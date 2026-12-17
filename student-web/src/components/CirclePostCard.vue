@@ -29,7 +29,7 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
     <div v-if="post.tags.length" class="tags"><button v-for="item in post.tags" :key="item" class="pill tag-button" @click="$emit('tag',item)"># {{ item }}</button></div>
     <div class="card-actions">
       <template v-if="post.state==='VISIBLE'">
-        <button v-if="post.visibility!=='PRIVATE'" class="link" @click="$emit('open')"><MessageCircle :size="17" /> {{ post.commentCount }} 条评论</button>
+        <button class="link" @click="$emit('open')"><MessageCircle :size="17" /> {{ post.commentCount }} 条评论</button>
         <button v-if="post.visibility!=='PRIVATE' && (likesEnabled||post.liked)" class="link" :aria-pressed="post.liked" :disabled="pending" @click="$emit('like')"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked?'已点赞':'点赞' }} {{ post.likeCount }}</button>
         <span v-if="post.visibility==='PRIVATE'" class="pill">仅自己可见，不开放互动</span><button v-else-if="bookmarksEnabled!==false || post.saved" class="link" :aria-pressed="post.saved" :disabled="pending" @click="$emit('bookmark')"><Bookmark :size="16" :fill="post.saved?'currentColor':'none'" /> {{ post.saved?'已收藏':'收藏' }}</button>
       </template>
