@@ -219,6 +219,12 @@ details p { margin-top: 10px }
 .post-detail-head > div { display: grid; gap: 3px }
 .post-detail-head small,.post-detail-meta { color: var(--muted); font-size: 12px }
 .post-detail-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0 }
+.post-detail-social { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+.post-detail-boundary { padding: 8px 0; font-size: 12px }
+.post-comment-form { display: grid; gap: 8px; padding: 13px 0; border-bottom: 1px solid var(--line) }
+.post-comment-form label { font-weight: 700; font-size: 13px }
+.post-comment-form textarea { width: 100%; resize: vertical }
+.post-comment-form .primary { justify-self: start }
 .post-detail-copy { max-height: 260px; overflow: auto; margin: 14px 0 }
 .post-result-card { display: grid; gap: 5px; padding: 12px 14px; margin: 10px 0; border: 1px solid #b9dfe5; border-left: 4px solid #0d9488; border-radius: 10px; background: #f0fbfa }
 .post-result-card small { color: #26736e; font-size: 12px }

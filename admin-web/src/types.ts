@@ -5,7 +5,7 @@ export type Study = { id: string; state: string; mode: 'NORMAL' | 'FOCUS'; goal:
 export type Post = {
   id: string; text: string; kind: string; tags: string[]; images: string[]; state: string; author: string; mine: boolean
   created: string; commentCount: number; recordId?: string; classId?: string; course?: string; resultCard?: string
-  visibility?: 'PUBLIC'|'PRIVATE'; likeCount?: number; comments?: Comment[]
+  visibility?: 'PUBLIC'|'PRIVATE'; likeCount?: number; liked?: boolean; saved?: boolean; comments?: Comment[]
 }
 export type Comment = { id: string; text: string; author: string; state: string; created: string; visibility?: 'PUBLIC'|'PRIVATE'; replyAuthor?: string|null }
 export type Stats = { recitations: number; studies: number; focusMs: number; due: number; posts: number; today: string }

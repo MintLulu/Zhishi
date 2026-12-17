@@ -4,10 +4,10 @@ import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import {
   ArrowLeft, BarChart3, BookOpen, Building2, Download, ExternalLink, Flag,
-  FolderKanban, GraduationCap, Hash, KeyRound, LogOut, MessageSquare,
+  FolderKanban, GraduationCap, Hash, Heart, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, blob, currentClassDisabled, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
+import { api, blob, currentClassDisabled, dateLabel, loadClasses, message, newId, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
@@ -217,6 +217,10 @@ let pointsRequest = 0
 const draft = ref({ title: '', course: '', courseId: '', courseName: '', content: '', points: '', parseMode: 'MANUAL' })
 const post = ref<Post>()
 const postImageViewer = ref<string>()
+const postCommentDraft = ref('')
+const postInteractionBusy = ref(false)
+const postInteractionError = ref('')
+const pendingLikeIds = ref<string[]>([])
 const confirmation = ref<{ label: string; path: string; method: string; data?: object }>()
 const reason = ref('')
 
@@ -826,8 +830,35 @@ function archive(row: Material) {
   )
 }
 async function open(id: string) {
-  try { post.value = await api('/admin/posts/' + id) }
-  catch (e) { fault.value = message(e) }
+  try {
+    postInteractionError.value = ''
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + id)
+  } catch (e) { fault.value = message(e) }
+}
+async function likePost(row: Post) {
+  if (row.state !== 'VISIBLE' || row.visibility !== 'PUBLIC' || currentClassDisabled.value || pendingLikeIds.value.includes(row.id)) return
+  pendingLikeIds.value = [...pendingLikeIds.value, row.id]
+  try {
+    const result = await api<{liked:boolean;likeCount:number}>('/posts/' + row.id + '/likes', 'PUT', { enabled: !row.liked })
+    const patch = (item: Post) => item.id === row.id ? { ...item, liked: result.liked, likeCount: result.likeCount } : item
+    posts.value = posts.value.map(patch)
+    if (post.value?.id === row.id) post.value = patch(post.value)
+  } catch (e) { fault.value = message(e) }
+  finally { pendingLikeIds.value = pendingLikeIds.value.filter(id => id !== row.id) }
+}
+async function addAdminComment() {
+  const target = post.value
+  const text = postCommentDraft.value.trim()
+  if (!target || !text || target.state !== 'VISIBLE' || target.visibility !== 'PUBLIC' || currentClassDisabled.value || postInteractionBusy.value) return
+  postInteractionBusy.value = true;postInteractionError.value = ''
+  try {
+    await api('/posts/' + target.id + '/comments', 'POST', { id: newId(), text })
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + target.id)
+    posts.value = posts.value.map(row => row.id === target.id ? { ...row, commentCount: post.value?.commentCount ?? row.commentCount } : row)
+  } catch (e) { postInteractionError.value = message(e) }
+  finally { postInteractionBusy.value = false }
 }
 
 function enterClass(id: string) { selectClass(id) }
@@ -1057,7 +1088,9 @@ onMounted(() => {
                 :key="row.id"
                 :post="row"
                 :disabled="currentClassDisabled"
+                :pending="pendingLikeIds.includes(row.id)"
                 @open="open(row.id)"
+                @like="likePost(row)"
                 @hide="confirm('下架成果', '/admin/posts/' + row.id + '/hide')"
                 @restore="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')"
               />
@@ -1299,11 +1332,23 @@ onMounted(() => {
       <ElTag :type="post.state === 'VISIBLE' && post.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ post.state === 'HIDDEN' ? '已下架' : post.state === 'WITHDRAWN' ? '已撤回' : post.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
     </div>
     <div class="post-detail-meta"><span v-if="post.course">课程：{{ post.course }}</span><span>评论 {{ post.commentCount }}</span><span v-if="post.likeCount !== undefined">点赞 {{ post.likeCount }}</span></div>
+    <div v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC'" class="post-detail-social">
+      <button class="link" type="button" :aria-pressed="post.liked" :disabled="postInteractionBusy || currentClassDisabled" @click="likePost(post)"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked ? '已点赞' : '点赞' }} {{ post.likeCount ?? 0 }}</button>
+      <span class="muted">教师账号可以参与公开讨论，但不发布学习成果。</span>
+    </div>
+    <p v-else class="muted post-detail-boundary">私密、下架或撤回内容仅供监管查看，不开放点赞和评论。</p>
     <div v-if="post.resultCard" class="post-result-card"><small>成果卡片</small><strong>{{ post.resultCard }}</strong></div>
     <p class="pre post-detail-copy">{{ post.text }}</p>
     <div v-if="post.tags?.length" class="post-tags"><ElTag v-for="tag in post.tags" :key="tag" effect="plain"># {{ tag }}</ElTag></div>
     <div v-if="post.images.length" class="media-grid post-detail-images"><Media v-for="img in post.images" :key="img" :id="img" :interactive="true" @open="postImageViewer = img" /></div>
     <p v-else class="muted">这条成果没有配图。</p>
+    <form v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC' && !currentClassDisabled" class="post-comment-form" @submit.prevent="addAdminComment">
+      <label for="admin-circle-comment">参与公开讨论</label>
+      <textarea id="admin-circle-comment" v-model.trim="postCommentDraft" maxlength="1000" rows="3" placeholder="以教师身份回复这条公开成果"></textarea>
+      <p v-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
+      <button class="primary" type="submit" :disabled="postInteractionBusy || !postCommentDraft">{{ postInteractionBusy ? '发送中…' : '发表评论' }}</button>
+    </form>
+    <p v-else-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
     <div v-if="post.comments?.length" class="comments-block">
       <div class="section-head"><h3>评论与回复</h3><span class="pill">{{ post.comments.length }} 条</span></div>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">

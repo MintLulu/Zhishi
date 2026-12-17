@@ -4,8 +4,8 @@ import { dateLabel } from '../api/client'
 import type { Post } from '../types'
 import Media from './Media.vue'
 
-defineProps<{post:Post; disabled?:boolean}>()
-defineEmits<{open:[]; hide:[]; restore:[]}>()
+defineProps<{post:Post; disabled?:boolean; pending?:boolean}>()
+defineEmits<{open:[]; like:[]; hide:[]; restore:[]}>()
 </script>
 
 <template>
@@ -41,6 +41,8 @@ defineEmits<{open:[]; hide:[]; restore:[]}>()
       <span v-if="post.visibility==='PRIVATE'" class="muted">私密内容不开放互动</span>
     </div>
     <div class="card-actions admin-post-actions">
+      <button v-if="post.state==='VISIBLE' && post.visibility==='PUBLIC'" class="link" type="button" :aria-pressed="post.liked" :disabled="disabled||pending" @click="$emit('like')"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked?'已点赞':'点赞' }} {{ post.likeCount ?? 0 }}</button>
+      <button v-if="post.state==='VISIBLE' && post.visibility==='PUBLIC'" class="link" type="button" @click="$emit('open')"><MessageCircle :size="16" /> 评论 {{ post.commentCount }}</button>
       <button class="link" type="button" @click="$emit('open')"><Eye :size="16" /> 查看详情与讨论</button>
       <button v-if="post.state==='VISIBLE' && post.visibility==='PUBLIC' && !disabled" class="danger-link" type="button" @click="$emit('hide')"><Flag :size="16" /> 下架内容</button>
       <button v-if="post.state==='HIDDEN' && !disabled" class="success-link" type="button" @click="$emit('restore')"><Eye :size="16" /> 恢复公开</button>
