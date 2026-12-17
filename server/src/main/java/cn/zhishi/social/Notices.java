@@ -42,7 +42,7 @@ public class Notices {
         var rows=db.list("SELECT v.*,r.notice_id IS NOT NULL AS readFlag FROM ("+VISIBLE+"""
             ) v LEFT JOIN notice_reads r ON r.notice_id=v.id AND r.user_id=?
             ORDER BY v.created DESC,v.id DESC LIMIT 100
-            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),viewer().id());
+            """,viewer().id(),viewer().cohort(),viewer().cohort(),viewer().id());
         for (var row : rows) {
             Object flag=row.remove("readFlag");
             row.put("read",flag instanceof Number number ? number.intValue()!=0 : Boolean.TRUE.equals(flag));
@@ -53,7 +53,7 @@ public class Notices {
     @PutMapping("/{id}/read") @Transactional
     public Object read(@PathVariable String id) {
         db.row("SELECT v.id FROM ("+VISIBLE+") v WHERE v.id=?",
-            viewer().id(),viewer().cohort(),viewer().cohort(),viewer().cohort(),id);
+            viewer().id(),viewer().cohort(),viewer().cohort(),id);
         String account=viewer().id();
         db.run("""
             INSERT INTO notice_reads(user_id,notice_id) VALUES(?,?)
