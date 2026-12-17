@@ -147,7 +147,8 @@ if (process.env.TEST_CLASS_JOIN_CODE) {
   assert.equal(post.body, undefined);
   assert.equal(post.aiResult, undefined);
   const postPath = '/posts/' + post.id;
-  await call(postPath, { token: peer, status: 403 });
+  // 未加入任何班级的同学先被要求选择班级（400 MISSING_CLASS_ID），读不到帖子
+  await call(postPath, { token: peer, status: 400 });
   if (process.env.TEST_TEACHER_ACCOUNT) {
     await call('/classes/join', { token: peer, method: 'POST', body: { joinCode: process.env.TEST_CLASS_JOIN_CODE } });
     const teacher = (await call('/auth/login', { method: 'POST', body: {
