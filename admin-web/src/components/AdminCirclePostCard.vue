@@ -29,7 +29,7 @@ defineEmits<{open:[]; hide:[]; restore:[]}>()
     </div>
     <p class="pre admin-post-copy">{{ post.text }}</p>
     <div v-if="post.images.length" class="post-images admin-post-images">
-      <Media v-for="id in post.images" :key="id" :id="id" :interactive="true" />
+      <Media v-for="id in post.images" :key="id" :id="id" :interactive="true" @open="$emit('open')" />
     </div>
     <div v-if="post.tags.length" class="tags">
       <span v-for="item in post.tags" :key="item" class="pill tag-button"># {{ item }}</span>
