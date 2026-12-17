@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
-import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, signOut, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
+import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
 import { inAndroid, tellAndroid } from './android'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
@@ -75,7 +75,11 @@ async function forcedChange() {
       newPassword: forced.value.next, confirmPassword: forced.value.confirm,
     })
     error.value = ''
-    signOut('密码已更新，请重新登录')
+    // 改密成功保留当前会话：刷新用户信息解除强制改密锁定，直接进入工作台
+    if (session.user) session.user.mustChangePassword = false
+    forced.value = { next: '', confirm: '', busy: false, error: '' }
+    if (!navigation.some(item => item.id === path.value.split('?')[0])) location.hash = 'home'
+    await reloadClasses()
   } catch (cause) { forced.value.error = message(cause) }
   finally { forced.value.busy = false }
 }
@@ -284,13 +288,13 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     <section class="panel">
       <Brand caption="学习工作台" />
       <h1>设置新密码</h1>
-      <p>首次登录或密码刚被管理员重置：请直接设置自己的新密码（输入两次新密码即可，无需输入原密码），保存后重新登录。</p>
+      <p>首次登录或密码刚被管理员重置：请直接设置自己的新密码（输入两次新密码即可，无需输入原密码），保存后无需重新登录，可直接继续使用。</p>
       <form class="auth-form" @submit.prevent="forcedChange">
         <label>新密码<span class="pwd-field"><input v-model="forced.next" required :type="forcedVisible.next ? 'text' : 'password'" maxlength="72" autocomplete="new-password" placeholder="至少 8 个字符，最多 72 字节" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.next ? '隐藏新密码' : '显示新密码'" @click="forcedVisible.next = !forcedVisible.next"><Eye v-if="forcedVisible.next" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <p class="password-hint">{{ passwordHint }}</p>
         <label>确认新密码<span class="pwd-field"><input v-model="forced.confirm" required :type="forcedVisible.confirm ? 'text' : 'password'" maxlength="72" autocomplete="new-password" /><button type="button" class="pwd-eye" :aria-label="forcedVisible.confirm ? '隐藏确认密码' : '显示确认密码'" @click="forcedVisible.confirm = !forcedVisible.confirm"><Eye v-if="forcedVisible.confirm" :size="16" /><EyeOff v-else :size="16" /></button></span></label>
         <p v-if="forced.error" class="error" role="alert">{{ forced.error }}</p>
-        <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并重新登录' }} <ArrowRight :size="16" /></button>
+        <button class="primary auth-button" :disabled="forced.busy">{{ forced.busy ? '正在保存…' : '保存并继续' }} <ArrowRight :size="16" /></button>
         <button class="link" type="button" @click="logout">退出登录</button>
       </form>
     </section>

@@ -70,7 +70,7 @@ class P0HardeningTest {
         var service = new cn.zhishi.account.AuthService(null, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), null, new AccountLockout(), 15, 7);
         var oversized = "a".repeat(73);
         var error = assertThrows(ApiSupport.ApiProblem.class,
-            () -> service.changePassword("user-1", Map.of("oldPassword", oversized, "newPassword", "ValidPass123!")));
+            () -> service.changePassword("user-1", null, Map.of("oldPassword", oversized, "newPassword", "ValidPass123!")));
         assertEquals(400, error.status);
         assertTrue(oversized.getBytes(StandardCharsets.UTF_8).length > 72);
     }

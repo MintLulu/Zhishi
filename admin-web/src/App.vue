@@ -133,13 +133,18 @@ async function changePassword() {
   pwdError.value = ''
   pwdBusy.value = true
   try {
-    signIn(await api<Session>('/auth/password', 'PUT', {
+    await api('/auth/password', 'PUT', {
       ...(pwdForced.value ? {} : { oldPassword: pwdOld.value }), newPassword: pwdNew.value, confirmPassword: pwdConfirm.value,
-    }))
+    })
+    // 改密保留当前会话，无需重新登录；其他设备会话已被服务端注销
     pwdDone.value = true
-    try { await endSession() } catch { /* password change already revoked the token; local sign-out still ran */ }
-    session.authNotice = '密码已更新，请重新登录'
-    showPassword.value = false
+    pwdOld.value = pwdNew.value = pwdConfirm.value = ''
+    session.authNotice = '密码已更新，当前登录继续有效，其他设备需重新登录'
+    if (pwdForced.value) {
+      if (session.user) session.user.mustChangePassword = false
+      showPassword.value = false
+      await loadClasses(true)
+    }
   } catch (cause) {
     pwdError.value = message(cause)
   } finally {
@@ -210,7 +215,7 @@ onUnmounted(() => {
 
     <Dialog v-if="showPassword" :title="pwdForced ? '设置新密码' : '修改密码'" :locked="pwdForced" @close="!pwdForced && (showPassword = false)">
       <form @submit.prevent="changePassword">
-        <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（使用账号和初始口令登录）或密码刚被管理员重置：请直接设置自己的新密码（输入两次新密码即可，无需输入原密码），保存后重新登录。</p>
+        <p v-if="pwdForced && !pwdDone" class="pwd-forced-notice" role="status">首次登录（使用账号和初始口令登录）或密码刚被管理员重置：请直接设置自己的新密码（输入两次新密码即可，无需输入原密码），保存后无需重新登录，可直接继续使用。</p>
         <label v-if="!pwdForced">原密码
           <span class="pwd-field"><input v-model="pwdOld" required :type="pwdOldVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入当前密码" /><button type="button" class="pwd-eye" :aria-label="pwdOldVisible ? '隐藏原密码' : '显示原密码'" @click="pwdOldVisible = !pwdOldVisible"><Eye v-if="pwdOldVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
@@ -221,7 +226,7 @@ onUnmounted(() => {
           <span class="pwd-field"><input v-model="pwdConfirm" required :type="pwdConfirmVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="再次输入新密码" /><button type="button" class="pwd-eye" :aria-label="pwdConfirmVisible ? '隐藏确认密码' : '显示确认密码'" @click="pwdConfirmVisible = !pwdConfirmVisible"><Eye v-if="pwdConfirmVisible" :size="16" /><EyeOff v-else :size="16" /></button></span>
         </label>
         <p v-if="pwdError" class="error" role="alert">{{ pwdError }}</p>
-        <p v-if="pwdDone" class="pwd-ok" role="status">密码已更新，本设备的登录状态已自动刷新。</p>
+        <p v-if="pwdDone" class="pwd-ok" role="status">密码已更新，当前登录继续有效，其他设备需重新登录。</p>
         <div class="pwd-actions">
           <button v-if="pwdForced" type="button" class="link" @click="logout">退出登录</button>
           <button v-else type="button" class="link" @click="showPassword = false">取消</button>

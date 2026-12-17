@@ -187,7 +187,7 @@ public class AuthService {
                 Store.bool(row.get("must_change_password")), (String) row.get("session_id")));
     }
 
-    public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
+    public Map<String,Object> changePassword(String userId, String sessionId, Map<String,Object> input) {
         String old=input.containsKey("oldPassword") ? raw(input,"oldPassword") : "";
         if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("oldPassword","UTF-8 编码最多 72 字节");
@@ -213,8 +213,13 @@ public class AuthService {
                 throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
             }
             db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE,password_setup_digest=NULL WHERE id=?",encoded,userId);
-            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
-            return "STUDENT".equals(locked.get("role")) ? Map.of("loginRequired",true) : issue(userId);
+            // 改密（无论主动修改还是首登/重置后的强制改密）保留当前会话，仅注销其他设备的会话；
+            // 管理员重置密码仍吊销全部会话。会话 ID 缺失时兜底吊销全部，避免遗留未知会话。
+            if (sessionId == null || sessionId.isBlank())
+                db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
+            else
+                db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id<>?",userId,sessionId);
+            return Map.of("loginRequired",false);
         });
     }
 
