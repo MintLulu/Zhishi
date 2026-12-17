@@ -1,0 +1,23 @@
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 HOME=/tmp
+RUN set -eu; \
+    for attempt in 1 2 3 4; do \
+        rm -rf /var/lib/apt/lists/* \
+        && apt-get update -o Acquire::Retries=5 -o Acquire::By-Hash=yes \
+        && apt-get install -y --no-install-recommends -o Acquire::Retries=5 libgl1 libglib2.0-0 libgomp1 \
+        && break; \
+        if [ "$attempt" -eq 4 ]; then exit 1; fi; \
+        sleep $((attempt * 5)); \
+    done; \
+    rm -rf /var/lib/apt/lists/*
+COPY ocr/requirements.txt ./
+RUN set -eu; \
+    for attempt in 1 2 3; do \
+        pip install --no-cache-dir --retries 5 --timeout 60 -r requirements.txt && break; \
+        if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+        sleep $((attempt * 10)); \
+    done
+COPY ocr/service.py ocr/courseware.py ocr/courseware_formats.py ./
+USER 10002:10002
+CMD ["python", "-m", "uvicorn", "service:app", "--host", "0.0.0.0", "--port", "8091", "--workers", "1", "--no-access-log"]

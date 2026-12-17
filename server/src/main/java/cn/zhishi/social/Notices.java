@@ -15,11 +15,11 @@ public class Notices {
         SELECT n.id,n.kind,
           CASE n.kind WHEN 'MODERATION' THEN n.title WHEN 'COMMENT' THEN '你的成果收到评论'
             WHEN 'REPLY' THEN '你的评论收到回复' WHEN 'REPORT_RESULT' THEN
-              CASE r.state WHEN 'REJECTED' THEN '举报已驳回' WHEN 'HIDDEN' THEN '举报已处理：内容下架'
-                WHEN 'DELETED' THEN '举报已处理：内容删除' ELSE '举报已处理' END
-            ELSE '班级通知' END AS title,
-          CASE n.kind WHEN 'MODERATION' THEN n.body WHEN 'REPORT_RESULT' THEN
-            COALESCE(NULLIF(n.body,''),NULLIF(r.resolution_reason,''))
+              CASE WHEN n.recipient_id=r.publisher_id AND r.state='DELETED'
+                THEN IF(r.comment_id IS NULL,'你的成果已被删除','你的评论已被删除')
+                ELSE '举报已处理' END END AS title,
+          CASE n.kind WHEN 'MODERATION' THEN n.body WHEN 'REPORT_RESULT' THEN CONCAT(
+            CASE r.state WHEN 'HIDDEN' THEN '相关内容已下架' WHEN 'DELETED' THEN '相关内容已删除' WHEN 'REJECTED' THEN '举报已驳回' ELSE '老师已处理该举报' END,' · ',COALESCE(r.resolution_reason,''))
           ELSE NULL END AS body,
           n.created_at AS created,n.post_id AS postId,n.comment_id AS commentId
         FROM notices n
@@ -27,7 +27,9 @@ public class Notices {
         LEFT JOIN comments c ON c.id=n.comment_id AND c.post_id=p.id
         LEFT JOIN post_reports r ON r.id=n.report_id
         WHERE n.recipient_id=? AND (
-          n.kind='MODERATION' OR (n.kind='REPORT_RESULT' AND r.reporter_id=n.recipient_id AND r.state<>'PENDING')
+          n.kind='MODERATION' OR (n.kind='REPORT_RESULT' AND (
+            (r.reporter_id=n.recipient_id AND r.state<>'PENDING')
+            OR (r.publisher_id=n.recipient_id AND r.state='DELETED')))
           OR (p.class_id=? AND %s AND c.state='ACTIVE' AND c.visibility='PUBLIC' AND NOT c.visibility_locked)
         )
         UNION ALL
@@ -76,10 +78,10 @@ public class Notices {
             """,uuid(),recipient,report,reason);
     }
 
-    public void moderation(String recipient,String post,String comment,String reason) {
+    public void moderation(String recipient,boolean comment,String reason) {
         if (recipient == null || recipient.isBlank() || viewer().id().equals(recipient)) return;
-        String title = comment == null ? "你的成果已被下架" : "你的评论已被下架";
-        db.run("INSERT INTO notices(id,recipient_id,kind,post_id,comment_id,title,body) VALUES(?,?,'MODERATION',?,?,?,?)",
-            uuid(),recipient,post,comment,title,reason == null ? "" : reason);
+        String title = comment ? "你的评论已被下架" : "你的成果已被下架";
+        db.run("INSERT INTO notices(id,recipient_id,kind,title,body) VALUES(?,?,'MODERATION',?,?)",
+            uuid(),recipient,title,reason == null ? "" : reason);
     }
 }

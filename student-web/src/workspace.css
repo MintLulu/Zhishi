@@ -1,22 +1,22 @@
 :root {
-  font-family: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   --paper: #ffffff;
-  --canvas: #f0fdfc;
-  --ink: #134e4a;
-  --soft: #e6f7f4;
-  --accent: #0d9488;
-  --secondary-ink: #285e5a;
-  --line: #b7e5df;
-  --primary: #0d9488;
-  --muted: #557a77;
-  --navy: #134e4a;
-  --radius: 14px;
-  --glass-bg: rgba(255, 255, 255, 0.92);
-  --glass-sidebar: rgba(240, 253, 250, 0.94);
-  --glass-border: #b7e5df;
-  --card-shadow: 0 1px 2px rgba(19, 78, 74, 0.04), 0 8px 24px rgba(19, 78, 74, 0.06);
+  --canvas: #f3f5f8;
+  --ink: #16232e;
+  --soft: #eef2f6;
+  --accent: #0b7c74;
+  --secondary-ink: #384e5e;
+  --line: rgba(18, 38, 56, 0.09);
+  --primary: #0b706a;
+  --muted: #5a6c7d;
+  --navy: #122633;
+  --radius: 16px;
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-sidebar: rgba(244, 246, 250, 0.84);
+  --glass-border: rgba(18, 38, 56, 0.085);
+  --card-shadow: 0 1px 2px rgba(15, 32, 48, 0.04), 0 8px 24px rgba(15, 32, 48, 0.045);
   background: var(--canvas);
   color: var(--ink);
 }
@@ -192,7 +192,7 @@ input:focus, textarea:focus, select:focus {
 .auth-cover { background: radial-gradient(ellipse at 80% 74%, #2a7366, transparent 72%), #133236; }
 
 /* macOS Dark Mode Frosted Glass & Workbench Support */
-[data-theme=dark] {
+:root[data-theme=dark] {
   color-scheme: dark;
   --paper: #17232c;
   --canvas: #0f1820;
@@ -294,7 +294,8 @@ html[data-theme=dark] .workspace .md-quote { background: #1d3140; color: var(--s
     box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.06);
   }
   .sidebar .brand-link { display: none; }
-  .workspace:not(.admin-workspace) .main-nav { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+  .workspace:not(.admin-workspace) .main-nav { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+  .workspace:not(.admin-workspace) .main-nav .mobile-secondary-nav { display: none; }
   .workspace:not(.admin-workspace) .main-nav a {
     min-height: 46px;
     padding: 5px 2px;
@@ -475,114 +476,26 @@ html[data-theme=dark] .workspace .c-missed { color: #ffadbc; }
   .study-floater { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 
-/* 统一学习工作台视觉层：清晰、平面、低干扰 */
-.workspace :is(button, a, input, textarea, select, summary):focus-visible {
-  outline: 3px solid rgba(13, 148, 136, .3);
-  outline-offset: 3px;
-}
-.workspace .primary {
-  background: var(--primary);
-  box-shadow: 0 4px 12px rgba(13, 148, 136, .18);
-}
-.workspace .primary:hover:not(:disabled) { background: #0f766e; }
-.workspace .secondary {
-  background: var(--paper);
-  border-color: var(--line);
-  color: var(--ink);
-  box-shadow: none;
-}
-.workspace .secondary:hover:not(:disabled),
-.workspace .secondary.chosen {
-  background: var(--soft);
-  border-color: var(--accent);
-  color: #0f766e;
-}
-.workspace .panel,
-.workspace .quick-card,
-.workspace .post-card {
-  border-color: var(--line);
-  box-shadow: var(--card-shadow);
-}
-.workspace .panel { border-radius: var(--radius); }
-.workspace .quick-card { border-radius: 12px; }
-.workspace .quick-card:hover { border-color: #5eead4; box-shadow: 0 8px 20px rgba(13, 148, 136, .1); }
-.workspace .sidebar {
-  background: var(--glass-sidebar);
-  border-right-color: var(--glass-border);
-  box-shadow: none;
-}
-.workspace .sidebar .brand { color: var(--ink); }
-.workspace .brand-icon { background: #0d9488; box-shadow: 0 4px 12px rgba(13, 148, 136, .22); }
-.workspace .main-nav a,
-.workspace .main-nav button { color: #386764; }
-.workspace .main-nav a:hover,
-.workspace .main-nav button:hover { background: #d8f3ef; color: #134e4a; }
-.workspace .main-nav .selected,
-.workspace .main-nav .selected:hover {
-  background: #ccfbf1;
-  color: #0f766e;
-  box-shadow: inset 3px 0 #0d9488;
-}
-.workspace .topbar { background: var(--glass-bg); border-bottom-color: var(--glass-border); }
-.workspace .home-hero {
-  background: #134e4a;
-  border: 1px solid #0f766e;
-  box-shadow: 0 12px 28px rgba(19, 78, 74, .16);
-}
-.workspace .home-hero .primary { background: #ccfbf1; color: #115e59; box-shadow: none; }
-.workspace .hero-progress { background: rgba(8, 47, 43, .42); border-color: rgba(153, 246, 228, .36); }
-.workspace .timer-stage { background: #e6f7f4; }
-.workspace .timer-ring { background: conic-gradient(#0d9488 var(--progress), #c9ebe6 0); }
-.workspace .timer-ring > div { background: #fff; }
-.workspace .timer-ring strong { color: #134e4a; }
-.workspace .mode-tabs { background: #d9f3ef; }
-.workspace .mode-tabs button.chosen { color: #0f766e; box-shadow: 0 1px 4px rgba(19, 78, 74, .12); }
-.workspace .study-floater { background: #0d9488; box-shadow: 0 8px 22px rgba(13, 148, 136, .28); }
-.workspace .error { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
-.workspace .notice { background: #ecfdf5; border-color: #a7f3d0; color: #166534; }
-
-/* 登录/注册与无班级状态也使用同一套学习品牌 */
-.auth-layout { background: var(--canvas); }
-.auth-cover {
-  background: #134e4a;
-  border-right: 1px solid #0f766e;
-}
-.auth-cover::before { opacity: .15; }
-.auth-main { background: #f8fffe; }
-.auth-form { max-width: 420px; }
-.auth-form h2 { color: #134e4a; letter-spacing: -.03em; }
-.auth-form > p { color: var(--muted); }
-.auth-tabs { background: #e6f7f4; border-color: var(--line); }
-.auth-tabs button.active { color: #0f766e; box-shadow: 0 1px 4px rgba(13, 148, 136, .15); }
-.auth-form input, .auth-form select, .auth-form textarea { border-color: #a9dcd6; }
-.auth-form input:focus, .auth-form select:focus, .auth-form textarea:focus {
-  border-color: #0d9488;
-  box-shadow: 0 0 0 3px rgba(13, 148, 136, .16);
-}
-.password-hint { color: #557a77; font-size: 12px; line-height: 1.6; }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+/* 顶栏图标链接统一垂直居中（tokens.css 给 a 设了 min-height:40px，图标不能贴顶） */
+.top-actions > a { display: inline-flex; align-items: center; justify-content: center; }
+.topbar-user { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--secondary-ink); }
+/* 顶栏只保留圆形头像字（一个字 + 圈），不再显示姓名文字 */
+.topbar-user-name { display: none; }
+.topbar-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
+.topbar-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-back { display: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); flex: none; }
+.topbar-back:hover { border-color: var(--primary); color: var(--primary); }
+/* 导航/顶栏/工具入口避免长按选中文字或触发链接预览 */
+.main-nav a, .main-nav button, .top-actions a, .mobile-tool, .brand-link {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 @media (max-width: 760px) {
-  .auth-cover { border-right: 0; border-bottom: 1px solid #0f766e; }
-  .content { padding-inline: 16px; }
-  .page-title h1 { font-size: 26px; }
+  .topbar-back { display: inline-flex; }
+  .top-actions > a.topbar-admin-link,
+  .top-actions > button.topbar-logout { display: none; }
+  /* 二级页（学习计划/自习专注/复习中心/学习圈子/学习报告）底部「学习首页」保留为可返回的弱高亮 */
+  .workspace:not(.admin-workspace) .main-nav .mobile-home-context { color: var(--primary); background: rgba(11, 112, 106, 0.07); box-shadow: none; }
+  [data-theme=dark] .workspace:not(.admin-workspace) .main-nav .mobile-home-context { background: rgba(92, 214, 191, 0.09); color: #5cd6bf; }
 }
-
-.workspace .motion-icon { background: #ccfbf1; color: #0f766e; }
-.workspace .blue { background: #e0f2fe; color: #075985; }
-.workspace .cyan { background: #ccfbf1; color: #0f766e; }
-.workspace .violet { background: #ede9fe; color: #6d28d9; }
-.workspace .amber { background: #ffedd5; color: #9a3412; }
-.workspace .date-chip,
-.workspace .option,
-.workspace .details,
-.workspace details,
-.workspace .circle-panel .filters { border-color: var(--line); background: #f8fffe; }
-.workspace .option.chosen { border-color: var(--accent); background: #ccfbf1; color: #0f766e; }
-.workspace .material-row:hover.selectable,
-.workspace a.material-row:hover,
-.workspace .material-row.chosen { background: #e6f7f4; }
-.workspace .chart-fill { background: #0d9488; }
-.workspace .chart-bars .today .chart-fill { background: #0f766e; }

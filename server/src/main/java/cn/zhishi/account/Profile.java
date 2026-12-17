@@ -42,7 +42,7 @@ public class Profile {
 
     @PutMapping("/auth/password")
     public Map<String,Object> password(@RequestBody Map<String,Object> input) {
-        return auth.changePassword(current().id(),input);
+        return auth.changePassword(current().id(),current().sessionId(),input);
     }
 }
 

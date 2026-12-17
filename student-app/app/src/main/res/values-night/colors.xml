@@ -1,0 +1,4 @@
+<resources>
+    <color name="offline_title">#E3F1F5</color>
+    <color name="offline_hint">#A7C0CE</color>
+</resources>

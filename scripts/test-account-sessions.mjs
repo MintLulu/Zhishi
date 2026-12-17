@@ -28,12 +28,17 @@ const admin = await login(account, password)
 const teacherAccount = 'session_t_' + suffix
 const teacher = await request('/admin/admins', 'POST', { account: teacherAccount, displayName: '会话回归教师' }, admin)
 assert.equal(teacher.code, 'OK', teacher.message)
-const initial = await login(teacherAccount, '12345678')
-check(initial.user.mustChangePassword === true, '教师默认密码触发首次改密')
+const initial = await login(teacherAccount, teacher.data.setupToken)
+check(initial.user.mustChangePassword === true, '教师初始登录口令触发首次改密')
+// 改密前在另一台“设备”再登录一次，用于验证改密只保留当前会话、注销其他设备
+const otherDevice = await login(teacherAccount, teacher.data.setupToken)
 const changed = await request('/auth/password', 'PUT', { newPassword: 'Session2026!', confirmPassword: 'Session2026!' }, initial)
-check(changed.code === 'OK' && changed.data.user.mustChangePassword === false, '首次改密可省略原密码')
-const current = changed.data
-check((await request('/users/me', 'GET', undefined, initial)).status === 401, '改密吊销旧登录')
+check(changed.code === 'OK' && changed.data.loginRequired === false, '首次改密可省略原密码且返回 loginRequired=false')
+// 改密保留当前会话：无需重新登录；旧口令（含一次性口令）立即失效；其他设备会话被注销
+const current = initial
+check((await request('/users/me', 'GET', undefined, current)).code === 'OK', '改密后当前会话仍有效无需重新登录')
+check((await request('/users/me', 'GET', undefined, otherDevice)).status === 401, '改密注销其他设备的会话')
+check((await request('/auth/login', 'POST', { account: teacherAccount, password: teacher.data.setupToken })).status === 401, '改密后初始口令登录失效')
 check((await request('/auth/password', 'PUT', { newPassword: 'Another2026!', confirmPassword: 'Another2026!' }, current)).status === 401, '正常改密不可省略原密码')
 const classroom = await request('/admin/classes', 'POST', { name: '账号回归班' + suffix }, admin)
 assert.equal(classroom.code, 'OK', classroom.message)
@@ -46,10 +51,11 @@ check(teachers.data.find(t => t.id === teacher.data.id)?.displayName === '编辑
 const studentAccount = 'session_s_' + suffix
 const studentRegistered = await request('/auth/register', 'POST', { account: studentAccount, password: 'Student2026!', displayName: '会话回归学生' })
 assert.equal(studentRegistered.code, 'OK', studentRegistered.message)
+const studentOwner = await login(studentAccount, 'Student2026!')
 for (const [role, name, secret, owner] of [
   ['管理员', account, password, admin],
   ['教师', teacherAccount, 'Session2026!', current],
-  ['学生', studentAccount, 'Student2026!', studentRegistered.data],
+  ['学生', studentAccount, 'Student2026!', studentOwner],
 ]) {
   const other = await login(name, secret)
   const result = await request('/settings/sessions', 'DELETE', undefined, owner)

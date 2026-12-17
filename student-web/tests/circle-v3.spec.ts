@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { adminLogin, adminHeaders, api, completeRecitation, createMaterial, registerStudent } from './fixtures'
+import { adminLogin, adminHeaders, api, completeRecitation, createMaterial, openStudentPage, registerStudent } from './fixtures'
 
 test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,request})=>{
   const id=()=>crypto.randomUUID()
@@ -17,7 +17,7 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
   await page.getByLabel('账号',{exact:true}).fill(peerAccount)
   await page.getByLabel('密码',{exact:true}).fill(password)
   await page.getByRole('button',{name:'登录',exact:true}).click()
-  await page.getByRole('link',{name:'学习圈子',exact:true}).click()
+  await openStudentPage(page,'circle')
   await page.getByLabel('筛选课程').fill(course)
   await page.getByRole('button',{name:'搜索'}).click()
   const card=page.locator('article').filter({hasText:'复习验收标准'}).filter({hasText:course})

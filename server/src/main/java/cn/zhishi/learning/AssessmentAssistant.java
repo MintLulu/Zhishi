@@ -52,11 +52,28 @@ public class AssessmentAssistant {
             ? Map.of("HINT", content(draft, "body"))
             : Map.of("INDEPENDENT", content(draft, "body"), "SUPPLEMENT", content(draft, "supplementBody"));
         var suggestions = AssessmentWorkflowContract.suggestions(result.get(), points, passages);
+        var ratings = new ArrayList<>(suggestions.ratings());
+        if (!ratings.isEmpty()) {
+            var graded = new java.util.HashSet<String>();
+            for (var item : ratings) graded.add(item.get("knowledgePointId"));
+            for (var point : points) {
+                String pointId = (String) point.get("id");
+                if (graded.add(pointId)) {
+                    var fallback = new LinkedHashMap<String, String>();
+                    fallback.put("knowledgePointId", pointId);
+                    fallback.put("result", "MISSED");
+                    fallback.put("reason", "复述中未涉及该知识点，默认记为遗漏。");
+                    fallback.put("source", "NOT_FOUND");
+                    fallback.put("quote", "");
+                    ratings.add(fallback);
+                }
+            }
+        }
         var answer=new LinkedHashMap<String,Object>();
         answer.put("available",true);
         answer.put("usedSource",usedSource);
         answer.put("revision",revision);
-        answer.put("items",suggestions.ratings());
+        answer.put("items",ratings);
         if (!suggestions.comments().isEmpty()) answer.put("comments",suggestions.comments());
         var feedback=result.get().path("feedback");
         if (feedback.isTextual() && !feedback.asText().isBlank() && feedback.asText().length()<=2000) {
@@ -72,7 +89,7 @@ public class AssessmentAssistant {
                 if (followups.size()==5) break;
             }
         }
-        if (suggestions.ratings().isEmpty() && suggestions.comments().isEmpty()
+        if (ratings.isEmpty() && suggestions.comments().isEmpty()
                 && !answer.containsKey("feedback") && followups.isEmpty()) {
             return unavailable(revision,true,"本次未取得有效评语，已保留上次结果，可继续手选");
         }

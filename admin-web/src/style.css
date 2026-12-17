@@ -1,16 +1,16 @@
 :root {
-  font-family: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #134e4a;
-  background: #f0fdfc;
+  color: #16232e;
+  background: #f3f5f8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --primary: #0d9488;
-  --ink: #134e4a;
-  --muted: #557a77;
-  --line: #b7e5df;
-  --radius: 14px;
+  --primary: #0b706a;
+  --ink: #16232e;
+  --muted: #5a6c7d;
+  --line: rgba(18, 38, 56, 0.09);
+  --radius: 16px;
 }
 
 * { box-sizing: border-box; }
@@ -475,74 +475,6 @@ button { font: inherit; cursor: pointer; }
 .assign-name { flex: 1; min-width: 0; }
 @media (max-width: 620px) {
   .assign-list { min-width: 0; grid-template-columns: 1fr; }
-}
-
-/* 管理端统一视觉层：把“班级工作空间”做成安静、可扫描的操作台 */
-.admin-layout,
-.shell { background: #f0fdfc; }
-.admin-layout :is(button, a, input, textarea, select, summary):focus-visible,
-.shell :is(button, a, input, textarea, select, summary):focus-visible {
-  outline: 3px solid rgba(13, 148, 136, .28);
-  outline-offset: 3px;
-}
-.admin-sidebar {
-  background: #f0fdfc;
-  border-right-color: #b7e5df;
-  box-shadow: none;
-}
-.sidebar-brand { border-bottom-color: #b7e5df; }
-.sidebar-brand strong, .avatar-meta strong { color: #134e4a; }
-.sidebar-brand small, .sidebar-section-title { color: #557a77; }
-.mark, .avatar-circle { background: #0d9488; box-shadow: 0 4px 12px rgba(13, 148, 136, .2); }
-.sidebar-back { color: #0f766e; background: #d9f3ef; border-color: #8ed8cf; }
-.sidebar-back:hover { background: #ccfbf1; border-color: #0d9488; }
-.sidebar-context-chip { background: #e6f7f4; color: #285e5a; }
-.sidebar-nav button { color: #386764; }
-.sidebar-nav button:hover { background: #d9f3ef; color: #134e4a; }
-.sidebar-nav button.selected { background: #ccfbf1; color: #0f766e; box-shadow: inset 3px 0 #0d9488; }
-.sidebar-footer { border-top-color: #b7e5df; }
-.avatar-trigger:hover { background: #d9f3ef; border-color: #8ed8cf; }
-.avatar-popover { border-color: #b7e5df; box-shadow: 0 12px 30px rgba(19, 78, 74, .14); }
-.avatar-popover button:hover { background: #e6f7f4; }
-.workspace-topbar {
-  background: rgba(255, 255, 255, .94);
-  border-bottom-color: #b7e5df;
-  box-shadow: 0 1px 0 rgba(19, 78, 74, .03);
-}
-.topbar-left h1 { color: #134e4a; }
-.admin-stage .admin-workspace { max-width: 1320px; }
-.admin-workspace .panel,
-.admin-workspace .quick-card,
-.admin-workspace .stat-card {
-  border-color: #b7e5df;
-  box-shadow: 0 1px 2px rgba(19, 78, 74, .04), 0 8px 24px rgba(19, 78, 74, .05);
-}
-.admin-workspace .panel { background: #fff; }
-.stat-card { background: #fff; }
-.stat-card strong { color: #134e4a; }
-.shell .primary, .dialog .primary {
-  background: #0d9488;
-  box-shadow: 0 4px 12px rgba(13, 148, 136, .18);
-}
-.shell .primary:hover:not(:disabled), .dialog .primary:hover:not(:disabled) { background: #0f766e; }
-.tabs { background: #dff5f1; border-color: #b7e5df; }
-.tabs button { color: #386764; }
-.tabs button:hover { background: #ccfbf1; color: #134e4a; }
-.tabs button.selected { color: #0f766e; box-shadow: 0 1px 3px rgba(13, 148, 136, .14); }
-.filters select, .filters input[type="date"] { border-color: #a9dcd6; background: #fff; }
-.warning-banner { border-color: #f2c879; background: #fff9eb; color: #7c4a03; }
-.auth-student-link { color: #0f766e; }
-
-@media (max-width: 960px) {
-  .admin-sidebar { background: #f0fdfc; border-bottom-color: #b7e5df; }
-  .sidebar-nav button.selected { box-shadow: none; }
-}
-@media (max-width: 600px) {
-  .workspace-topbar { background: rgba(255, 255, 255, .97); }
-  .admin-stage .admin-workspace { padding-inline: 16px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
 /* Compact mobile workspace: keep navigation usable without spending the whole

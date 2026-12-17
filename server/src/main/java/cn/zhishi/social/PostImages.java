@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
 import cn.zhishi.moderation.OcrClient;
 import cn.zhishi.moderation.SensitiveWords;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -150,6 +151,40 @@ public class PostImages {
         }
         var ticket=tx.execute(status->reserve(owner,hash,image.mime()));
         if(ticket.attempt()==null) return Map.of("id",ticket.id(),"scanState",ticket.state());
+        return scan(owner,image,ticket,false);
+    }
+
+    // New uploads always have a content hash. Only V11 legacy rows lack one.
+    // Claim one row without holding a transaction across OCR; reclaim after a crash.
+    @Scheduled(fixedDelayString="${app.legacy-image-delay-ms:15000}",initialDelay=30000)
+    public void rescanLegacyImage() {
+        if(!ocr.configured()) return;
+        var next=db.find("""
+            SELECT id,owner_id FROM images
+            WHERE content_hash IS NULL AND scan_state='PENDING'
+              AND (scan_time IS NULL OR scan_time < NOW(3) - INTERVAL 2 MINUTE)
+            ORDER BY created_at,id LIMIT 1
+            """);
+        if(next.isEmpty()) return;
+        var row=next.get();
+        String id=(String)row.get("id"), owner=(String)row.get("owner_id"), attempt=uuid();
+        int claimed=db.run("""
+            UPDATE images SET scan_attempt=?,scan_time=NOW(3)
+            WHERE id=? AND content_hash IS NULL AND scan_state='PENDING'
+              AND (scan_time IS NULL OR scan_time < NOW(3) - INTERVAL 2 MINUTE)
+            """,attempt,id);
+        if(claimed==0) return;
+        var claimedRow=db.find("SELECT mime,data FROM images WHERE id=? AND scan_attempt=? AND scan_state='PENDING'",id,attempt);
+        if(claimedRow.isEmpty()) return;
+        var image=new Content((String)claimedRow.get().get("mime"),(byte[])claimedRow.get().get("data"));
+        try {
+            scan(owner,image,new Ticket(id,"PENDING",attempt),true);
+        } catch(ApiProblem ex) {
+            // Persisted by scan(); never log the image or recognition text.
+        }
+    }
+
+    private Map<String,Object> scan(String owner,Content image,Ticket ticket,boolean legacy) {
         try {
             var result=ocr.recognize(image);
             boolean hit=!words.mask(result.text()).equals(result.text());
@@ -164,6 +199,13 @@ public class PostImages {
             if(changed!=1) throw conflict("图片检测已过期，请重新上传");
             return Map.of("id",ticket.id(),"scanState",state);
         } catch(RuntimeException ex) {
+            if (legacy && ex instanceof ApiProblem problem && (problem.status==429 || problem.status==503)) {
+                db.run("""
+                    UPDATE images SET scan_attempt=NULL,scan_time=NOW(3),scan_reason='RETRY'
+                    WHERE id=? AND scan_attempt=? AND content_hash IS NULL AND scan_state='PENDING'
+                    """,ticket.id(),ticket.attempt());
+                throw ex;
+            }
             db.run("""
                 UPDATE images SET scan_state='BLOCKED',scan_time=NOW(3),scan_reason='SCAN_FAILED',scan_attempt=NULL
                 WHERE id=? AND scan_attempt=?

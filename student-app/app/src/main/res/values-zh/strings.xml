@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">智识有方</string>
+    <string name="file_picker_unavailable">当前设备无法打开文件选择器</string>
+    <string name="link_cannot_be_opened">无法打开此链接</string>
+    <string name="back_again">再按一次返回键退出智识有方</string>
+    <string name="offline_title">智识有方小憩中</string>
+    <string name="offline_hint">纸飞机遇到了一点逆风。\n检查一下网络，或稍后再试吧。</string>
+    <string name="retry">再试一次</string>
+    <string name="focus_running">正在专注，请先暂停或结束自习</string>
+    <string name="reconnecting">正在重新连接…</string>
+</resources>

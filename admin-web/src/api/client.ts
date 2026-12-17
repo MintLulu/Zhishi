@@ -10,7 +10,7 @@ export const currentClassDisabled = computed(() =>
   (session.classes.find(item => item.id === session.classId) as { status?: string } | undefined)?.status === 'DISABLED',
 )
 const client = createClient(session, key, import.meta.env.VITE_API_BASE_URL)
-export const { api, aiSettingsTransport, blob, media, setUser, signIn, signOut, logout, revokeToken, startSessionMonitor, loadClasses, selectClass, joinClass } =
+export const { api, extractBatch, aiSettingsTransport, blob, media, setUser, signIn, signOut, logout, revokeToken, startSessionMonitor, loadClasses, selectClass, joinClass } =
   client
 
 export function saveClassAiSettings<T>(path: string, input: object) {

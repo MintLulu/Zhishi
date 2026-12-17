@@ -47,11 +47,21 @@ jobs:
       TEST_ADMIN_ACCOUNT: ci-bootstrap-admin
       TEST_ADMIN_PASSWORD: Ci-Only-Bootstrap-Password7!
       TEST_URL: http://127.0.0.1:18088/api/v1
+      MAVEN_MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Generate isolated OCR configuration
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "OCR_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Validate release Compose configurations
+        run: |
+          docker compose -f compose.release.yml config --quiet
+          OCR_URL=http://172.30.89.1:8091/v1/recognize docker compose -f compose.release.yml -f compose.host-ocr.yml config --quiet
       - name: Start default release Compose
         run: docker compose -f compose.release.yml up --build --wait --wait-timeout 180
       - name: Verify initial administrator can create the first class
@@ -67,9 +77,11 @@ jobs:
           '
       - name: Verify encrypted settings survive server recreation
         run: node scripts/test-ai-settings-transport.mjs --recreate-release-compose
-      - name: Show server diagnostics
+      - name: Show Compose diagnostics
         if: failure()
-        run: docker compose -f compose.release.yml logs --no-color --tail 100 server
+        run: |
+          docker compose -f compose.release.yml ps -a || true
+          docker compose -f compose.release.yml logs --no-color --tail 100 server ocr web || true
       - name: Stop isolated Compose fixtures
         if: always()
         run: docker compose -f compose.release.yml down --volumes
@@ -177,10 +189,11 @@ jobs:
             WHERE c.class_code='$TEST_OTHER_CLASS_JOIN_CODE';
           "
       - name: Verify F3 API with MySQL and a controlled workflow
-        run: mvn -B -ntp -f server/pom.xml -Dtest=F3WorkflowIntegrationTest test
+        run: mvn -B -ntp -f server/pom.xml -Dtest=F3WorkflowIntegrationTest,ExamSessionWorkflowIntegrationTest,ExamSessionDocCasesIntegrationTest test
         env:
           F3_MYSQL_IT: "true"
       - run: node scripts/test-f3-v1.mjs
+      - run: node scripts/test-f3-exam.mjs
       - run: node scripts/test-integration.mjs
       - run: node scripts/test-ai-settings.mjs
       - run: node scripts/test-ai-settings-transport.mjs

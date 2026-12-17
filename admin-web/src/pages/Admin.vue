@@ -7,13 +7,13 @@ import {
   FolderKanban, GraduationCap, Hash, Heart, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, blob, currentClassDisabled, dateLabel, loadClasses, message, newId, selectClass, session, type Page } from '../api/client'
+import { api, blob, currentClassDisabled, dateLabel, extractBatch, loadClasses, message, newId, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
 import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
 import MarkdownView from '../components/MarkdownView.vue'
-import { parseCourseware } from '../courseware'
+import MaterialExtractPreview from '@zhishi/web-ui/MaterialExtractPreview.vue'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
 import CircleMonitor from '../components/CircleMonitor.vue'
@@ -189,18 +189,11 @@ const busy = ref(false)
 const versionList = ref<Material[]>()
 const editing = ref<Material | null>()
 const coursewareBusy = ref(false)
-const coursewareSummary = ref('')
-const coursewareWarning = ref('')
-let coursewareRequest = 0
-function resetCourseware() {
-  ++coursewareRequest
-  coursewareBusy.value = false
-  coursewareSummary.value = ''
-  coursewareWarning.value = ''
+const extractMode = ref<'AUTO' | 'HANDWRITING' | 'BOARD'>('AUTO')
+function handleAutoParse() {
+  if (!draft.value.points.trim()) draft.value.parseMode = 'AUTO'
 }
-watch(editing, resetCourseware, { flush: 'sync' })
 onBeforeUnmount(() => {
-  resetCourseware()
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', handleHashChange)
     window.removeEventListener('pointerdown', closeAvatarOnOutside)
@@ -356,8 +349,8 @@ async function createAdmin() {
       copyValue: result.setupToken,
       lines: [
         `账号：${d.account}（${d.displayName}）`,
-        `一次性设置口令：${result.setupToken}`,
-        '请通知对方在登录页使用「设置初始密码」，输入该口令后自行设置登录密码。口令仅显示一次。',
+        `初始登录口令：${result.setupToken}`,
+        '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
       ],
     }
     await load('admins')
@@ -382,7 +375,7 @@ function toggleAdmin(row: AdminAccount) {
 function resetAdminPwd(row: AdminAccount) {
   askAction(
     '重置教师密码',
-    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，对方当前登录会话全部失效。`,
+    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发初始登录口令，对方当前登录会话全部失效。`,
     async () => {
       const result = await api<{ setupToken: string }>('/admin/admins/' + row.id + '/password', 'PUT')
       resultDialog.value = {
@@ -390,8 +383,8 @@ function resetAdminPwd(row: AdminAccount) {
         copyValue: result.setupToken,
         lines: [
           `教师账号：${row.account}（${row.displayName}）`,
-          `一次性设置口令：${result.setupToken}`,
-          '请通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+          `初始登录口令：${result.setupToken}`,
+          '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
         ],
       }
       await load('admins')
@@ -427,11 +420,11 @@ function batchAdmins(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE')
       const tokens = res.items.filter(item => item.success && item.setupToken)
       if (action === 'RESET_PASSWORD' && tokens.length) {
         resultDialog.value = {
-          title: '已签发一次性设置口令',
+          title: '已签发初始登录口令',
           copyValue: tokens.map(item => `${item.id}: ${item.setupToken}`).join('\n'),
           lines: [
             ...tokens.map(item => `${item.id}：${item.setupToken}`),
-            '请分别通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+            '请分别通知对方：在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
           ],
         }
       }
@@ -704,7 +697,7 @@ function changeClass(event: Event) {
 // ===== 学习材料 =====
 function edit(material: Material | null) {
   if (currentClassDisabled.value) return
-  resetCourseware()
+  extractMode.value = 'AUTO'
   editing.value = material
   modalError.value = ''
   draft.value = {
@@ -718,36 +711,12 @@ function edit(material: Material | null) {
   }
 }
 
-async function readCourseware(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  const request = ++coursewareRequest
-  coursewareBusy.value = true
-  coursewareSummary.value = ''
-  coursewareWarning.value = ''
-  modalError.value = ''
-  try {
-    const result = await parseCourseware(file)
-    if (request !== coursewareRequest || editing.value === undefined) return
-    draft.value.content = result.content
-    if (!draft.value.title) draft.value.title = result.title.slice(0, 160)
-    if (/\.(pdf|docx|pptx)$/i.test(file.name) && !draft.value.points.trim()) draft.value.parseMode = 'AUTO'
-    coursewareSummary.value = result.summary
-    coursewareWarning.value = result.warning
-  } catch (cause) {
-    if (request === coursewareRequest) modalError.value = message(cause)
-  } finally {
-    if (request === coursewareRequest) coursewareBusy.value = false
-  }
-}
-
 async function saveMaterial() {
   if (currentClassDisabled.value) return
   if (coursewareBusy.value) return
   await act(async () => {
     const current = editing.value
+    if (draft.value.content.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
     const points = draft.value.parseMode === 'AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
@@ -1288,10 +1257,16 @@ onMounted(() => {
   <!-- ===== 公共业务弹窗 ===== -->
   <Dialog v-if="editing !== undefined" :title="editing ? '发布材料新版本' : '新增班级材料'" @close="editing = undefined">
     <form @submit.prevent="saveMaterial">
-      <label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label>
-      <p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p>
-      <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
-      <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
+      <MaterialExtractPreview
+        :key="editing?.id ?? 'new'"
+        v-model:content="draft.content"
+        v-model:title="draft.title"
+        v-model:mode="extractMode"
+        v-model:busy="coursewareBusy"
+        :extract="extractBatch"
+        :disabled="busy"
+        @auto-parse="handleAutoParse"
+      />
       <label>标题<input v-model.trim="draft.title" required maxlength="160" /></label>
       <label>所属课程（已有课程）
         <select v-model="draft.courseId" :disabled="!!draft.courseName">
@@ -1300,11 +1275,11 @@ onMounted(() => {
         </select>
       </label>
       <label>新建课程名称（可选）<input v-model.trim="draft.courseName" maxlength="120" :disabled="!!draft.courseId" placeholder="填写后将创建新的课程号" /></label>
-      <label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label>
+      <label>材料正文<textarea v-model="draft.content" required rows="5"></textarea></label>
       <label>知识点提取方式
         <select v-model="draft.parseMode" @change="draft.parseMode === 'AUTO' && (draft.points = '')">
           <option value="MANUAL">MANUAL · 手动填写</option>
-          <option value="AUTO">AUTO · 本地提取，确认后使用</option>
+          <option value="AUTO">AUTO · 自动提取，确认后使用</option>
         </select>
       </label>
       <label v-if="draft.parseMode === 'MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label>
@@ -1378,7 +1353,7 @@ onMounted(() => {
     <form @submit.prevent="createAdmin">
       <label>账号<input v-model.trim="adminDraft.account" required maxlength="254" placeholder="如工号或拼音名" /></label>
       <label>显示名<input v-model.trim="adminDraft.displayName" required maxlength="80" placeholder="如李老师" /></label>
-      <p class="muted">创建后会显示一次性设置口令。请通知对方在登录页使用「设置初始密码」，口令仅显示一次。</p>
+      <p class="muted">创建后会显示初始登录口令。请通知对方在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码；口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <button class="primary" :disabled="busy || !adminDraft.account || !adminDraft.displayName">创建教师</button>
     </form>

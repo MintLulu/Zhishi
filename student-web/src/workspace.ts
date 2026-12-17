@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { androidNight, observeAndroidTheme, tellAndroid } from './android'
 import { api,session } from './api'
 
 export type Preferences = {
@@ -20,7 +21,9 @@ export const avatarLabel:Record<Preferences['avatar'],string>={INITIAL:'',BOOK:'
 const matchDark=matchMedia('(prefers-color-scheme: dark)')
 export function applyPreferences(value:Preferences=preferences) {
   Object.assign(preferences,value)
-  document.documentElement.dataset.theme=value.theme==='DARK'||value.theme==='SYSTEM'&&matchDark.matches?'dark':'light'
+  const dark = value.theme === 'DARK' || (value.theme === 'SYSTEM' && (androidNight() ?? matchDark.matches))
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  tellAndroid(dark ? 'dark' : 'light')
   document.documentElement.dataset.typeSize=value.fontSize==='LARGE'?'large':'normal'
 }
 export async function loadPreferences() {
@@ -29,6 +32,7 @@ export async function loadPreferences() {
   if(owner===session.user?.id)applyPreferences(value)
 }
 export function resetPreferences(){applyPreferences(defaults)}
+observeAndroidTheme(() => applyPreferences())
 matchDark.addEventListener('change',()=>applyPreferences())
 // 普通自习在站内其他页面继续计时时，由 App 渲染的悬浮时钟读取这份状态。
 export const studyFloater = reactive({ running:false, visible:false, clock:'00:00' })

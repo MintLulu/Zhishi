@@ -41,7 +41,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class DifyWorkflow {
     public enum Operation {
-        PREASSESS(16_384), CHAT(768), SUGGEST(1024);
+        PREASSESS(16_384), CHAT(768), SUGGEST(1024), EXAM_TURN(768), EXAM_EVAL(4096);
 
         private final int maxTokens;
 
@@ -318,6 +318,7 @@ public class DifyWorkflow {
             case CHAT -> value.equals(original);
             case SUGGEST -> fields(value, Set.of("suggestion")) && modelText.equals(text(value, "suggestion"));
             case PREASSESS -> unmodifiedSubset(original, value);
+            case EXAM_TURN, EXAM_EVAL -> value.equals(original);
         };
     }
 

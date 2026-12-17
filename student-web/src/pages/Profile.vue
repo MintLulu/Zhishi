@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ArrowLeft, ArrowRight, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, Settings, Users } from 'lucide-vue-next'
-import { api, message, session, setUser, signOut, type UserProfile } from '../api'
+import { ArrowLeft, ArrowRight, BookOpen, CalendarCheck, Clock3, Eye, EyeOff, LogOut, Settings, Users } from 'lucide-vue-next'
+import { api, logout as endSession, message, session, setUser, type UserProfile } from '../api'
 import type { Stats } from '../types'
 import JoinClass from '../components/JoinClass.vue'
 import AiConnectionSettings from '../components/AiConnectionSettings.vue'
@@ -72,7 +72,8 @@ async function changePassword() {
     await api('/auth/password', 'PUT', { oldPassword, newPassword, confirmPassword })
     passwords.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
     pwdVisible.value = { old: false, next: false, confirm: false }
-    signOut('密码已更新，请重新登录')
+    // 改密保留当前会话，无需重新登录；其他设备会话已被服务端注销
+    pwdNotice.value = '密码已更新，当前登录继续有效，其他设备需重新登录'
   } catch (e) {
     pwdError.value = message(e)
   } finally {
@@ -104,6 +105,16 @@ function exportData() {
     downloadJson(await api('/settings/export'), '智识有方-个人学习数据.json')
     notice.value = '已准备个人学习数据下载'
   })
+}
+
+// 个人中心「退出登录」：注销当前会话并清除本地登录状态，回到登录页
+const loggingOut = ref(false)
+async function signOutNow() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try { await endSession() }
+  catch { /* logout 内部已清除本地会话 */ }
+  finally { loggingOut.value = false }
 }
 
 async function revoke() {
@@ -145,6 +156,12 @@ async function revoke() {
       </ul>
       <p v-else class="muted">还没有加入班级。可以在下方加入，或等待老师邀请。</p>
       <details><summary>加入其他班级</summary><JoinClass /></details>
+    </section>
+
+    <section class="panel logout-panel">
+      <div class="section-head"><h2>退出登录</h2></div>
+      <p class="muted">退出当前账号，下次登录需要重新输入账号和密码。</p>
+      <button class="secondary logout-button" type="button" :disabled="loggingOut" @click="signOutNow"><LogOut :size="17" /> {{ loggingOut ? '正在退出…' : '退出登录' }}</button>
     </section>
   </template>
 
@@ -219,6 +236,9 @@ async function revoke() {
 .settings-detail form { max-width: 670px; }
 .class-panel li { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .class-panel details { margin-top: 20px; }
+.logout-panel { margin-top: 14px; }
+.logout-panel > .muted { margin-top: 6px; }
+.logout-button { margin-top: 12px; }
 @media (max-width: 760px) {
   .account-layout, .settings-shortcuts { grid-template-columns: minmax(0, 1fr); }
 }

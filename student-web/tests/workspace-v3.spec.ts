@@ -1,11 +1,11 @@
 import { expect,test } from '@playwright/test'
-import { joinClass, registerAndLogin } from './fixtures'
+import { joinClass, openStudentPage, registerAndLogin } from './fixtures'
 test('移动端 · V3 学习计划、报告和主题保存',async({page})=>{
   await page.goto('/')
   await registerAndLogin(page,'planner_'+Date.now(),'Workspace-ui-2026','学习计划验收')
   await joinClass(page)
   const nav=page.getByRole('navigation',{name:'学习导航'})
-  await nav.getByRole('link',{name:'学习计划',exact:true}).click()
+  await openStudentPage(page,'plan')
   await page.getByRole('button',{name:'新建计划'}).click()
   await page.getByLabel('任务名称').fill('周末复述练习')
   await page.getByLabel('优先级').selectOption('HIGH')
@@ -25,7 +25,7 @@ test('移动端 · V3 学习计划、报告和主题保存',async({page})=>{
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
-  await nav.getByRole('link',{name:'学习报告',exact:true}).click()
+  await openStudentPage(page,'report')
   await expect(page.getByRole('heading',{name:'90 天学习热力图'})).toBeVisible()
   await expect(page.locator('.heat-grid button')).toHaveCount(90)
   await page.getByLabel('统计周期').selectOption('30')
