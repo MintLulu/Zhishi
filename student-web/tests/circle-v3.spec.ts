@@ -52,7 +52,7 @@ test('移动端班级圈子 · 课程、互动、互纠与通知', async ({page,
   await reportDialog.getByLabel('举报原因').fill('测试举报：内容需要管理员复核。')
   await reportDialog.getByRole('button',{name:'提交举报'}).click()
   await expect(reportDialog.getByText('举报已提交')).toBeVisible()
-  await reportDialog.getByRole('button',{name:'完成'}).click()
+  await reportDialog.getByRole('button',{name:'知道了'}).click()
   const detail=await api<{comments:{id:string;text:string}[]}>(request,'/posts/'+post,'GET',undefined,owner.headers)
   const peerComment=detail.comments.find((entry:{text:string})=>entry.text==='可以加入一个性能目标。')
   await api(request,'/posts/'+post+'/comments','POST',{id:id(),replyTo:peerComment!.id,text:'我补充并发量，谢谢。'},owner.headers)
