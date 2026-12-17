@@ -1,5 +1,7 @@
 /* Loaded after shared UI tokens so the WebView and its inset backgrounds agree. */
 :root[data-client=android] {
+  /* Keep native scrolling, but never pass a pinch through to the page viewport. */
+  touch-action: pan-x pan-y;
   color-scheme: light;
 }
 :root[data-client=android][data-theme=dark] {
