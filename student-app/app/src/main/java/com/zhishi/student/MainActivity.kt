@@ -75,6 +75,7 @@ class MainActivity : Activity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = true
             // 页面是响应式移动端界面，禁用双指缩放，避免误触放大后界面错位
+            overScrollMode = View.OVER_SCROLL_NEVER
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
