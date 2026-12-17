@@ -60,6 +60,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Expose the WebView to Chrome DevTools only for debug builds.
+        // Release builds keep the production WebView surface closed.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT

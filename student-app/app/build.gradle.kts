@@ -29,7 +29,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Keep WebView inspection available only in the debug artifact.
+            isDebuggable = true
+        }
         release {
+            isDebuggable = false
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
