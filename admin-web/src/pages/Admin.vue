@@ -142,7 +142,7 @@ const courseFilter = ref('')
 const circleQuery = ref('')
 const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'|'PRIVATE'>('ALL')
 const shownPosts = computed(() => posts.value.filter(row =>
-  (!circleQuery.value || [row.author, row.text, row.course || ''].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
+  (!circleQuery.value || [row.author, row.text, row.course || '', row.resultCard || '', ...(row.tags || [])].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
   (circleState.value === 'ALL' || (circleState.value === 'PRIVATE' ? row.visibility === 'PRIVATE' : row.state === circleState.value)),
 ))
 const classFilter = ref('')
@@ -1041,7 +1041,7 @@ onMounted(() => {
               <span class="pill">显示 {{ shownPosts.length }} / {{ posts.length }} 条</span>
             </div>
             <div class="filters circle-admin-filters">
-              <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文或课程" aria-label="搜索学习圈子成果" />
+              <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文、课程、卡片或标签" aria-label="搜索学习圈子成果" />
               <select v-model="circleState" aria-label="筛选成果状态">
                 <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="PRIVATE">仅作者可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
               </select>
