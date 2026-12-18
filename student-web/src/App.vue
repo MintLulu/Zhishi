@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, MessageCircle, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
-import { api, loadClasses, logout as endSession, message, RequestError, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
+import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
 import { inAndroid, tellAndroid } from './android'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
@@ -251,10 +251,7 @@ async function authenticate() {
     // 强制改密前业务接口会被 403 拦截，跳过班级加载以免在登录页残留过期报错
     if (!result.user.mustChangePassword) await reloadClasses()
   } catch (cause) {
-    // 停用状态只在密码正确时由服务端返回；这里固定成用户可读的短提示，避免被通用错误覆盖。
-    error.value = cause instanceof RequestError && cause.code === 'ACCOUNT_DISABLED'
-      ? '账号已停用'
-      : message(cause)
+    error.value = message(cause)
   } finally { busy.value = false }
 }
 
