@@ -266,7 +266,7 @@ onMounted(() => void load())
       <ElTableColumn label="注册时间" min-width="140">
         <template #default="{ row }">{{ dateLabel(row.createdAt) }}</template>
       </ElTableColumn>
-      <ElTableColumn label="操作" min-width="240" fixed="right">
+      <ElTableColumn label="操作" min-width="240">
         <template #default="{ row }">
           <ElButton link type="primary" @click="modalError = ''; editDraft = { id: row.id, account: row.account, displayName: row.displayName, classIds: [...(row.classIds || [])] }">编辑</ElButton>
           <ElButton link :type="row.enabled ? 'warning' : 'primary'" @click="askToggle(row)">{{ row.enabled ? '停用' : '恢复' }}</ElButton>

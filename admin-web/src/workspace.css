@@ -147,7 +147,7 @@ a.quick-card:hover { border-color: #bbcef0; transform: translateY(-2px); box-sha
 .motion-icon.cyan { background: #e4f8f5; color: #087d79 }
 .motion-icon.amber { background: #fff1e0; color: #97521b }
 .motion-icon.violet { background: #efedfd; color: #6551bd }
-.home-bottom,.split-layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: start }
+.home-bottom,.split-layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: stretch }
 .home-bottom { margin-top: 15px }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0 }
 .panel > .section-head:first-child { margin-bottom: 8px }
@@ -362,8 +362,10 @@ details p { margin-top: 10px }
 .admin-workspace { --el-color-primary: #1c5bc1 }
 .admin-metrics button.quick-card { color: inherit; text-align: left }
 .admin-metrics button.quick-card:hover { border-color: #8baee7; background: #f6faff }
-.admin-dashboard-grid { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 14px; align-items: start }
-.dashboard-trend { min-width: 0; position: relative }
+/* 数据概览：左侧活动趋势与右侧材料分布同行等高（采用学生端同一对齐策略：stretch） */
+.admin-dashboard-grid { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 14px; align-items: stretch }
+.dashboard-trend { min-width: 0; position: relative; display: flex; flex-direction: column }
+.dashboard-trend .activity-panel { flex: 1 }
 .inline-field { display: flex; flex-wrap: wrap; align-items: center; width: fit-content; margin: 0 0 10px; color: var(--muted) }
 .inline-field select { width: auto; min-width: 118px; padding: 7px 9px }
 .course-distribution {

@@ -150,7 +150,7 @@ watch(()=>props.view,()=>{notice.value='';void load()},{immediate:true})
 </template>
 
 <style scoped>
-.governance-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,2fr);gap:14px;align-items:start}
+.governance-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,2fr);gap:14px;align-items:stretch}
 .governance-row{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .governance-row p{margin:7px 0}
 .setting-row{display:flex;gap:8px;align-items:center;padding:6px 0}

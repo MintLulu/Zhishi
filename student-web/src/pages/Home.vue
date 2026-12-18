@@ -8,6 +8,7 @@ import type { LearningActivity, Material, Recitation, Review, Stats } from '../t
 import LearningTrend from '../components/LearningTrend.vue'
 import Dialog from '../components/Dialog.vue'
 import { applyPreferences, preferences, type CourseItem, type Preferences, type Plan } from '../workspace'
+import { loadNotices, markNoticeRead, unreadNotices } from '../notices'
 const loadGeneration = createRequestGeneration()
 const stats = ref<Stats>()
 const activity=ref<LearningActivity>()
@@ -18,8 +19,6 @@ const loading=ref(true)
 const error = ref('')
 const schedule=ref<Plan>()
 const courses=ref<CourseItem[]>([])
-type Notice={id:string;title:string;body:string|null;postId:string|null;read:boolean}
-const notices=ref<Notice[]>([])
 const openTasks=computed(()=>schedule.value?.tasks.filter(task=>!task.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'))||[])
 const todayTasks=computed(()=>openTasks.value.slice(0,2))
 const todayReviews=computed(()=>activity.value?.days.at(-1)?.reviews)
@@ -47,17 +46,17 @@ async function load() {
     api<Recitation[]>('/recitations?classId=' + encodeURIComponent(session.classId)).then(value=>draft.value=value.find(item=>item.state==='DRAFT'||item.state==='ASSESS')),
     api<Plan>('/learning-plan').then(value=>schedule.value=value),
     api<CourseItem[]>('/library/courses').then(value=>courses.value=value),
-    session.classId && api<Notice[]>('/notices').then(value=>notices.value=value).catch(()=>{}),
   ])
+  void loadNotices()
   if (!loadGeneration.isCurrent(generation)) return
-  const labels = ['学习概览', '材料', '学习活动', '复习任务', '复述草稿', '学习计划', '课程', '班级消息']
+  const labels = ['学习概览', '材料', '学习活动', '复习任务', '复述草稿', '学习计划', '课程']
   const failed = results.flatMap((result, index) => result.status === 'rejected' ? [labels[index]] : [])
   if (failed.length) error.value = `部分内容加载失败：${failed.join('、')}。点击重试可再次读取。`
   loading.value=false
 }
 async function acknowledge(id:string) {
-  try{await api('/notices/'+id+'/read','PUT');notices.value=notices.value.map(item=>item.id===id?{...item,read:true}:item)}
-  catch(e){error.value=message(e)}
+  try { await markNoticeRead(id) }
+  catch(e) { error.value = message(e) }
 }
 onMounted(load)
 // 手机端底部导航只保留四项，学习计划/自习专注/复习中心/学习圈子/学习报告从首页进入；桌面端侧边栏已有全部入口，首页不显示该区块。
@@ -148,10 +147,10 @@ async function saveGoal() {
     </div>
   </section>
   <LearningTrend v-if="activity" class="home-section" :activity="activity" />
-  <section class="home-bottom class-news-row"><div class="panel class-news-panel"><div class="section-head"><h2>班级消息</h2><span v-if="notices.length" class="pill">{{ notices.length }} 条</span></div>
+  <section class="home-bottom class-news-row"><div class="panel class-news-panel"><div class="section-head"><h2>班级消息</h2><span v-if="unreadNotices.length" class="pill">{{ unreadNotices.length }} 条未读</span></div>
     <div class="class-news-body">
-      <p v-if="!notices.length" class="muted">暂无消息。</p>
-      <article v-for="item in notices.slice(0,3)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button v-if="!item.read" class="link" @click="acknowledge(item.id)">标为已读</button></article>
+      <p v-if="!unreadNotices.length" class="muted">暂无未读消息。</p>
+      <article v-for="item in unreadNotices.slice(0,3)" :key="item.id" class="progress-row"><div><strong>{{ item.title }}</strong><p v-if="item.body" class="muted pre">{{ item.body }}</p><a v-if="item.postId" :href="'#circle?post='+item.postId" class="link">查看讨论</a></div><button class="link" @click="acknowledge(item.id)">标为已读</button></article>
     </div>
   </div></section>
   <Dialog v-if="goal" title="设置每日目标" @close="goal=false">
@@ -201,6 +200,8 @@ a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
   .home-fixed-panel { height: auto; display: block; }
   .home-panel-body { overflow: visible; }
   .class-news-panel .class-news-body { max-height: none; overflow: visible; }
+  /* 手机端（含 App）：班级消息收敛到顶栏气泡入口，首页不再重复展示该卡片 */
+  .class-news-row { display: none; }
   .goal-hint { margin-top: 0; }
 }
 @media (max-width: 480px) {

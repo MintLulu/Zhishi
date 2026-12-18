@@ -490,17 +490,19 @@ button { font: inherit; cursor: pointer; }
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px 12px;
+    gap: 6px 12px;
     padding: 8px 12px 6px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .sidebar-brand { min-width: 0; padding: 0 4px; border-bottom: 0; }
+  /* 第一行：品牌居左 + 头像固定在右上角；班级上下文的返回按钮/班级名放第二行；导航整行放第三行 */
+  .sidebar-brand { grid-row: 1; grid-column: 1; min-width: 0; padding: 0 4px; border-bottom: 0; }
   .sidebar-brand small, .sidebar-section-title { display: none; }
-  .sidebar-back, .sidebar-context-chip { width: auto; margin: 0; }
-  .sidebar-back { padding: 8px 10px; }
-  .sidebar-context-chip { min-width: 0; max-width: min(42vw, 280px); overflow: hidden; }
+  .sidebar-footer { grid-row: 1; grid-column: 2; justify-self: end; align-self: center; margin: 0; padding: 0; border-top: 0; }
+  .sidebar-back { grid-row: 2; grid-column: 1; justify-self: start; width: auto; margin: 0; padding: 8px 10px; }
+  .sidebar-context-chip { grid-row: 2; grid-column: 2; justify-self: end; width: auto; min-width: 0; max-width: min(42vw, 280px); margin: 0; overflow: hidden; }
   .sidebar-nav {
+    grid-row: 3;
     grid-column: 1 / -1;
     flex: none;
     flex-direction: row;
@@ -512,9 +514,9 @@ button { font: inherit; cursor: pointer; }
     scrollbar-width: thin;
   }
   .sidebar-nav button { width: auto; flex: 0 0 auto; min-height: 42px; padding: 9px 12px; white-space: nowrap; }
-  .sidebar-footer { margin: 0; padding: 0; border-top: 0; }
   .avatar-meta { display: none; }
   .avatar-trigger { min-height: 40px; padding: 2px; }
+  .avatar-popover { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; min-width: 176px; }
   .admin-stage { min-width: 0; }
 }
 @media (max-width: 600px) {
