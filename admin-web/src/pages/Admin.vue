@@ -726,7 +726,7 @@ async function saveMaterial() {
       : draft.value.courseName
         ? { courseName: draft.value.courseName }
         : current ? {} : { courseName: '未分类' }
-    await api(path, 'POST', {
+    const saved = await api<Material>(path, 'POST', {
       ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
       ...course,
       title: draft.value.title, content: draft.value.content,
@@ -734,7 +734,9 @@ async function saveMaterial() {
       points,
     })
     editing.value = undefined
-    flash('材料版本已保存')
+    flash(saved.parseStatus === 'PROCESSING_FAILED'
+      ? '正文已保存，知识点提取失败。请点击“维护知识点”手动补充。'
+      : saved.parseStatus === 'AWAITING_CONFIRMATION' ? '正文已保存，请核对并确认知识点。' : '材料版本已保存')
     await load()
   })
 }
@@ -1019,7 +1021,7 @@ onMounted(() => {
               <ElTableColumn label="状态" min-width="135">
                 <template #default="{ row }">
                   <ElTag :type="row.archived ? 'info' : 'success'">{{ row.archived ? '已归档' : '开放' }}</ElTag>
-                  <ElTag v-if="needsPoints(row)" type="warning" style="margin-left: 4px">{{ row.parseStatus === 'AWAITING_CONFIRMATION' ? '待确认知识点' : '待补知识点' }}</ElTag>
+                  <ElTag v-if="needsPoints(row)" type="warning" style="margin-left: 4px">{{ row.parseStatus === 'PROCESSING_FAILED' ? '知识点提取失败，请手动补充' : row.parseStatus === 'AWAITING_CONFIRMATION' ? '待确认知识点' : '待补知识点' }}</ElTag>
                 </template>
               </ElTableColumn>
               <ElTableColumn label="操作" min-width="260" fixed="right">

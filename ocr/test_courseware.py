@@ -109,6 +109,30 @@ class Readers(unittest.TestCase):
         for i in [1, 3]:
             self.assertIn("Computer", blocks[i]["text"])
 
+    def test_long_pdf_and_error_codes(self):
+        def pages(count, password=None):
+            stream = io.BytesIO()
+            doc = Canvas(stream, encrypt=password)
+            for i in range(count):
+                doc.drawString(50, 600, f"Lesson {i}")
+                doc.showPage()
+            doc.save()
+            return stream.getvalue()
+
+        data = pages(161)
+        first = read("pdf", data)
+        self.assertEqual(first["nextOffset"], 160)
+        last = read("pdf", data, offset=160)
+        self.assertIsNone(last["nextOffset"])
+        self.assertEqual([b["text"] for b in first["blocks"] + last["blocks"]],
+                         [f"Lesson {i}" for i in range(161)])
+        with self.assertRaisesRegex(ValueError, "PDF_PAGE_LIMIT"):
+            read("pdf", pages(501))
+        with self.assertRaisesRegex(ValueError, "FILE_ENCRYPTED"):
+            read("pdf", pages(1, "secret"))
+        with self.assertRaisesRegex(ValueError, "CONTENT_EMPTY"):
+            read("txt", b"   ")
+
     def test_images(self):
         with Image.open(LESSON) as page:
             for ext in sorted(IMAGES):

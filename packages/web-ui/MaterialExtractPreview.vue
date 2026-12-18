@@ -90,6 +90,10 @@ async function run() {
     if (request !== generation) return
     blocks.value = runner.blocks
     warnings.value = runner.warnings
+    if (!hasBlocks.value) {
+      error.value = '未提取到正文，请检查文件内容或换用更清晰的扫描件。'
+      return
+    }
     applied.value = false
     if (!title.value.trim()) title.value = deriveTitle(file, blocks.value)
     emit('source', file.name.slice(0, 120))
@@ -114,6 +118,7 @@ async function run() {
 
 function retry() {
   if (parsing.value || !fileRef) return
+  if (runner?.done) runner = undefined
   void run()
 }
 
@@ -194,6 +199,9 @@ onBeforeUnmount(() => {
 
     <p v-if="parsing" class="muted" role="status">正在解析课件，请稍候（可随时取消或重新选择文件）…</p>
 
+    <p v-if="!parsing && hasBlocks && (warnings.length || blocks.some(block => block.reviewLines?.length))" class="hint" role="status">
+      已提取正文，部分内容需要人工校对。请检查下方标注和提示，应用后可在正文中修改。
+    </p>
     <div v-if="previewBlocks.length" class="preview-list">
       <article v-for="(block, index) in previewBlocks" :key="index" class="block">
         <div class="block-head">

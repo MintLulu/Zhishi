@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from courseware_formats import IMAGES, MB, parts
+from courseware_formats import IMAGES, MB, ExtractionError, ExtractionLimit, parts
 
 MODES = {"AUTO", "HANDWRITING", "BOARD"}
 
@@ -22,7 +22,7 @@ def prepare(source, mode, ext=None):
             if ext in IMAGES and img.format != expected:
                 raise ValueError("Image extension mismatch")
             if img.width * img.height > 12_000_000 or min(img.size) < 8:
-                raise ValueError("Image dimensions")
+                raise ExtractionLimit()
             page = ImageOps.exif_transpose(img)
             page.thumbnail((2000, 2000))
             rgba = page.convert("RGBA")
@@ -89,6 +89,7 @@ def segments(items):
 def extract(ext, data, mode, offset, recognize):
     budget = dict(size=25*MB, reads=32*MB, entries=500, files=20)
     notes, blocks = set(), []
+    unreadable = False
     deadline = monotonic() + 13
     size = scans = 0
     resume = None
@@ -115,13 +116,24 @@ def extract(ext, data, mode, offset, recognize):
                 if text:
                     kind = "VISION"
                 else:
-                    result = recognize(pixels, mode != 'AUTO')
+                    try:
+                        result = recognize(pixels, mode != 'AUTO')
+                    except Exception as exc:
+                        if getattr(exc, "status_code", None) != 422:
+                            raise RuntimeError("OCR unavailable") from exc
+                        unreadable = True
+                        notes.add(label + " 未识别出可用文字，请校对或换图")
+                        continue
                     text, review, confidence = result["text"], result["reviewLines"], result["confidence"]
                 if mode != "AUTO":
                     notes.add("手写或板书识别结果请逐行核对，尤其是公式与专有名词")
                     review = list(range(1, len(text.splitlines())+1))
-            except Exception:
-                notes.add(label + " 未识别出可用文字，请校对或换图")
+            except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                if ext in IMAGES:
+                    if isinstance(exc, (ExtractionLimit, Image.DecompressionBombError)):
+                        raise ExtractionLimit() from exc
+                    raise ExtractionError("FILE_INVALID") from exc
+                notes.add(label + " 配图无法读取，请人工校对")
                 continue
         if image is not None:
             text = text.strip().replace("\r\n", "\n").replace("\r", "\n")
@@ -138,9 +150,9 @@ def extract(ext, data, mode, offset, recognize):
             blocks.append(dict(source=label, kind=kind, text=text, continuation=continuation,
                                reviewLines=review, confidence=confidence))
     if resume == offset:
-        raise ValueError('No progress')
+        raise ExtractionLimit()
     if not blocks and resume is None and not (offset and notes):
-        raise ValueError("No text")
+        raise ExtractionError("OCR_EMPTY" if unreadable else "CONTENT_EMPTY")
     if ext == "gif":
         notes.add("动图仅读取首帧")
     return dict(blocks=blocks, warnings=sorted(notes), nextOffset=resume)

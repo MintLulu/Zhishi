@@ -654,12 +654,12 @@ paths:
                             confidence: {type: number, nullable: true}
                       warnings: {type: array, items: {type: string}}
                       nextOffset: {type: integer, nullable: true}
-        '400': {description: 空文件、无效模式或偏移量}
+        '400': {description: 无效模式或偏移量}
         '401': {description: 未登录}
         '403': {description: 无当前班级权限或需修改密码}
         '413': {description: 文件过大}
         '415': {description: 不支持该扩展名}
-        '422': {description: 无有效内容或文件损坏、加密、超限}
+        '422': {description: CONTENT_EMPTY、OCR_EMPTY、FILE_INVALID、FILE_ENCRYPTED、PDF_PAGE_LIMIT（超过 500 页）或 EXTRACT_LIMIT}
         '429': {description: 服务繁忙，稍后重试}
         '503': {description: 服务不可用或超时}
   /materials/ocr:
