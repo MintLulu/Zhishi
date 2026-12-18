@@ -315,7 +315,14 @@ export function createClient(state: State, storageKey: string, baseUrl = '') {
       if (generation !== sessionGeneration) throw new RequestError(401, '登录状态已变更', 'UNAUTHENTICATED')
       response = await sendBatch()
     }
-    if (!response.ok) throw await responseError(response)
+    if (!response.ok) {
+      const error = await responseError(response)
+      if (!error.code && response.status === 413) throw new RequestError(413, '文件过大，请拆分或压缩后上传', 'UPLOAD_TOO_LARGE')
+      if (!error.code && response.status >= 502 && response.status <= 504) {
+        throw new RequestError(response.status, '解析服务暂不可用，请稍后重试', 'OCR_UNAVAILABLE')
+      }
+      throw error
+    }
     return decode<ExtractBatch>(response)
   }
 

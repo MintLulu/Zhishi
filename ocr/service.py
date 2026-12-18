@@ -1,4 +1,6 @@
 """Internal, single-worker Chinese/English OCR. No uploads or transcripts on disk."""
+import csv
+import zipfile
 import io
 import os
 import secrets
@@ -11,7 +13,7 @@ from PIL import Image, ImageOps
 from rapidocr_onnxruntime import RapidOCR
 from starlette.concurrency import run_in_threadpool
 
-from courseware_formats import DOCS, IMAGES, MB
+from courseware_formats import DOCS, IMAGES, MB, ExtractionError, ET, pdf, xlrd
 from courseware import MODES, extract
 
 TOKEN = os.environ["OCR_TOKEN"].encode()
@@ -134,7 +136,12 @@ async def parse_courseware(request: Request, ext: str, mode: str = "AUTO", offse
             data.extend(chunk)
         try:
             return await run_in_threadpool(extract, ext, bytes(data), mode, offset, courseware_ocr)
+        except ExtractionError as exc:
+            raise HTTPException(422, detail=str(exc)) from None
+        except (ValueError, KeyError, OSError, csv.Error, zipfile.BadZipFile, ET.ParseError,
+                pdf.PdfiumError, xlrd.biffh.XLRDError, Image.DecompressionBombError):
+            raise HTTPException(422, detail="FILE_INVALID") from None
         except Exception:
-            raise HTTPException(422) from None
+            raise HTTPException(503, detail="OCR_UNAVAILABLE") from None
     finally:
         slot.release()

@@ -32,8 +32,9 @@ public class MaterialOcr {
         String ext=dot<0 ? "" : filename.substring(dot+1).toLowerCase(Locale.ROOT);
         if(!DOCUMENTS.contains(ext) && !IMAGES.contains(ext))
             throw new ApiProblem(415,"FORMAT_UNSUPPORTED","不支持该文件格式，请检查文件扩展名");
-        if(file.isEmpty() || offset<0 || offset>500000 || !Set.of("AUTO","HANDWRITING","BOARD").contains(mode))
-            throw cn.zhishi.core.Api.bad("文件为空、模式或续读位置不合法");
+        if(file.isEmpty()) throw new ApiProblem(422,"CONTENT_EMPTY","文件为空，请选择有正文的文件");
+        if(offset<0 || offset>500000 || !Set.of("AUTO","HANDWRITING","BOARD").contains(mode))
+            throw cn.zhishi.core.Api.bad("解析模式或续读位置不合法");
         int limit=PLAIN.contains(ext) ? 1 : IMAGES.contains(ext) ? 5 : 20;
         if(file.getSize()>limit*1024L*1024)
             throw new ApiProblem(413,"UPLOAD_TOO_LARGE","文件不能超过 "+limit+" MiB");
