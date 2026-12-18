@@ -290,7 +290,7 @@ onMounted(() => run(async () => {
 </template>
 
 <style scoped>
-.exam-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.exam-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: stretch; }
 @media (max-width: 900px) { .exam-layout { grid-template-columns: 1fr; } }
 .exam-chat { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 2px; margin-bottom: 12px; }
 .bubble { max-width: 86%; padding: 8px 12px; border-radius: 12px; background: var(--surface-2, #f3f5f9); }

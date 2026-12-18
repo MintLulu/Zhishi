@@ -160,7 +160,7 @@ input:focus, textarea:focus, select:focus {
 .goal-panel progress, .distribution progress { width: 100%; height: 8px; accent-color: var(--accent); grid-column: 1/-1; }
 .distribution { margin: 12px 0; }
 .distribution .section-head { margin-bottom: 5px; }
-.planner-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr); gap: 17px; align-items: start; }
+.planner-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr); gap: 17px; align-items: stretch; }
 .planner-aside { display: grid; gap: 12px; }
 .plan-task { border: 1px solid var(--line); border-radius: 12px; padding: 13px; margin-top: 9px; }
 .plan-task.highlight { border-color: var(--accent); background: var(--soft); }

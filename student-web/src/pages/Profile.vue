@@ -221,7 +221,7 @@ async function revoke() {
 <style scoped>
 .settings-view { display: grid; gap: 22px; max-width: 1080px; margin-inline: auto; }
 .back { justify-self: start; margin-bottom: 12px; }
-.account-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: start; }
+.account-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: stretch; }
 .account-card { min-width: 0; margin: 0; }
 .account-card > .muted { margin-top: 8px; }
 .settings-block { display: block; }

@@ -355,7 +355,7 @@ onMounted(()=>{
 </template>
 
 <style scoped>
-.library-layout { display:grid; grid-template-columns:minmax(200px,27%) minmax(0,1fr); gap:1rem; align-items:start }
+.library-layout { display:grid; grid-template-columns:minmax(200px,27%) minmax(0,1fr); gap:1rem; align-items:stretch }
 .course-nav .material-row { margin:.35rem 0 }
 .course-nav strong,.chapter-picker button,.resource-title { overflow-wrap:anywhere }
 .course-head,.chapter-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem }
