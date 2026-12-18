@@ -106,6 +106,7 @@ for (const width of [1280, 390]) for (const theme of ['light', 'dark']) {
       else if (path === '/settings') data = {theme:theme.toUpperCase(),fontSize:'NORMAL',avatar:'INITIAL',focusGoal:25,reviewGoal:3,reminders:true}
       else if (path === '/materials') data = {items:[material],page:1,size:100,total:1}
       else if (path === '/recitations') data = []
+      else if (path === '/notices') data = []
       else if (path === `/material-versions/${material.versionId}/my-keywords`) data = {terms:['缓存']}
       else {
         unexpected.push(route.request().method() + ' ' + path)
