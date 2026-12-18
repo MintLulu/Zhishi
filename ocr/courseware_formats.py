@@ -242,20 +242,41 @@ def pdf_parts(data, notes):
                     yield label, None, lambda p=page, s=scale: render(p, s)
                 else:
                     objects = page.get_objects(filter=[pdf.raw.FPDF_PAGEOBJ_IMAGE])
+                    boxes = []
+                    rotated = False
                     for ordinal, obj in enumerate(islice(objects, 33)):
                         if ordinal == 32:
                             notes.add(label + " 配图数量过多，仅检查前 32 项")
                             break
                         if page.get_rotation():
                             yield label+" · 图文", None, lambda p=page, s=scale: render(p, s)
+                            rotated = True
                             break
                         x, y, right, top = obj.get_bounds()
                         x, y, right, top = max(x, 0), max(y, 0), min(w, right), min(h, top)
                         if min(right-x, top-y) < 10:
                             continue
-                        crop = (x, y, w-right, h-top)
-                        zoom = min(3, 1800/max(w, h))
-                        yield label+" · 配图", None, lambda p=page, s=zoom, c=crop: render(p, s, c)
+                        boxes.append((x, y, right, top))
+                    if not rotated and boxes:
+                        # Skip smaller boxes already contained inside a larger composited crop.
+                        selected = []
+                        for box in sorted(boxes, key=lambda b: (b[2]-b[0])*(b[3]-b[1]), reverse=True):
+                            area = (box[2]-box[0]) * (box[3]-box[1])
+                            covered = False
+                            for outer in selected:
+                                iw = max(0, min(box[2], outer[2]) - max(box[0], outer[0]))
+                                ih = max(0, min(box[3], outer[3]) - max(box[1], outer[1]))
+                                if iw * ih >= 0.90 * area:
+                                    covered = True
+                                    break
+                            if not covered:
+                                selected.append(box)
+                        selected.sort(key=lambda b: (-b[3], b[0]))
+                        for x, y, right, top in selected:
+                            bw, bh = right - x, top - y
+                            crop = (x, y, w-right, h-top)
+                            zoom = min(4.0, 2000/max(bw, bh), (2_400_000/(bw*bh))**0.5)
+                            yield label+" · 配图", None, lambda p=page, s=zoom, c=crop: render(p, s, c)
             finally:
                 page.close()
     finally:
