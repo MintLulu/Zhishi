@@ -93,8 +93,13 @@ def extract(ext, data, mode, offset, recognize):
     deadline = monotonic() + 13
     size = scans = 0
     resume = None
+    page_texts = {}
     items = segments(parts(ext, data, budget, notes))
     for index, (label, text, image, continuation) in enumerate(items):
+        if image is None and text:
+            compact = "".join(text.split())
+            if compact:
+                page_texts[label] = page_texts.get(label, "") + compact
         if index < offset:
             continue
         if scans >= 3 or monotonic() >= deadline or len(blocks) >= 160 or size >= 60_000:
@@ -125,6 +130,21 @@ def extract(ext, data, mode, offset, recognize):
                         notes.add(label + " 未识别出可用文字，请校对或换图")
                         continue
                     text, review, confidence = result["text"], result["reviewLines"], result["confidence"]
+                    if ext == "pdf" and label.endswith(" · 配图"):
+                        base_text = page_texts.get(label[:-5], "")
+                        if base_text:
+                            kept_lines, kept_review = [], []
+                            review_set = set(review)
+                            for line_no, ln in enumerate(text.splitlines(), 1):
+                                compact = "".join(ln.split())
+                                if len(compact) >= 4 and compact in base_text:
+                                    continue
+                                kept_lines.append(ln)
+                                if line_no in review_set:
+                                    kept_review.append(len(kept_lines))
+                            if not kept_lines:
+                                continue
+                            text, review = "\n".join(kept_lines), kept_review
                 if mode != "AUTO":
                     notes.add("手写或板书识别结果请逐行核对，尤其是公式与专有名词")
                     review = list(range(1, len(text.splitlines())+1))

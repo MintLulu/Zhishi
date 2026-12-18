@@ -220,6 +220,29 @@ class Readers(unittest.TestCase):
         self.assertEqual(3, result["nextOffset"])
         self.assertEqual("Lesson", read("zip", data, offset=3)["blocks"][0]["text"])
 
+    def test_sort_merge_and_noise_filter(self):
+        from service import filter_courseware_rows, format_result, sort_and_merge_rows
+        def box(x0, y0, x1, y1):
+            return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        # Same-line table cells should merge left-to-right with spacing; stacked lines stay separate.
+        rows = [
+            (box(200, 10, 280, 30), "业务规则", 0.96),
+            (box(10, 12, 70, 30), "需求", 0.98),
+            (box(10, 32, 120, 50), "SHENZHEN", 0.95),
+            (box(10, 100, 40, 120), "u", 0.25),
+            (box(50, 100, 90, 120), "   ", 0.0),
+        ]
+        filtered = filter_courseware_rows(rows, handwritten=False)
+        merged = sort_and_merge_rows(filtered)
+        result = format_result(merged)
+        self.assertEqual("需求  业务规则\nSHENZHEN", result["text"])
+        self.assertEqual(0.95, result["confidence"])
+        self.assertEqual([], result["reviewLines"])
+        # Pure illustration noise (only <=2-char low-confidence fragments) should be dropped.
+        self.assertEqual([], filter_courseware_rows([(box(0, 0, 20, 20), "门", 0.77)], handwritten=False))
+        # Single high-confidence label is preserved.
+        self.assertEqual(1, len(filter_courseware_rows([(box(0, 0, 20, 20), "是", 0.95)], handwritten=False)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
