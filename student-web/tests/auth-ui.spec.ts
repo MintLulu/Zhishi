@@ -10,13 +10,13 @@ test('登录页移除顶部双按钮，底部单入口切换注册与登录', as
   await expect(page.getByRole('heading', {name:'登录学习空间'})).toBeVisible()
 })
 
-test('停用账号且密码正确时提示账号已停用', async ({ page }) => {
+test('停用账号统一提示账号或密码错误，不单独暴露停用状态', async ({ page }) => {
   await page.route('**/api/v1/auth/login', route => route.fulfill({
     status: 401,
     contentType: 'application/json',
     body: JSON.stringify({
-      code: 'ACCOUNT_DISABLED',
-      message: '账号已停用，无法登录',
+      code: 'INVALID_CREDENTIALS',
+      message: '账号或密码错误',
       data: null,
     }),
   }))
@@ -24,5 +24,5 @@ test('停用账号且密码正确时提示账号已停用', async ({ page }) => 
   await page.locator('input[name=account]').fill('disabled_user')
   await page.locator('input[name=password]').fill('Whatever123!')
   await page.locator('.auth-button').click()
-  await expect(page.getByRole('alert')).toHaveText('账号已停用')
+  await expect(page.getByRole('alert')).toHaveText('账号或密码错误')
 })

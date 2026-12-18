@@ -40,7 +40,6 @@ const classIndependentPaths = new Set([
 ])
 const errorLabels: Record<string, string> = {
   INVALID_CREDENTIALS: '账号或密码错误',
-  ACCOUNT_DISABLED: '账号或密码错误',
   TOO_MANY_REQUESTS: '尝试次数过多，请稍后再试',
   MISSING_CLASS_ID: '请选择班级后再操作',
   WRONG_OLD_PASSWORD: '原密码错误，请重新输入',

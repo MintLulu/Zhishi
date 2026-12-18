@@ -8,7 +8,6 @@ import static cn.zhishi.common.ApiSupport.unauthenticated;
  */
 public final class LoginRules {
     public static final String WRONG = "账号或密码错误";
-    public static final String DISABLED = "账号已停用，无法登录";
 
     private LoginRules() {}
 
