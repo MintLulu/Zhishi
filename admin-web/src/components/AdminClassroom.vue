@@ -248,7 +248,7 @@ onMounted(load)
 
 <style scoped>
 .classroom-stack { display: grid; gap: 16px; }
-.classroom-layout { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 14px; align-items: start; }
+.classroom-layout { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 14px; align-items: stretch; }
 .wrap-head { flex-wrap: wrap; gap: 8px; }
 .wrap-head h2 { white-space: nowrap; }
 .class-id-line { margin: 8px 0 12px; font-size: 12.5px; word-break: break-all; }

@@ -171,7 +171,7 @@ onMounted(() => void load())
       <ElTableColumn label="注册时间" min-width="135">
         <template #default="{ row }">{{ row.createdAt ? dateLabel(row.createdAt) : '—' }}</template>
       </ElTableColumn>
-      <ElTableColumn label="操作" min-width="165" fixed="right">
+      <ElTableColumn label="操作" min-width="165">
         <template #default="{ row }">
           <template v-if="isManager && row.role === 'STUDENT' && !currentClassDisabled">
             <ElButton v-if="canToggleStudent" link :type="row.status === 'ACTIVE' ? 'danger' : 'primary'" @click="askToggleStudent(row)">{{ row.status === 'ACTIVE' ? '停用' : '恢复' }}</ElButton>

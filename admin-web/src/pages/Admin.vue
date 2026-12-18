@@ -1024,7 +1024,7 @@ onMounted(() => {
                   <ElTag v-if="needsPoints(row)" type="warning" style="margin-left: 4px">{{ row.parseStatus === 'PROCESSING_FAILED' ? '知识点提取失败，请手动补充' : row.parseStatus === 'AWAITING_CONFIRMATION' ? '待确认知识点' : '待补知识点' }}</ElTag>
                 </template>
               </ElTableColumn>
-              <ElTableColumn label="操作" min-width="260" fixed="right">
+              <ElTableColumn label="操作" min-width="260">
                 <template #default="{ row }">
                   <ElButton v-if="!currentClassDisabled" type="primary" link @click="edit(row)">编辑</ElButton>
                   <ElButton v-if="!currentClassDisabled" type="primary" link @click="openPoints(row)">维护知识点</ElButton>
