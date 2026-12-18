@@ -215,11 +215,33 @@ details p { margin-top: 10px }
 .upload-label { display: inline-flex; align-items: center; flex-wrap: wrap; color: #2459bc; padding: 10px 0 }
 .upload-label input { flex: 1 1 160px }
 .comment { border-top: 1px solid var(--line); padding: 10px 0; font-size: 13px }
+.post-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
+.post-detail-head > div { display: grid; gap: 3px }
+.post-detail-head small,.post-detail-meta { color: var(--muted); font-size: 12px }
+.post-detail-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0 }
+.post-detail-social { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+.post-detail-boundary { padding: 8px 0; font-size: 12px }
+.post-comment-form { display: grid; gap: 8px; padding: 13px 0; border-bottom: 1px solid var(--line) }
+.post-comment-form label { font-weight: 700; font-size: 13px }
+.post-comment-form textarea { width: 100%; resize: vertical }
+.post-comment-form .primary { justify-self: start }
+.post-detail-copy { max-height: 260px; overflow: auto; margin: 14px 0 }
+.post-result-card { display: grid; gap: 5px; padding: 12px 14px; margin: 10px 0; border: 1px solid #b9dfe5; border-left: 4px solid #0d9488; border-radius: 10px; background: #f0fbfa }
+.post-result-card small { color: #26736e; font-size: 12px }
+.post-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 }
+.post-detail-images { max-width: 100%; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); }
+.post-detail-images .media-button { width: 100%; }
+.post-detail-images .media-button img,.post-detail-images > img { height: 150px; object-fit: cover; }
+.post-image-viewer { display: grid; place-items: center; min-height: 180px; background: #f4f8fb; border-radius: 10px; padding: 8px }
+.post-image-viewer img { max-height: min(68vh,620px); width: auto; object-fit: contain; }
 .metric-grid { margin-bottom: 14px }
 .metric-grid .quick-card strong { font-size: 25px }
 .metric-grid .quick-card > svg { color: #3370da }
 .admin-metrics { grid-template-columns: repeat(5,minmax(0,1fr)) }
 .table-panel { overflow: hidden }
+.circle-feed { display: grid; gap: 12px }
+.circle-feed .post-card { margin: 0; background: var(--surface) }
+.circle-empty { padding: 36px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 12px }
 .el-table .cell { overflow-wrap: anywhere }
 .mobile-only { display: none }
 .loading-screen { min-height: 100dvh; display: flex; align-items: center; justify-content: center; gap: 10px; color: #365884 }

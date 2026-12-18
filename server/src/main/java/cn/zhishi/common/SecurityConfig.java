@@ -59,6 +59,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("TEACHER","ADMIN")
                 .requestMatchers(HttpMethod.DELETE,"/api/v1/settings/sessions").authenticated()
                 .requestMatchers(HttpMethod.POST,"/api/v1/images").hasRole("STUDENT")
+                // 教师/管理员在工作台可参与公开成果的点赞与评论；发布成果仍仅限学生
+                .requestMatchers(HttpMethod.PUT,"/api/v1/posts/*/likes").hasAnyRole("STUDENT","TEACHER","ADMIN")
+                .requestMatchers(HttpMethod.POST,"/api/v1/posts/*/comments").hasAnyRole("STUDENT","TEACHER","ADMIN")
                 .requestMatchers("/api/v1/recitations","/api/v1/recitations/**","/api/v1/weak-points","/api/v1/studies","/api/v1/studies/**",
                     "/api/v1/posts/**","/api/v1/library/**","/api/v1/learning-plan/**","/api/v1/reviews/**",
                     "/api/v1/overview/**","/api/v1/ai/**","/api/v1/notices/**","/api/v1/settings/**").hasRole("STUDENT")

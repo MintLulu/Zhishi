@@ -4,10 +4,10 @@ import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import {
   ArrowLeft, BarChart3, BookOpen, Building2, Download, ExternalLink, Flag,
-  FolderKanban, GraduationCap, Hash, KeyRound, LogOut, MessageSquare,
+  FolderKanban, GraduationCap, Hash, Heart, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, blob, currentClassDisabled, dateLabel, extractBatch, loadClasses, message, selectClass, session, type Page } from '../api/client'
+import { api, blob, currentClassDisabled, dateLabel, extractBatch, loadClasses, message, newId, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
@@ -16,6 +16,8 @@ import MarkdownView from '../components/MarkdownView.vue'
 import MaterialExtractPreview from '@zhishi/web-ui/MaterialExtractPreview.vue'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
+import CircleMonitor from '../components/CircleMonitor.vue'
+import AdminCirclePostCard from '../components/AdminCirclePostCard.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
@@ -139,6 +141,12 @@ const joinCodeDraft = ref<ClassRow | null>(null)
 const joinCodeInput = ref('')
 
 const courseFilter = ref('')
+const circleQuery = ref('')
+const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'|'PRIVATE'>('ALL')
+const shownPosts = computed(() => posts.value.filter(row =>
+  (!circleQuery.value || [row.author, row.text, row.course || '', row.resultCard || '', ...(row.tags || [])].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
+  (circleState.value === 'ALL' || (circleState.value === 'PRIVATE' ? row.visibility === 'PRIVATE' : row.state === circleState.value)),
+))
 const classFilter = ref('')
 const classStatus = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
 const shownClasses = computed(() => classRows.value.filter(row =>
@@ -201,6 +209,11 @@ const loadingPoints = ref(false)
 let pointsRequest = 0
 const draft = ref({ title: '', course: '', courseId: '', courseName: '', content: '', points: '', parseMode: 'MANUAL' })
 const post = ref<Post>()
+const postImageViewer = ref<string>()
+const postCommentDraft = ref('')
+const postInteractionBusy = ref(false)
+const postInteractionError = ref('')
+const pendingLikeIds = ref<string[]>([])
 const confirmation = ref<{ label: string; path: string; method: string; data?: object }>()
 const reason = ref('')
 
@@ -786,8 +799,35 @@ function archive(row: Material) {
   )
 }
 async function open(id: string) {
-  try { post.value = await api('/admin/posts/' + id) }
-  catch (e) { fault.value = message(e) }
+  try {
+    postInteractionError.value = ''
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + id)
+  } catch (e) { fault.value = message(e) }
+}
+async function likePost(row: Post) {
+  if (row.state !== 'VISIBLE' || row.visibility !== 'PUBLIC' || currentClassDisabled.value || pendingLikeIds.value.includes(row.id)) return
+  pendingLikeIds.value = [...pendingLikeIds.value, row.id]
+  try {
+    const result = await api<{liked:boolean;likeCount:number}>('/posts/' + row.id + '/likes', 'PUT', { enabled: !row.liked })
+    const patch = (item: Post) => item.id === row.id ? { ...item, liked: result.liked, likeCount: result.likeCount } : item
+    posts.value = posts.value.map(patch)
+    if (post.value?.id === row.id) post.value = patch(post.value)
+  } catch (e) { fault.value = message(e) }
+  finally { pendingLikeIds.value = pendingLikeIds.value.filter(id => id !== row.id) }
+}
+async function addAdminComment() {
+  const target = post.value
+  const text = postCommentDraft.value.trim()
+  if (!target || !text || target.state !== 'VISIBLE' || target.visibility !== 'PUBLIC' || currentClassDisabled.value || postInteractionBusy.value) return
+  postInteractionBusy.value = true;postInteractionError.value = ''
+  try {
+    await api('/posts/' + target.id + '/comments', 'POST', { id: newId(), text })
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + target.id)
+    posts.value = posts.value.map(row => row.id === target.id ? { ...row, commentCount: post.value?.commentCount ?? row.commentCount } : row)
+  } catch (e) { postInteractionError.value = message(e) }
+  finally { postInteractionBusy.value = false }
 }
 
 function enterClass(id: string) { selectClass(id) }
@@ -997,32 +1037,39 @@ onMounted(() => {
           <ClassRecords v-else-if="tab === 'progress'" view="progress" />
 
           <!-- ===== 班级空间：4. 学习圈子（为刘名芝预留独立模块容器） ===== -->
-          <section v-else-if="tab === 'circle'" class="panel table-panel" :data-circle-class-id="session.classId">
+          <section v-else-if="tab === 'circle'" class="circle-workspace" :data-circle-class-id="session.classId">
+            <CircleMonitor :key="session.classId" :class-id="session.classId" @open-reports="navigate('reports')" />
+            <div class="panel table-panel">
             <div class="section-head">
-              <h2>学习圈子内容管理</h2>
-              <span class="pill">共 {{ posts.length }} 条公开成果</span>
+              <div><h2>学习圈子内容管理</h2><p class="muted">查看成果详情、图片、评论和审核状态。</p></div>
+              <span class="pill">显示 {{ shownPosts.length }} / {{ posts.length }} 条</span>
             </div>
-            <ElTable :data="posts" empty-text="暂无可管理的学习圈子成果" stripe>
-              <ElTableColumn prop="author" label="发布者" min-width="115" />
-              <ElTableColumn prop="text" label="公开文案" min-width="220" show-overflow-tooltip />
-              <ElTableColumn prop="commentCount" label="评论" min-width="75" />
-              <ElTableColumn label="状态" min-width="95">
-                <template #default="{ row }">
-                  <ElTag :type="row.state === 'VISIBLE' ? 'success' : 'warning'">{{ row.state === 'VISIBLE' ? '可见' : '已下架' }}</ElTag>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="操作" min-width="140" fixed="right">
-                <template #default="{ row }">
-                  <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
-                  <ElButton v-if="row.state === 'HIDDEN'" link type="success" @click="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')">恢复公开</ElButton>
-                  <ElButton v-if="row.state === 'VISIBLE' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
-                </template>
-              </ElTableColumn>
-            </ElTable>
+            <div class="filters circle-admin-filters">
+              <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文、课程、卡片或标签" aria-label="搜索学习圈子成果" />
+              <select v-model="circleState" aria-label="筛选成果状态">
+                <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="PRIVATE">仅作者可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
+              </select>
+              <ElButton link type="primary" @click="circleQuery='';circleState='ALL'">清除筛选</ElButton>
+            </div>
+            <div v-if="shownPosts.length" class="circle-feed">
+              <AdminCirclePostCard
+                v-for="row in shownPosts"
+                :key="row.id"
+                :post="row"
+                :disabled="currentClassDisabled"
+                :pending="pendingLikeIds.includes(row.id)"
+                @open="open(row.id)"
+                @like="likePost(row)"
+                @hide="confirm('下架成果', '/admin/posts/' + row.id + '/hide')"
+                @restore="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')"
+              />
+            </div>
+            <p v-else class="empty circle-empty">暂无符合筛选条件的成果</p>
+            </div>
           </section>
 
           <!-- ===== 班级空间：5. 举报管理 ===== -->
-          <AdminSocial v-else-if="tab === 'reports'" view="reports" @open-post="open" />
+          <AdminSocial v-else-if="tab === 'reports'" :key="session.classId + ':reports'" view="reports" @open-post="open" />
 
           <!-- ===== 班级空间：6. 班级成员（合并原成员 + 用户管理） ===== -->
           <ClassMembers v-else-if="tab === 'members'" />
@@ -1254,19 +1301,44 @@ onMounted(() => {
     </article>
   </Dialog>
 
-  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined">
-    <p><strong>{{ post.author }}</strong> · {{ dateLabel(post.created) }} · {{ post.state === 'VISIBLE' ? '可见' : '已下架' }}</p>
-    <p class="pre">{{ post.text }}</p>
-    <div v-if="post.images.length" class="media-grid"><Media v-for="img in post.images" :key="img" :id="img" alt="成果配图" /></div>
+  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined; postImageViewer = undefined">
+    <div class="post-detail-head">
+      <div><strong>{{ post.author }}</strong><small>{{ dateLabel(post.created) }}</small></div>
+      <ElTag :type="post.state === 'VISIBLE' && post.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ post.state === 'HIDDEN' ? '已下架' : post.state === 'WITHDRAWN' ? '已撤回' : post.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
+    </div>
+    <div class="post-detail-meta"><span v-if="post.course">课程：{{ post.course }}</span><span>评论 {{ post.commentCount }}</span><span v-if="post.likeCount !== undefined">点赞 {{ post.likeCount }}</span></div>
+    <div v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC'" class="post-detail-social">
+      <button class="link" type="button" :aria-pressed="post.liked" :disabled="postInteractionBusy || currentClassDisabled" @click="likePost(post)"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked ? '已点赞' : '点赞' }} {{ post.likeCount ?? 0 }}</button>
+      <span class="muted">教师账号可以参与公开讨论，但不发布学习成果。</span>
+    </div>
+    <p v-else class="muted post-detail-boundary">私密、下架或撤回内容仅供监管查看，不开放点赞和评论。</p>
+    <div v-if="post.resultCard" class="post-result-card"><small>成果卡片</small><strong>{{ post.resultCard }}</strong></div>
+    <p class="pre post-detail-copy">{{ post.text }}</p>
+    <div v-if="post.tags?.length" class="post-tags"><ElTag v-for="tag in post.tags" :key="tag" effect="plain"># {{ tag }}</ElTag></div>
+    <div v-if="post.images.length" class="media-grid post-detail-images"><Media v-for="img in post.images" :key="img" :id="img" :interactive="true" @open="postImageViewer = img" /></div>
+    <p v-else class="muted">这条成果没有配图。</p>
+    <form v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC' && !currentClassDisabled" class="post-comment-form" @submit.prevent="addAdminComment">
+      <label for="admin-circle-comment">参与公开讨论</label>
+      <textarea id="admin-circle-comment" v-model.trim="postCommentDraft" maxlength="1000" rows="3" placeholder="以教师身份回复这条公开成果"></textarea>
+      <p v-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
+      <button class="primary" type="submit" :disabled="postInteractionBusy || !postCommentDraft">{{ postInteractionBusy ? '发送中…' : '发表评论' }}</button>
+    </form>
+    <p v-else-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
     <div v-if="post.comments?.length" class="comments-block">
-      <h3>评论（{{ post.comments.length }}）</h3>
+      <div class="section-head"><h3>评论与回复</h3><span class="pill">{{ post.comments.length }} 条</span></div>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">
-        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '可见' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '公开' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <p v-if="comment.replyAuthor" class="muted">回复 {{ comment.replyAuthor }}</p>
         <p class="pre">{{ comment.text }}</p>
         <button v-if="comment.state === 'VISIBLE'" class="link danger" @click="confirm('下架评论', '/admin/comments/' + comment.id + '/hide')">下架评论</button>
         <button v-else-if="comment.state === 'HIDDEN'" class="link" @click="confirm('恢复评论公开', '/admin/comments/' + comment.id + '/restore')">恢复公开</button>
       </article>
     </div>
+    <p v-else class="muted">这条成果还没有评论。</p>
+  </Dialog>
+
+  <Dialog v-if="postImageViewer" title="查看成果配图" @close="postImageViewer = undefined">
+    <div class="post-image-viewer"><Media :id="postImageViewer" /></div>
   </Dialog>
 
   <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation = undefined">

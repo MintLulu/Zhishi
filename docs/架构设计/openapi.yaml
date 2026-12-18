@@ -10385,6 +10385,32 @@ paths:
                   maxLength: 500
               required:
               - reason
+  /admin/posts/{id}/restore:
+    post:
+      tags: [Circle]
+      summary: 恢复被管理员下架的成果
+      operationId: postadmin_posts_id_restore
+      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员，班级仍需允许公开发布。
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      - {name: X-Request-Id, in: header, required: false, schema: {type: string, maxLength: 128}}
+      - {name: X-Class-Id, in: header, required: false, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: 已恢复公开}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /admin/comments/{id}/hide:
     post:
       tags:
@@ -10466,6 +10492,32 @@ paths:
                   maxLength: 500
               required:
               - reason
+  /admin/comments/{id}/restore:
+    post:
+      tags: [Circle]
+      summary: 恢复被管理员下架的评论
+      operationId: postadmin_comments_id_restore
+      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员，班级仍需允许公开发布。
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      - {name: X-Request-Id, in: header, required: false, schema: {type: string, maxLength: 128}}
+      - {name: X-Class-Id, in: header, required: false, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: 已恢复公开}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /admin/reports:
     get:
       tags:

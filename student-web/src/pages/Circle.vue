@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, Reply, Sparkles, Users, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowUpRight, Bell, Bookmark, BookOpen, Flag, ImagePlus, Plus, RefreshCw, Reply, Sparkles, Users, X } from 'lucide-vue-next'
 import { api, dateLabel, message, newId, session } from '../api'
 import type { Recitation, Study } from '../types'
 import type { CircleComment, CircleNotice, CirclePost, CircleSettings } from '../circle-types'
@@ -17,6 +17,7 @@ const date=ref('')
 const course=ref('')
 const courses=ref<string[]>([])
 const detail=ref<CirclePost>()
+const imageViewer=ref<string>()
 const editing=ref<CirclePost | null>()
 const recordId=ref('')
 const records=ref<{key:string;label:string;suggestedCard:string;suggestedCourse:string}[]>([])
@@ -262,7 +263,11 @@ async function withdraw() {
   if(!detail.value || !window.confirm('撤回这条成果？原分享及图片链接会立即失效。'))return
   await act(async()=>{await api('/posts/'+detail.value?.id,'DELETE');detail.value=undefined;notice.value='成果已撤回';await load()})
 }
+function refreshOnReturn() {
+  if (document.visibilityState==='visible') void load()
+}
 onMounted(async()=>{
+  document.addEventListener('visibilitychange',refreshOnReturn)
   mode.value=query.get('mine')==='true'?'mine':query.get('bookmarked')==='true'?'bookmarks':'class'
   void Promise.allSettled([loadCourses(),loadInbox(),api<CircleSettings>('/circle/settings').then(value=>settings.value=value)])
   await load()
@@ -270,11 +275,13 @@ onMounted(async()=>{
   if(post)await open(post)
   else if(query.has('recitation')||query.has('study'))await compose()
 })
+onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnReturn))
 </script>
 
 <template>
   <div class="circle-page">
   <div class="page-title"><div><h1>学习圈子</h1><p>分享你选择公开的学习成果，与班级同学交流。</p></div><div class="actions">
+    <button class="secondary" :disabled="loading" aria-label="刷新学习圈子" @click="load"><RefreshCw :size="17" :class="{spin:loading}" /> 刷新</button>
     <button class="secondary" @click="inboxOpen=true;loadInbox()"><Bell :size="17" /> 通知<span v-if="unread" class="notice-count">{{ unread }}</span></button>
     <button v-if="publishingOpen" class="primary" @click="compose()"><Plus :size="18" /> 发布成果</button>
   </div></div>
@@ -298,8 +305,10 @@ onMounted(async()=>{
   </section>
   <Dialog v-if="editing!==undefined" :title="editing?'编辑成果':'发布学习成果'" @close="editing=undefined">
     <form v-if="editing || records.length" @submit.prevent="save">
-      <p>发布班级 · {{session.classes.find(c=>c.id===session.classId)?.name}}</p>
-      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="applySuggestedCard(false)"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <label v-if="!editing">关联有效记录<select v-model="recordId" required @change="selectRecord"><option value="" disabled>选择一条已完成的记录</option><option v-for="item in records" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+      <p v-if="!editing">发布班级 · {{ publishClasses.find(c=>c.id===publishClassId)?.name || session.classes.find(c=>c.id===session.classId)?.name }}</p>
+      <label v-if="!editing">发布到班级<select v-model="publishClassId" required :disabled="classLoading||!recordId"><option value="" disabled>{{ classLoading?'正在读取可发布班级…':'请选择发布班级' }}</option><option v-for="item in publishClasses" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <p v-if="classError" class="error" role="alert">{{ classError }}</p>
       <label>公开文案<textarea v-model="caption" rows="5" maxlength="6000" required placeholder="写下你愿意与同学分享的收获"></textarea></label>
       <label>共享课程分类<input v-model.trim="sharedCourse" list="circle-courses" maxlength="80" placeholder="可选，留空将显示未分类" /></label>
       <label>成果卡标题<input v-model.trim="resultCard" maxlength="120" placeholder="可选，例如：能用两个例子解释概念" /></label>
@@ -317,7 +326,7 @@ onMounted(async()=>{
     <p v-if="detailNotice" class="notice" role="status">{{ detailNotice }}</p>
     <div class="post-author"><span class="avatar">{{ detail.author[0] }}</span><div><strong>{{ detail.author }}</strong><small>{{ dateLabel(detail.created) }}</small></div></div>
     <div v-if="detail.resultCard" class="detail-card"><small>{{ detail.course }} · {{ detail.kind==='STUDY'?'已核验自习':'已完成复述及自评' }}</small><strong>{{ detail.resultCard }}</strong></div>
-    <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" /></div>
+    <p class="pre">{{ detail.text }}</p><div v-if="detail.images.length" class="post-images"><Media v-for="image in detail.images" :key="image" :id="image" :interactive="true" @open="imageViewer=image" /></div>
     <div class="actions">
       <button v-if="publishingOpen && detail.visibility!=='PRIVATE' && (settings.bookmarksEnabled!==false||detail.saved)" class="link" @click="mark(detail,'bookmark')">{{ detail.saved?'取消收藏':'收藏' }}</button>
       <template v-if="detail.mine"><button v-if="publishingOpen || detail.visibility!=='PRIVATE'" class="link" @click="toggleVisibility(detail)">{{detail.visibility==='PRIVATE'?'设为公开':'设为非公开'}}</button><button class="secondary" @click="compose(detail)">编辑成果</button><button class="link danger" @click="withdraw">撤回成果</button></template>
@@ -329,7 +338,7 @@ onMounted(async()=>{
       <strong>{{ entry.author }}</strong> <small class="muted">{{ dateLabel(entry.created) }}</small><small v-if="entry.replyAuthor" class="reply-label">回复 {{ entry.replyAuthor }}</small>
       <p class="pre">{{ entry.text }}</p>
       <div class="actions">
-        <button v-if="publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
+        <button v-if="detail.visibility!=='PRIVATE' && publishingOpen && settings.commentsEnabled" class="link" @click="chooseReply(entry)"><Reply :size="14" /> 回复</button>
         <template v-if="entry.mine">
           <span v-if="entry.state==='HIDDEN'" class="pill">管理员已设为非公开</span>
           <button v-else class="link" @click="setCommentVisibility(entry,entry.visibility==='PRIVATE'?'PUBLIC':'PRIVATE')">{{ entry.visibility==='PRIVATE'?'恢复公开':'设为非公开' }}</button>
@@ -339,13 +348,17 @@ onMounted(async()=>{
         <button v-if="settings.reportsEnabled && !entry.mine" class="link danger" @click="report(detail.id,entry.id)">举报评论</button>
       </div>
     </div>
-    <form v-if="publishingOpen && settings.commentsEnabled" @submit.prevent="sendComment">
+    <form v-if="detail.visibility!=='PRIVATE' && publishingOpen && settings.commentsEnabled" @submit.prevent="sendComment">
       <p v-if="replyTo" class="reply-compose">回复 {{ replyTo.author }} <button type="button" class="link" @click="chooseReply()">取消回复</button></p>
       <label>添加评论<textarea id="comment-input" v-model="comment" rows="2" maxlength="1000" required></textarea></label>
       <button class="primary" :disabled="busy||!comment.trim()">发送评论</button>
     </form>
+    <p v-else-if="detail.visibility==='PRIVATE'" class="muted">这条成果仅自己可见，不开放点赞、评论或回复。</p>
     <p v-else class="muted">本班暂未开放评论。</p>
     <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
+  </Dialog>
+  <Dialog v-if="imageViewer" title="查看成果配图" @close="imageViewer=undefined">
+    <div class="image-viewer"><Media :id="imageViewer" /></div>
   </Dialog>
   <Dialog v-if="reporting" :title="reporting.commentId?'举报评论':'举报成果'" @close="!busy && (reporting=undefined)">
     <div v-if="reportResult">
@@ -389,6 +402,10 @@ onMounted(async()=>{
 .detail-card{display:grid; gap:5px; margin:12px 0; padding:12px 14px; border:1px solid var(--line); border-left:3px solid var(--primary); border-radius:12px; background:var(--soft); overflow-wrap:anywhere}
 .detail-card small{color:var(--muted)}
 .detail-card strong{color:var(--ink)}
+.circle-page :deep(.post-images .media-button){display:block;width:100%;padding:0;border:0;border-radius:10px;background:transparent;cursor:zoom-in}
+.circle-page :deep(.post-images .media-button img){width:100%;max-height:260px;object-fit:cover;border-radius:10px}
+.image-viewer{display:grid;place-items:center;min-height:180px;padding:8px;background:var(--soft);border-radius:10px}
+.image-viewer :deep(img){max-width:100%;max-height:min(70vh,680px);object-fit:contain}
 @media (prefers-reduced-motion:reduce){.circle-page :deep(.post-card){transition:none}.circle-page :deep(.post-card:hover){transform:none}}
 /* 手机端：操作按钮与成果切换标签铺满面板同宽并均分居中，避免只占左半边、右侧留白 */
 @media (max-width: 760px) {
