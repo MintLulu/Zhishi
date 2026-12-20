@@ -168,8 +168,8 @@ async function saveGoal() {
 
 <style scoped>
 a.hero-progress{color:inherit;text-decoration:none;transition:border-color .16s,transform .16s}
-a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
-.today-task{border-left:3px solid #e19a45;background:#fffaf3}
+a.hero-progress:hover{border-color:var(--brand);transform:translateY(-1px)}
+.today-task{border-left:3px solid var(--warning);background:var(--warning-bg)}
 /* 桌面端：每行卡片左右等高，列表超出时在卡片内部滚动 */
 .home-row { align-items: stretch; }
 .home-row-agenda { --home-row-h: 326px; }
@@ -177,7 +177,7 @@ a.hero-progress:hover{border-color:#9be8f0;transform:translateY(-1px)}
 .home-fixed-panel { height: var(--home-row-h); display: flex; flex-direction: column; }
 .home-panel-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .home-panel-body::-webkit-scrollbar { width: 5px; }
-.home-panel-body::-webkit-scrollbar-thumb { background: rgba(18, 38, 56, .16); border-radius: 99px; }
+.home-panel-body::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
 .goal-hint { min-height: 22px; margin-top: auto; }
 .todo-links { display: flex; align-items: center; gap: 2px; flex: none; }
 .todo-links .link { padding: 5px 4px; min-height: 0; font-size: 12.5px; }

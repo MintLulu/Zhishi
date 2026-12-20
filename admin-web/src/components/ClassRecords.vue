@@ -291,28 +291,28 @@ onMounted(load)
 .actions label { flex: 1; min-width: min(100%, 11rem); margin: 0; }
 .detail-btn { height: 42px; align-self: end; }
 .cockpit-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
-.kpi-tile { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(160deg, #ffffff, #f5f9fc); display: grid; gap: 6px; }
-.kpi-tile small { color: var(--muted); font-weight: 600; }
-.kpi-tile strong { font-size: 26px; font-variant-numeric: tabular-nums; color: var(--ink, #152a38); }
-.kpi-bar { height: 6px; border-radius: 999px; background: #e7eff6; overflow: hidden; }
-.kpi-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0b706a, #21a49a); }
+.kpi-tile { padding: 14px 16px; border: 1px solid var(--separator); border-radius: var(--radius-card); background: var(--bg-card); box-shadow: var(--shadow-card); display: grid; gap: 6px; }
+.kpi-tile small { color: var(--text-secondary); font-weight: 600; }
+.kpi-tile strong { font-size: 26px; font-variant-numeric: tabular-nums; color: var(--brand-deep); }
+.kpi-bar { height: 6px; border-radius: 999px; background: var(--ring-track); overflow: hidden; }
+.kpi-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ring-fill); }
 .weak-leaders-box { margin: 12px 0; }
-.cockpit-bars { margin: 12px 0 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fbfdff; display: grid; gap: 10px; }
+.cockpit-bars { margin: 12px 0 18px; padding: 14px 16px; border: 1px solid var(--separator); border-radius: var(--radius-card); background: var(--bg-card); box-shadow: var(--shadow-card); display: grid; gap: 10px; }
 .cockpit-bars h3 { margin: 0; font-size: 15px; }
-.bar-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+.bar-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text-secondary); }
 .bar-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .bar-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
-.dot-mastered, .seg-m { background: #129c85; }
-.dot-unsure, .seg-u { background: #e59d2c; }
-.dot-missed, .seg-x { background: #d94a63; }
+.dot-mastered, .seg-m { background: var(--success); }
+.dot-unsure, .seg-u { background: var(--warning); }
+.dot-missed, .seg-x { background: var(--danger); }
 .stacked-item { display: grid; gap: 5px; }
 .stacked-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 13px; }
 .stacked-name { font-weight: 600; overflow-wrap: anywhere; }
-.stacked-track { display: flex; height: 9px; border-radius: 999px; background: #e9f0f6; overflow: hidden; }
+.stacked-track { display: flex; height: 9px; border-radius: 999px; background: var(--ring-track); overflow: hidden; }
 .stacked-track i { display: block; height: 100%; transition: width .25s ease; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
-th, td { padding: .65rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-thead th { white-space: nowrap; }
+th, td { padding: .65rem; border-bottom: 1px solid var(--separator); overflow-wrap: anywhere; }
+thead th { white-space: nowrap; color: var(--text-secondary); background: var(--bg-subtle); }
 .matrix-wrap {
   overflow: auto;
   max-height: 55vh;
@@ -326,13 +326,13 @@ thead th { white-space: nowrap; }
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--paper, #fff);
+  background: var(--bg-card);
 }
 .rating-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.rating-chip.mastered { background: #e6f7f2; color: #0c7864; }
-.rating-chip.unsure { background: #fef5e5; color: #a76c0d; }
-.rating-chip.missed { background: #fdecef; color: #b52d46; }
-.rating-chip.none { background: #eef2f6; color: #6b7c8d; }
+.rating-chip.mastered { background: var(--success-bg); color: var(--success-text); }
+.rating-chip.unsure { background: var(--warning-bg); color: var(--warning-text); }
+.rating-chip.missed { background: var(--danger-bg); color: var(--danger-text); }
+.rating-chip.none { background: var(--bg-page); color: var(--text-secondary); }
 @media (max-width: 700px) {
   .cockpit-kpis { grid-template-columns: 1fr; }
   .class-records table { font-size: 12px; }

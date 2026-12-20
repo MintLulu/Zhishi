@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CalendarCheck, CalendarDays, Eye, EyeOff, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, MessageCircle, Orbit, Timer, Users, UserRound, WifiOff } from 'lucide-vue-next'
-import { api, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
+import { api, dateLabel, loadClasses, logout as endSession, message, revokeToken, selectClass, session, setUser, signIn, startSessionMonitor, type Session, type UserProfile } from './api'
 import { inAndroid, tellAndroid } from './android'
 import Home from './pages/Home.vue'
 import Recite from './pages/Recite.vue'
@@ -87,14 +87,12 @@ async function forcedChange() {
 }
 watch(()=>session.user?.id,()=>{if(session.user?.role==='STUDENT')void loadPreferences().catch(()=>{});else resetPreferences()},{immediate:true})
 const avatar=computed(()=>avatarLabel[preferences.avatar]||session.user?.name?.trim()?.[0]||'学')
-// 顶栏「我的消息」：手机端（含 App）把班级消息收敛到顶栏气泡入口，先看未读，可切换查看全部
+// 顶栏「我的消息」：手机端（含 App）把班级消息收敛到顶栏气泡入口，按时间倒序展示，未读高亮+红点，标为已读后恢复普通样式
 const messagesOpen = ref(false)
-const messagesScope = ref<'unread' | 'all'>('unread')
 const messagesActionError = ref('')
 const messagesBusyId = ref('')
 watch(() => [session.user?.id, session.classId], () => { void loadNotices() }, { immediate: true })
 async function openMessages() {
-  messagesScope.value = 'unread'
   messagesActionError.value = ''
   messagesOpen.value = true
   await loadNotices()
@@ -351,13 +349,12 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     </aside>
     <div class="workspace-main">
       <header v-if="!minimal" class="topbar" @contextmenu.prevent>
-        <div class="topbar-title">
-          <button v-if="isSecondary" type="button" class="topbar-back" aria-label="返回学习首页" title="返回学习首页" @click="goHome"><ArrowLeft :size="19" /></button>
-          <span>{{ active.name }}</span>
+        <div v-if="isSecondary" class="topbar-title">
+          <button type="button" class="topbar-back" aria-label="返回学习首页" title="返回学习首页" @click="goHome"><ArrowLeft :size="19" /></button>
         </div>
         <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a v-if="adminUrl" class="topbar-admin-link" :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><button class="icon-button mobile-only topbar-messages" type="button" aria-label="我的消息" title="我的消息" @click="openMessages"><MessageCircle :size="19" /><span v-if="unreadNotices.length" class="topbar-badge">{{ unreadNotices.length }}</span></button><a href="#profile" class="topbar-user" :aria-label="session.user.name" :title="session.user.name"><span class="avatar">{{ avatar }}</span></a><button class="icon-button mobile-only topbar-logout" aria-label="退出登录" title="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
-      <main class="content" :class="{ 'secondary-page': isSecondary }">
+      <main class="content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <keep-alive include="StudyFocus" :max="1">
           <component :is="active.page" :key="session.classId + ':' + active.id + (active.id === 'focus' ? '' : ':' + path)" :route="path" @minimal="minimal = $event" />
@@ -372,28 +369,21 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
     <p v-else-if="noticesError" class="error" role="alert">{{ noticesError }}</p>
     <template v-else>
       <p v-if="!notices.length" class="empty">暂无消息。</p>
-      <template v-else-if="messagesScope === 'unread'">
-        <p v-if="!unreadNotices.length" class="empty">暂无未读消息。</p>
-        <article v-for="item in unreadNotices" :key="item.id" class="message-row">
-          <div class="message-body">
-            <strong>{{ item.title }}</strong>
-            <p v-if="item.body" class="muted pre">{{ item.body }}</p>
-            <a v-if="item.postId" class="link" href="#circle" @click.prevent="openNoticeDiscussion(item)">查看讨论</a>
-          </div>
-          <button class="link message-read" type="button" :disabled="messagesBusyId === item.id" @click="readNotice(item)">标为已读</button>
-        </article>
-        <button type="button" class="secondary messages-all-btn" @click="messagesScope = 'all'">查看全部消息（{{ notices.length }} 条）</button>
-      </template>
       <template v-else>
-        <article v-for="item in notices" :key="item.id" class="message-row" :class="{ 'message-row-read': item.read }">
+        <p class="muted message-summary">共 {{ notices.length }} 条消息<template v-if="unreadNotices.length">，其中 {{ unreadNotices.length }} 条未读</template></p>
+        <article v-for="item in notices" :key="item.id" class="message-row" :class="{ 'message-row-unread': !item.read, 'message-row-read': item.read }">
+          <span v-if="!item.read" class="message-dot" aria-hidden="true"></span>
           <div class="message-body">
-            <strong>{{ item.title }}</strong><span v-if="item.read" class="pill">已读</span>
+            <div class="message-head">
+              <strong>{{ item.title }}</strong>
+              <span v-if="item.read" class="pill">已读</span>
+              <time v-if="item.created" class="message-time">{{ dateLabel(item.created) }}</time>
+            </div>
             <p v-if="item.body" class="muted pre">{{ item.body }}</p>
             <a v-if="item.postId" class="link" href="#circle" @click.prevent="openNoticeDiscussion(item)">查看讨论</a>
           </div>
           <button v-if="!item.read" class="link message-read" type="button" :disabled="messagesBusyId === item.id" @click="readNotice(item)">标为已读</button>
         </article>
-        <button type="button" class="secondary messages-all-btn" @click="messagesScope = 'unread'">只看未读（{{ unreadNotices.length }} 条）</button>
       </template>
       <p v-if="messagesActionError" class="error" role="alert">{{ messagesActionError }}</p>
     </template>
@@ -409,16 +399,23 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
 .enrollment-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 1rem; }
 .top-actions select { max-width: min(10rem, 30vw); }
 .auth-form .password-hint { margin: -2px 0 2px; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.auth-form > p.notice { color: #136a63; }
+.auth-form > p.notice { color: var(--success-text); }
 /* 顶栏消息气泡与「我的消息」列表 */
 .topbar-messages { position: relative; }
-.topbar-badge { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #d9483b; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
-.message-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.topbar-badge { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
+.message-summary { margin: 0 0 8px; font-size: 12.5px; }
+.message-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--separator); border-radius: 10px; }
 .message-row:last-of-type { border-bottom: 0; }
-.message-row-read { opacity: .72; }
+.message-row-unread { background: var(--brand-soft); border-bottom-color: transparent; margin-bottom: 6px; }
+.message-row-read { background: transparent; }
+.message-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--danger); }
 .message-body { min-width: 0; flex: 1; }
+.message-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .message-body strong { display: inline-block; font-size: 13.5px; overflow-wrap: anywhere; }
-.message-body .pill { margin-left: 6px; }
+.message-row-unread .message-body strong { font-weight: 700; color: var(--text-primary); }
+.message-row-read .message-body strong { font-weight: 500; color: var(--text-secondary); }
+.message-body .pill { background: var(--bg-page); color: var(--text-secondary); font-weight: 600; }
+.message-time { margin-left: auto; color: var(--text-tertiary); font-size: 11.5px; white-space: nowrap; }
 .message-body p { margin: 4px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
 .message-body .link { margin-top: 4px; padding-left: 0; }
 .message-read { flex: none; white-space: nowrap; }

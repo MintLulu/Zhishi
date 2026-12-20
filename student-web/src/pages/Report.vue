@@ -196,7 +196,7 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
   --rate: 0%;
   flex: none;
   width: 88px; height: 88px; padding: 7px; border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--rate), var(--soft) 0);
+  background: conic-gradient(var(--ring-fill) var(--rate), var(--ring-track) 0);
   display: grid; place-items: center;
 }
 .mastery-ring > div {
@@ -210,8 +210,8 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
 .mastery-row:last-child { border-bottom: 0; }
 .row-title { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
 .row-title:hover { color: var(--primary); }
-.mastery-bar { height: 7px; border-radius: 999px; background: var(--soft); overflow: hidden; }
-.mastery-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--primary), #18a596); transition: width .25s ease; }
+.mastery-bar { height: 7px; border-radius: 999px; background: var(--ring-track); overflow: hidden; }
+.mastery-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ring-fill); transition: width .25s ease; }
 .weak-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .weak-row:last-child { border-bottom: 0; }
 .weak-info { min-width: 0; }

@@ -54,15 +54,16 @@ onMounted(load)
 </template>
 
 <style scoped>
-.insight{border:1px solid #cee7eb;background:linear-gradient(155deg,#f0fafb,#fff 68%);border-radius:15px;padding:1rem;margin:1.15rem 0}
-.insight h3{display:flex;align-items:center;gap:.45rem;color:#16495e;margin:0}
-.insight > .muted{color:var(--ink)}
+.insight{border:1px solid var(--separator);background:var(--bg-card);border-radius:var(--radius-card);padding:1rem;margin:1.15rem 0}
+.insight h3{display:flex;align-items:center;gap:.45rem;color:var(--text-primary);margin:0}
+.insight > .muted{color:var(--text-secondary)}
 .insight p{margin:.45rem 0}
 .insight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin:.75rem 0}
-.insight-grid article{display:flex;align-items:flex-start;flex-direction:column;gap:.5rem;border:1px solid #e0eaf2;background:#fff;padding:.75rem;border-radius:11px}
+.insight-grid article{display:flex;align-items:flex-start;flex-direction:column;gap:.5rem;border:1px solid var(--separator);background:var(--bg-subtle);padding:.75rem;border-radius:11px}
 .insight-grid span svg{vertical-align:middle}
-.keyword-report{border-top:1px solid #dce9ee;padding-top:.65rem;color:#24405b}
+.keyword-report{border-top:1px solid var(--separator);padding-top:.65rem;color:var(--text-secondary)}
 .keyword-report ul{margin:.4rem 0 0;padding:0;list-style:none}
 .keyword-report li span{font-weight:500}
+.keyword-report li{color:var(--text-primary)}
 @media(max-width:640px){.insight-grid{grid-template-columns:1fr}.insight-grid article{display:grid;grid-template-columns:1fr auto}.insight-grid small{grid-column:1/-1}}
 </style>

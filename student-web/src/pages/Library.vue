@@ -368,7 +368,7 @@ onMounted(()=>{
 .tab-panel > * + * { margin-top:.6rem }
 .resource-title { flex:1; min-width:0; color:inherit; text-decoration:none; }
 .resource-title small { display:block }
-.entry { padding:.75rem; border:1px solid #dce9f1; border-radius:12px; background:#f9fcfd; overflow-wrap:anywhere }
+.entry { padding:.75rem; border:1px solid var(--separator); border-radius:12px; background:var(--bg-subtle); overflow-wrap:anywhere }
 .entry details { margin-top:.65rem }
 .entry summary { cursor:pointer }
 .card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem }

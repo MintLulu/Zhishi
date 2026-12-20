@@ -34,7 +34,12 @@ export async function loadNotices() {
   noticesError.value = ''
   try {
     const value = await api<ClassNotice[]>('/notices')
-    if (current === generation) notices.value = value
+    if (current === generation) {
+      // 消息中心按时间先后排列（最新在前）；同一时间按 id 倒序保持稳定
+      notices.value = [...value].sort((a, b) =>
+        String(b.created || '').localeCompare(String(a.created || '')) || String(b.id).localeCompare(String(a.id)),
+      )
+    }
   } catch (cause) {
     if (current === generation) noticesError.value = message(cause)
   } finally {

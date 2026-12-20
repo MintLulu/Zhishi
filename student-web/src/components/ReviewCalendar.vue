@@ -42,12 +42,12 @@ function change(offset:number) { view.value=new Date(view.value.getFullYear(),vi
 </template>
 
 <style scoped>
-.review-calendar {border:1px solid #dce9ee;border-radius:12px;padding:.65rem .8rem;margin:.75rem 0;background:#f8fcfd}
-.review-calendar summary {cursor:pointer;font-weight:700;color:#16495e}
+.review-calendar {border:1px solid var(--separator);border-radius:12px;padding:.65rem .8rem;margin:.75rem 0;background:var(--bg-card)}
+.review-calendar summary {cursor:pointer;font-weight:700;color:var(--text-primary)}
 .review-calendar .section-head {margin:.5rem 0}
 .review-calendar .section-head h3 {margin:0}
 .calendar-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem;text-align:center}
-.calendar-day {min-height:2.6rem;padding:.18rem;border:1px solid #dce9ee;border-radius:8px;background:#fff;color:#28435e}
-.calendar-day small {display:block;color:#155e71;font-size:.72rem}
-.calendar-day.active {background:#d9f5f4;border-color:#218794}
+.calendar-day {min-height:2.6rem;padding:.18rem;border:1px solid var(--separator);border-radius:8px;background:var(--bg-card);color:var(--text-primary)}
+.calendar-day small {display:block;color:var(--brand-deep-2);font-size:.72rem}
+.calendar-day.active {background:var(--brand-soft);border-color:var(--brand)}
 </style>

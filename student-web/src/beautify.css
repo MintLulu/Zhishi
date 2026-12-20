@@ -41,6 +41,9 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
 
   /* 兼容既有变量名 */
+  --surface: var(--bg-card);
+  --surface-2: var(--bg-subtle);
+  --accent-soft: var(--brand-soft);
   --paper: var(--bg-card);
   --canvas: var(--bg-page);
   --ink: var(--text-primary);
@@ -225,7 +228,6 @@ input:focus, textarea:focus, select:focus {
   border-bottom: 1px solid var(--separator);
   color: var(--text-primary);
 }
-.workspace .topbar .topbar-title > span { font-size: 16px; font-weight: 500; color: var(--text-sidebar); letter-spacing: 0; }
 .workspace .topbar .top-actions { color: var(--text-secondary); }
 .topbar-back { background: var(--bg-card); border-color: var(--separator); color: var(--text-primary); border-radius: var(--radius-control); }
 .topbar-back:hover { border-color: var(--brand); color: var(--brand-deep); background: var(--brand-soft); }
@@ -238,21 +240,7 @@ input:focus, textarea:focus, select:focus {
 .page-title p { color: var(--text-secondary); font-size: 14px; margin-top: 6px; }
 .date-chip { background: var(--bg-card); border-color: var(--separator); color: var(--text-secondary); border-radius: var(--radius-control); }
 
-/* 标题去重：桌面端二级页（学习计划/自习专注/复习中心/学习圈子/学习报告）顶栏已显示模块小标题，内容区大标题视觉隐藏但保留读屏与测试可访问性；手机端沿用现有规则（隐藏顶栏小标题、保留内容大标题） */
-@media (min-width: 761px) {
-  .content.secondary-page .page-title h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-}
+/* 页面标题统一由内容区大标题承担：顶栏不再显示重复模块小标题，桌面端与手机端一致 */
 
 /* ---------- 卡片与弹窗 ---------- */
 .panel, .quick-card, .post-card, .dialog {
@@ -315,8 +303,9 @@ input:focus, textarea:focus, select:focus {
   border-radius: var(--radius-card);
 }
 .hero::before, .home-hero::before { display: none; }
+.home-hero .hero-content { width: 100%; max-width: 640px; }
 .home-hero h2 { color: var(--text-primary); font-size: clamp(22px, 2vw, 24px); letter-spacing: -0.02em; }
-.home-hero p { color: var(--text-secondary); }
+.home-hero p { color: var(--text-secondary); max-width: none; }
 .home-hero .primary { background: var(--brand); color: #0d4a3e; box-shadow: none; }
 .home-hero .primary:hover { background: var(--brand-hover); }
 .home-hero .hero-secondary {
@@ -434,3 +423,16 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 999px; }
   }
   .home-hero { border-radius: var(--radius-card); }
 }
+
+/* 图标与空态统一主题色，覆盖旧蓝 */
+.empty svg { color: var(--text-tertiary); }
+.metric-grid .quick-card > svg { color: var(--brand-deep-2); }
+
+/* 列表/选项/材料行选中态统一浅薄荷（覆盖旧蓝） */
+.material-row { color: var(--text-primary); border-bottom-color: var(--separator); }
+.material-row small { color: var(--text-secondary); }
+.material-row:hover.selectable, a.material-row:hover { background: var(--bg-subtle); }
+.material-row.chosen { background: var(--brand-soft); }
+.option { background: var(--bg-subtle); border-color: var(--separator); color: var(--text-primary); border-radius: var(--radius-control); }
+.option small { color: var(--text-secondary); }
+.option.chosen { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-deep); }

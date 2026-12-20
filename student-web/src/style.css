@@ -108,7 +108,7 @@ form { margin: 0 }
 .avatar { background: #dcebff; color: #2454a4; border-radius: 50%; flex: none; width: 34px; height: 34px; line-height: 34px; text-align: center; font-weight: 730; font-size: 13px }
 .workspace-main { min-width: 0 }
 .topbar { min-height: 62px; padding: 0 30px; color: #354764; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-weight: 650; font-size: 13px }
-.top-actions { display: flex; align-items: center; gap: 16px; color: #557396 }
+.top-actions { display: flex; align-items: center; gap: 16px; color: #557396; margin-left: auto }
 .content { width: min(100%,1320px); margin: auto; padding: 27px 30px 32px }
 .page-title { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 20px }
 .page-title p { color: var(--muted); margin-top: 6px; font-size: 14px }

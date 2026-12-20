@@ -9,6 +9,6 @@ const start=computed(()=>props.quote ? props.text.indexOf(props.quote) : -1)
 </template>
 
 <style scoped>
-.evidence-match { background: #ffe296; color: #292118; scroll-margin-block: 5rem; }
+.evidence-match { background: var(--warning-bg); color: var(--warning-text); scroll-margin-block: 5rem; }
 .evidence-match:focus { outline: 2px solid currentColor; outline-offset: 2px; }
 </style>

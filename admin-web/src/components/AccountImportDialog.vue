@@ -231,7 +231,7 @@ function retryFailedRows() {
 .file-pick-btn {
   display: inline-flex; align-items: center; gap: 6px;
   margin: 0; padding: 8px 14px; border-radius: 9px;
-  background: var(--primary); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: var(--btn-primary-bg); color: var(--btn-primary-text); font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .file-pick-btn input[type="file"] { display: none; }
 .result-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
