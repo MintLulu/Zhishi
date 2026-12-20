@@ -357,7 +357,7 @@ function setAuthMode(toRegister: boolean, toSetup = false) {
         </div>
         <div class="top-actions"><select v-if="session.classes.length > 1 && !minimal" aria-label="当前班级" :value="session.classId" @change="switchClass"><option v-for="item in session.classes" :key="item.id" :value="item.id">{{ item.name }}</option></select><span v-if="!online" class="pill amber"><WifiOff :size="15" /> 离线</span><a v-if="adminUrl" class="topbar-admin-link" :href="adminUrl" title="前往管理端（教师 / 管理员入口）" aria-label="前往管理端"><LayoutDashboard :size="19" /></a><button class="icon-button mobile-only topbar-messages" type="button" aria-label="我的消息" title="我的消息" @click="openMessages"><MessageCircle :size="19" /><span v-if="unreadNotices.length" class="topbar-badge">{{ unreadNotices.length }}</span></button><a href="#profile" class="topbar-user" :aria-label="session.user.name" :title="session.user.name"><span class="avatar">{{ avatar }}</span></a><button class="icon-button mobile-only topbar-logout" aria-label="退出登录" title="退出登录" @click="logout"><LogOut :size="18" /></button></div>
       </header>
-      <main class="content">
+      <main class="content" :class="{ 'secondary-page': isSecondary }">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <keep-alive include="StudyFocus" :max="1">
           <component :is="active.page" :key="session.classId + ':' + active.id + (active.id === 'focus' ? '' : ':' + path)" :route="path" @minimal="minimal = $event" />

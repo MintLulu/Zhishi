@@ -7,6 +7,8 @@ import App from './App.vue'
 import './style.css'
 import './workspace.css'
 import './android.css'
+// 2026-12-20 UI 视觉统一换肤（设计文档：中性灰白 + 薄荷绿），最后载入覆盖旧主题色
+import './beautify.css'
 
 async function start() {
   if (inAndroid) {
