@@ -36,6 +36,6 @@ onBeforeUnmount(() => { if (url.value) URL.revokeObjectURL(url.value) })
 
 <style scoped>
 .media-button{display:block;padding:0;border:0;background:transparent;cursor:zoom-in;max-width:100%;border-radius:9px}
-.media-button:focus-visible{outline:3px solid var(--ui-focus,#0f766e);outline-offset:3px}
+.media-button:focus-visible{outline:3px solid var(--brand-deep-2);outline-offset:3px}
 .media-button img{display:block;max-width:100%}
 </style>

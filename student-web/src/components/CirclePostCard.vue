@@ -42,14 +42,14 @@ defineEmits<{ open:[]; tag:[string]; course:[string]; like:[]; bookmark:[] }>()
 .card-labels,.card-actions{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
 .card-labels{justify-content:flex-end;min-width:0}
 .card-course{max-width:180px;overflow-wrap:anywhere;white-space:normal;text-align:left}
-.card-actions{margin-top:12px;padding-top:9px;border-top:1px solid var(--line)}
-.card-actions .link[aria-pressed=true]{color:#087f82}
+.card-actions{margin-top:12px;padding-top:9px;border-top:1px solid var(--separator)}
+.card-actions .link[aria-pressed=true]{color:var(--brand-deep-2)}
 .result-card{
   display:grid;gap:6px;padding:12px 15px;margin-top:13px;
-  border:1px solid #c3e4e6;border-left:4px solid #0e8b85;border-radius:12px;
-  background:linear-gradient(135deg,#ecf8f8,#f7fcfd 75%);
-  box-shadow:inset 0 1px 0 #ffffffc0;overflow-wrap:anywhere;
+  border:1px solid var(--separator);border-left:4px solid var(--brand);border-radius:12px;
+  background:var(--brand-soft);
+  box-shadow:none;overflow-wrap:anywhere;
 }
-.result-card span{display:flex;gap:5px;align-items:center;color:#0e6c70;font-size:12px;font-weight:650}
-.result-card strong{font-size:14.5px;color:#123341}
+.result-card span{display:flex;gap:5px;align-items:center;color:var(--brand-deep-2);font-size:12px;font-weight:650}
+.result-card strong{font-size:14.5px;color:var(--text-primary)}
 </style>

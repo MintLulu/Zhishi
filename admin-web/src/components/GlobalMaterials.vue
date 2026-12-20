@@ -161,7 +161,7 @@ onMounted(() => void loadRows(true))
 .filters .filter-actions { margin: 0; white-space: nowrap }
 .delete-results { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px }
 .delete-results ul,.confirmation-list { display: grid; gap: 8px; list-style: none; margin: 12px 0 0; padding: 0 }
-.delete-results li { display: grid; grid-template-columns: auto minmax(90px,1fr) minmax(120px,1.5fr); align-items: center; gap: 10px; padding: 9px; border-radius: 9px; background: #f7f9fc; font-size: 13px }
+.delete-results li { display: grid; grid-template-columns: auto minmax(90px,1fr) minmax(120px,1.5fr); align-items: center; gap: 10px; padding: 9px; border-radius: 9px; background: var(--bg-subtle); font-size: 13px }
 .confirmation-list { max-height: 38vh; overflow-y: auto; margin-bottom: 16px }
 .confirmation-list li { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px }
 .confirmation-list span { color: var(--muted); overflow-wrap: anywhere }

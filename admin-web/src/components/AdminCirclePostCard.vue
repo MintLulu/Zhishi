@@ -52,6 +52,25 @@ defineEmits<{open:[]; like:[]; hide:[]; restore:[]}>()
 </template>
 
 <style scoped>
-.admin-post-card{background:var(--surface);padding:16px;margin:0}.admin-post-head{align-items:flex-start}.admin-post-head .post-author{display:flex;align-items:center;gap:9px;min-width:0}.admin-post-head .post-author>span:last-child{display:grid;gap:3px;min-width:0}.admin-post-head .post-author strong{overflow-wrap:anywhere}.admin-post-head .post-author small{color:var(--muted)}.card-labels{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}.card-course{max-width:180px;overflow-wrap:anywhere;white-space:normal;text-align:left}.admin-post-copy{margin:13px 0;max-height:240px;overflow:auto}.admin-post-images{max-width:720px}.admin-post-meta{display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px;padding-top:11px}.admin-post-meta span{display:inline-flex;align-items:center;gap:4px}.admin-post-actions{margin-top:11px;padding-top:10px}.admin-post-actions button{display:inline-flex;align-items:center;gap:5px}.danger-link{color:var(--danger);background:none;border:0;padding:0;cursor:pointer;font:inherit}.success-link{color:var(--success,#087f82);background:none;border:0;padding:0;cursor:pointer;font:inherit}.danger-link:hover,.success-link:hover{text-decoration:underline}.admin-post-images :deep(.media-button){width:100%}.admin-post-images :deep(.media-button img){height:150px;object-fit:cover}.pill.green{background:#e2f5e9;color:#157342}
+.admin-post-card{background:var(--bg-card);padding:16px;margin:0}
+.admin-post-head{align-items:flex-start}
+.admin-post-head .post-author{display:flex;align-items:center;gap:9px;min-width:0}
+.admin-post-head .post-author>span:last-child{display:grid;gap:3px;min-width:0}
+.admin-post-head .post-author strong{overflow-wrap:anywhere}
+.admin-post-head .post-author small{color:var(--text-secondary)}
+.card-labels{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.card-course{max-width:180px;overflow-wrap:anywhere;white-space:normal;text-align:left}
+.admin-post-copy{margin:13px 0;max-height:240px;overflow:auto}
+.admin-post-images{max-width:720px}
+.admin-post-meta{display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--text-secondary);font-size:12px;padding-top:11px}
+.admin-post-meta span{display:inline-flex;align-items:center;gap:4px}
+.admin-post-actions{margin-top:11px;padding-top:10px}
+.admin-post-actions button{display:inline-flex;align-items:center;gap:5px}
+.danger-link{color:var(--danger-text);background:none;border:0;padding:0;cursor:pointer;font:inherit}
+.success-link{color:var(--success-text);background:none;border:0;padding:0;cursor:pointer;font:inherit}
+.danger-link:hover,.success-link:hover{text-decoration:underline}
+.admin-post-images :deep(.media-button){width:100%}
+.admin-post-images :deep(.media-button img){height:150px;object-fit:cover}
+.pill.green{background:var(--success-bg);color:var(--success-text)}
 @media(max-width:700px){.admin-post-head{display:grid;gap:10px}.card-labels{justify-content:flex-start}.admin-post-card{padding:13px}}
 </style>

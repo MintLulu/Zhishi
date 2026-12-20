@@ -101,8 +101,8 @@ onBeforeUnmount(()=>{clearInterval(interval);if(listening.value)speech?.abort()}
 </template>
 
 <style scoped>
-.recitation-tools {display:flex; flex-wrap:wrap; gap:.5rem 1rem; padding:.55rem .65rem; background:#f6fafb; border-radius:12px; align-items:center;}
-.tool-set {display:flex; flex-wrap:wrap; gap:.35rem; align-items:center;color:#285b6f}
+.recitation-tools {display:flex; flex-wrap:wrap; gap:.5rem 1rem; padding:.55rem .65rem; background:var(--bg-subtle); border-radius:12px; align-items:center;}
+.tool-set {display:flex; flex-wrap:wrap; gap:.35rem; align-items:center;color:var(--text-secondary)}
 .tool-set select {width:auto;margin:0}
 .tool-set .pill {font-variant-numeric:tabular-nums}
 .tool-set button {display:inline-flex;align-items:center;gap:.3rem}

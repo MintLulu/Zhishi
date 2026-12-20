@@ -111,5 +111,5 @@ onMounted(() => void loadCandidates())
 .member-search-form label { flex: 1; min-width: 0; margin: 0; }
 .search-submit { height: 42px; flex: none; }
 .candidate-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.candidate-role { flex: none; white-space: nowrap; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: #eef3f8; color: #3d5469; font-weight: 600; }
+.candidate-role { flex: none; white-space: nowrap; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: var(--bg-page); color: var(--text-secondary); font-weight: 600; }
 </style>

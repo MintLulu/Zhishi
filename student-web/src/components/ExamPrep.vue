@@ -293,18 +293,18 @@ onMounted(() => run(async () => {
 .exam-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: stretch; }
 @media (max-width: 900px) { .exam-layout { grid-template-columns: 1fr; } }
 .exam-chat { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 2px; margin-bottom: 12px; }
-.bubble { max-width: 86%; padding: 8px 12px; border-radius: 12px; background: var(--surface-2, #f3f5f9); }
+.bubble { max-width: 86%; padding: 8px 12px; border-radius: 12px; background: var(--bg-subtle); color: var(--text-primary); }
 .bubble p { margin: 4px 0 0; white-space: pre-wrap; }
-.bubble small { color: var(--muted, #6b7280); }
-.bubble.student { align-self: flex-end; background: var(--accent-soft, #e7f0ff); }
-.bubble.system { align-self: center; background: transparent; border: 1px dashed var(--line, #d0d5dd); }
-.bubble.flash { outline: 2px solid var(--accent, #2563eb); }
+.bubble small { color: var(--text-secondary); }
+.bubble.student { align-self: flex-end; background: var(--brand-soft); }
+.bubble.system { align-self: center; background: transparent; border: 1px dashed var(--border-strong); }
+.bubble.flash { outline: 2px solid var(--brand-deep-2); }
 .exam-materials { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .exam-materials li { display: flex; flex-direction: column; }
 .exam-suggestion, .exam-final { margin: 6px 0; font-size: 0.92em; }
 .evidence { margin-left: 4px; }
-.notice { color: var(--success, #047857); }
+.notice { color: var(--success-text); }
 textarea { width: 100%; }
 .assessment-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.point-no { font-size: 0.8em; font-weight: 700; padding: 1px 7px; border-radius: 8px; background: var(--surface-2, #eef2f7); color: var(--muted, #6b7280); }
+.point-no { font-size: 0.8em; font-weight: 700; padding: 1px 7px; border-radius: 8px; background: var(--bg-page); color: var(--text-secondary); }
 </style>

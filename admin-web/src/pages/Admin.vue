@@ -915,12 +915,6 @@ onMounted(() => {
 
     <div class="admin-stage">
       <header class="workspace-topbar">
-        <div class="topbar-left">
-          <p class="eyebrow">
-            {{ inClassView ? ('班级空间 / ' + currentClassName) : '平台全局管理' }}
-          </p>
-          <h1>{{ activeNav?.label || '管理后台' }}</h1>
-        </div>
         <div class="topbar-right">
           <select
             v-if="session.user?.role === 'TEACHER' && session.classes.length"
@@ -946,6 +940,9 @@ onMounted(() => {
       </header>
 
       <main class="admin-workspace">
+        <div class="page-title admin-page-title">
+          <div><h1>{{ activeNav?.label || '管理后台' }}</h1></div>
+        </div>
         <div class="admin-content">
           <p v-if="props.error || fault" class="error" role="alert">{{ props.error || fault }} <button class="link" @click="load()">重试</button></p>
           <p v-if="props.sessionNotice || notice" class="notice" role="status">{{ props.sessionNotice || notice }}</p>
@@ -1081,8 +1078,7 @@ onMounted(() => {
 
           <!-- ===== 平台全局：1. 班级管理 ===== -->
           <section v-else-if="tab === 'classes' && isSuper" class="panel table-panel">
-            <div class="section-head">
-              <h2>班级管理</h2>
+            <div class="section-head head-actions-only">
               <ElButton type="primary" @click="modalError = ''; classDraft = { name: '', joinCode: '' }">＋ 新增班级</ElButton>
             </div>
             <div class="filters">

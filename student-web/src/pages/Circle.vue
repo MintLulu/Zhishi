@@ -389,17 +389,17 @@ onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnRet
 .circle-page .filter-search{
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
   min-height:42px; padding:10px 20px; border-radius:10px;
-  border:1px solid var(--line); background:var(--paper); color:var(--ink);
-  font-size:13px; font-weight:650; box-shadow:0 1px 2px rgba(15,30,45,.04);
+  border:1px solid transparent; background:var(--btn-primary-bg); color:var(--btn-primary-text);
+  font-size:13px; font-weight:600; box-shadow:none;
   transition:background .14s ease, color .14s ease, border-color .14s ease;
 }
-.circle-page .filter-search:hover{background:var(--soft); color:var(--primary); border-color:var(--primary)}
-.notice-count{display:inline-grid; min-width:1.2rem; height:1.2rem; place-items:center; border-radius:20px; padding:0 4px; margin-left:5px; background:var(--primary); color:#fff; font-size:.73rem; font-weight:700}
+.circle-page .filter-search:hover{background:var(--btn-primary-hover); color:var(--btn-primary-text); border-color:transparent}
+.notice-count{display:inline-grid; min-width:1.2rem; height:1.2rem; place-items:center; border-radius:20px; padding:0 4px; margin-left:5px; background:var(--brand-deep); color:#fff; font-size:.73rem; font-weight:700}
 .reply-label,.reply-compose{margin-inline-start:6px; color:var(--primary)}
 .highlight{border-radius:12px; padding-inline:10px; background:var(--soft)}
 .circle-notice{padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere}
 .circle-notice p{margin:6px 0}
-.detail-card{display:grid; gap:5px; margin:12px 0; padding:12px 14px; border:1px solid var(--line); border-left:3px solid var(--primary); border-radius:12px; background:var(--soft); overflow-wrap:anywhere}
+.detail-card{display:grid; gap:5px; margin:12px 0; padding:12px 14px; border:1px solid var(--separator); border-left:3px solid var(--brand); border-radius:12px; background:var(--brand-soft); overflow-wrap:anywhere}
 .detail-card small{color:var(--muted)}
 .detail-card strong{color:var(--ink)}
 .circle-page :deep(.post-images .media-button){display:block;width:100%;padding:0;border:0;border-radius:10px;background:transparent;cursor:zoom-in}
