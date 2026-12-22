@@ -394,7 +394,7 @@ onBeforeUnmount(()=>document.removeEventListener('visibilitychange',refreshOnRet
   transition:background .14s ease, color .14s ease, border-color .14s ease;
 }
 .circle-page .filter-search:hover{background:var(--btn-primary-hover); color:var(--btn-primary-text); border-color:transparent}
-.notice-count{display:inline-grid; min-width:1.2rem; height:1.2rem; place-items:center; border-radius:20px; padding:0 4px; margin-left:5px; background:var(--brand-deep); color:#fff; font-size:.73rem; font-weight:700}
+.notice-count{display:inline-grid; min-width:1.2rem; height:1.2rem; place-items:center; border-radius:20px; padding:0 4px; margin-left:5px; background:var(--danger); color:#fff; font-size:.73rem; font-weight:700}
 .reply-label,.reply-compose{margin-inline-start:6px; color:var(--primary)}
 .highlight{border-radius:12px; padding-inline:10px; background:var(--soft)}
 .circle-notice{padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere}
