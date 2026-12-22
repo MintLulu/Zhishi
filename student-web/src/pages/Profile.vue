@@ -100,6 +100,25 @@ function saveSettings() {
   })
 }
 
+// 主题下拉选择后立即生效并自动保存，不需要再点「保存偏好」
+async function onThemeChange() {
+  error.value = ''
+  notice.value = ''
+  const previous = { ...preferences }
+  const next = { ...settings.value }
+  applyPreferences(next)
+  try {
+    const saved = await api<Preferences>('/settings', 'PUT', next)
+    settings.value = saved
+    applyPreferences(saved)
+    notice.value = saved.theme === 'DARK' ? '已切换为深色主题' : saved.theme === 'LIGHT' ? '已切换为浅色主题' : '主题已设为跟随系统'
+  } catch (e) {
+    applyPreferences(previous)
+    settings.value = { ...previous }
+    error.value = message(e)
+  }
+}
+
 function exportData() {
   return act(async () => {
     downloadJson(await api('/settings/export'), '智识有方-个人学习数据.json')
@@ -203,7 +222,7 @@ async function revoke() {
     <template v-if="section === 'preferences'">
       <form @submit.prevent="saveSettings">
         <div class="field-pair">
-          <label>主题<select v-model="settings.theme" aria-label="主题"><option value="SYSTEM">跟随系统</option><option value="LIGHT">浅色</option><option value="DARK">深色</option></select></label>
+          <label>主题<select v-model="settings.theme" aria-label="主题" :disabled="!settingsReady" @change="onThemeChange"><option value="SYSTEM">跟随系统</option><option value="LIGHT">浅色</option><option value="DARK">深色</option></select><small class="field-hint">切换后立即生效并自动保存</small></label>
           <label>字号<select v-model="settings.fontSize" aria-label="字号"><option value="NORMAL">标准</option><option value="LARGE">大字</option></select></label>
         </div>
         <label>头像样式<select v-model="settings.avatar" aria-label="头像样式"><option v-for="(label, id) in avatarLabel" :key="id" :value="id">{{ label || '昵称首字' }}</option></select></label>
@@ -224,6 +243,7 @@ async function revoke() {
 .account-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
 .account-card { min-width: 0; margin: 0; }
 .account-card > .muted { margin-top: 8px; }
+.field-hint { color: var(--text-secondary); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
 .settings-block { display: block; }
 .settings-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .settings-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: left; color: inherit; font: inherit; margin: 0; }

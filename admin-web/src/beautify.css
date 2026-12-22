@@ -490,3 +490,8 @@ label { color: var(--text-primary); }
 .filters select option { background: var(--bg-card); color: var(--text-primary); }
 
 .chart-bars .today time { color: var(--brand-deep); font-weight: 750; }
+
+/* 薄荷填充按钮：文字与图标统一固定深绿，避免暗色下品牌变量变浅导致看不清 */
+.primary svg, .file-pick-btn svg, .admin-workspace .el-button--primary svg { color: inherit !important; stroke: currentColor !important; }
+.primary:focus-visible, .primary:active:not(:disabled), .file-pick-btn:hover, .file-pick-btn:focus-visible { color: var(--btn-primary-text); }
+.file-pick-btn:hover { background: var(--btn-primary-hover); }
