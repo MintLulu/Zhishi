@@ -15,6 +15,7 @@ class MaterialExtractTest {
 
     @Test void forwardsModeAndValidatesEmptyContinuationBatches() throws Exception {
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var status=new java.util.concurrent.atomic.AtomicInteger(200);
         var requested=new AtomicReference<String>();
         var response=new AtomicReference<>("{\"blocks\":[],\"warnings\":[],\"nextOffset\":6}");
         try {
@@ -23,7 +24,7 @@ class MaterialExtractTest {
                     requested.set(exchange.getRequestURI().getQuery());
                     exchange.getRequestBody().readAllBytes();
                     var data=response.get().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                    exchange.sendResponseHeaders(200,data.length);
+                    exchange.sendResponseHeaders(status.get(),data.length);
                     exchange.getResponseBody().write(data);
                 }
             });
@@ -43,6 +44,13 @@ class MaterialExtractTest {
             assertEquals(503,assertThrows(ApiProblem.class,()->api.extract(file,"BOARD",0)).status);
             response.set("{\"blocks\":[],\"warnings\":[],\"nextOffset\":null}");
             assertEquals(503,assertThrows(ApiProblem.class,()->api.extract(file,"BOARD",6)).status);
+            status.set(422);
+            for (String code : java.util.List.of("CONTENT_EMPTY","OCR_EMPTY","FILE_ENCRYPTED","FILE_INVALID","PDF_PAGE_LIMIT","EXTRACT_LIMIT")) {
+                response.set(new ObjectMapper().writeValueAsString(java.util.Map.of("detail",code)));
+                assertEquals(code,assertThrows(ApiProblem.class,()->api.extract(file,"AUTO",0)).code);
+            }
+            status.set(503);
+            assertEquals("OCR_UNAVAILABLE",assertThrows(ApiProblem.class,()->api.extract(file,"AUTO",0)).code);
         } finally { server.stop(0); }
     }
 
@@ -65,6 +73,8 @@ class MaterialExtractTest {
         var file = new MockMultipartFile("file","photo.jpg","image/jpeg",new byte[]{1});
         assertEquals(400,assertThrows(ApiProblem.class,()->controller.extract(file,"bad",0)).status);
         assertEquals(400,assertThrows(ApiProblem.class,()->controller.extract(file,"AUTO",-1)).status);
+        var empty = new MockMultipartFile("file","blank.txt","text/plain",new byte[0]);
+        assertEquals("CONTENT_EMPTY",assertThrows(ApiProblem.class,()->controller.extract(empty,"AUTO",0)).code);
         var unknown = new MockMultipartFile("file","file.doc","text/plain",new byte[]{1});
         assertEquals(415,assertThrows(ApiProblem.class,()->controller.extract(unknown,"AUTO",0)).status);
         var plain = new MockMultipartFile("file","page.MD","text/plain",new byte[1024*1024+1]);

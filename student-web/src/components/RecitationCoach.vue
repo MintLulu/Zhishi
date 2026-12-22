@@ -30,14 +30,14 @@ const prompts = [
 </template>
 
 <style scoped>
-.coach{margin:1rem 0;border:1px solid #cde7eb;border-radius:13px;background:#f2fafb;padding:.75rem 1rem}
-.coach summary{cursor:pointer;color:#145968;font-weight:700}
+.coach{margin:1rem 0;border:1px solid var(--separator);border-radius:var(--radius-card);background:var(--bg-card);padding:.75rem 1rem}
+.coach summary{cursor:pointer;color:var(--brand-deep);font-weight:700}
 .coach summary svg{vertical-align:middle;margin-right:.2rem}
 .coach-terms{margin:.7rem 0}
 .coach-terms button{cursor:pointer;font:inherit}
-.coach-terms button[aria-pressed=true]{outline:2px solid #1d6898;outline-offset:1px}
+.coach-terms button[aria-pressed=true]{outline:2px solid var(--brand-deep-2);outline-offset:1px}
 .coach ul{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;gap:.6rem;margin:.8rem 0 .15rem}
-.coach li{display:grid;gap:.2rem;background:white;border:1px solid #dce9ee;border-radius:10px;padding:.55rem .7rem;color:#213a54;font-size:.875rem}
-.coach li span{color:#45617a}
+.coach li{display:grid;gap:.2rem;background:var(--bg-card);border:1px solid var(--separator);border-radius:10px;padding:.55rem .7rem;color:var(--text-primary);font-size:.875rem}
+.coach li span{color:var(--text-secondary)}
 @media (max-width:640px){.coach ul{grid-template-columns:1fr}}
 </style>

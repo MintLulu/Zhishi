@@ -33,6 +33,8 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.server
+      args:
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
     depends_on:
       mysql:
         condition: service_healthy

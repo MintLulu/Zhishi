@@ -82,8 +82,13 @@ public class AuthService {
         if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
             throw validation("password", "UTF-8 编码最多 72 字节");
         }
-        var row = db.find("SELECT id,password_hash,status FROM app_user WHERE account_norm=?", account);
-        boolean matches = passwords.matches(password, row.map(r -> "" + r.get("password_hash")).orElse(dummy));
+        var row = db.find("SELECT id,password_hash,password_setup_digest,status FROM app_user WHERE account_norm=?", account);
+        String storedHash = row.map(r -> "" + r.get("password_hash")).orElse(dummy);
+        String setupDigest = row.map(r -> r.get("password_setup_digest") == null ? "" : "" + r.get("password_setup_digest")).orElse("");
+        // 首次登录/重置密码签发的一次性口令可以直接作为初始密码在普通登录框登录；
+        // 登录后 must_change_password=true 会强制先设置新密码，改密成功即清除口令摘要。
+        boolean matches = passwords.matches(password, storedHash)
+            || (!setupDigest.isBlank() && setupDigest.equalsIgnoreCase(Tokens.sha256(password)));
         try {
             LoginRules.requireActive(matches, row.isPresent(), row.map(r -> "" + r.get("status")).orElse(""));
         } catch (RuntimeException e) {
@@ -182,7 +187,7 @@ public class AuthService {
                 Store.bool(row.get("must_change_password")), (String) row.get("session_id")));
     }
 
-    public Map<String,Object> changePassword(String userId, Map<String,Object> input) {
+    public Map<String,Object> changePassword(String userId, String sessionId, Map<String,Object> input) {
         String old=input.containsKey("oldPassword") ? raw(input,"oldPassword") : "";
         if (old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72) {
             throw validation("oldPassword","UTF-8 编码最多 72 字节");
@@ -190,10 +195,10 @@ public class AuthService {
         var user=db.require("SELECT password_hash,status,role,must_change_password FROM app_user WHERE id=?",userId);
         String currentHash=(String)user.get("password_hash");
         // 先校验原密码，再校验新密码格式与两次一致：错误提示优先级与用户感知一致（原密码错误最优先）
-        boolean forcedDefaultChange = old.isEmpty() && Store.bool(user.get("must_change_password"))
-            && Set.of("TEACHER", "ADMIN").contains(user.get("role"))
-            && passwords.matches(PasswordRules.DEFAULT, currentHash);
-        if (!"ACTIVE".equals(user.get("status")) || (!forcedDefaultChange && !passwords.matches(old,currentHash))) {
+        // 首次登录或密码被重置后的强制改密只需输入两次新密码，不要求原密码；
+        // 普通改密（未处于强制改密状态）仍必须校验原密码。
+        boolean forcedChange = old.isEmpty() && Store.bool(user.get("must_change_password"));
+        if (!"ACTIVE".equals(user.get("status")) || (!forcedChange && !passwords.matches(old,currentHash))) {
             throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
         }
         String newPassword = PasswordRules.chosen(raw(input, "newPassword"), "newPassword");
@@ -204,13 +209,17 @@ public class AuthService {
         return tx.execute(status -> {
             var locked=db.require("SELECT password_hash,status,role,must_change_password FROM app_user WHERE id=? FOR UPDATE",userId);
             if (!"ACTIVE".equals(locked.get("status")) || !currentHash.equals(locked.get("password_hash"))
-                || (forcedDefaultChange && (!Store.bool(locked.get("must_change_password"))
-                    || !Set.of("TEACHER", "ADMIN").contains(locked.get("role"))))) {
+                || (forcedChange && !Store.bool(locked.get("must_change_password")))) {
                 throw unauthenticated("WRONG_OLD_PASSWORD","原密码错误");
             }
-            db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoded,userId);
-            db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
-            return "STUDENT".equals(locked.get("role")) ? Map.of("loginRequired",true) : issue(userId);
+            db.run("UPDATE app_user SET password_hash=?,must_change_password=FALSE,password_setup_digest=NULL WHERE id=?",encoded,userId);
+            // 改密（无论主动修改还是首登/重置后的强制改密）保留当前会话，仅注销其他设备的会话；
+            // 管理员重置密码仍吊销全部会话。会话 ID 缺失时兜底吊销全部，避免遗留未知会话。
+            if (sessionId == null || sessionId.isBlank())
+                db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=?",userId);
+            else
+                db.run("UPDATE auth_session SET revoked=TRUE WHERE user_id=? AND revoked=FALSE AND id<>?",userId,sessionId);
+            return Map.of("loginRequired",false);
         });
     }
 

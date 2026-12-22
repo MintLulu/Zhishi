@@ -109,6 +109,30 @@ class Readers(unittest.TestCase):
         for i in [1, 3]:
             self.assertIn("Computer", blocks[i]["text"])
 
+    def test_long_pdf_and_error_codes(self):
+        def pages(count, password=None):
+            stream = io.BytesIO()
+            doc = Canvas(stream, encrypt=password)
+            for i in range(count):
+                doc.drawString(50, 600, f"Lesson {i}")
+                doc.showPage()
+            doc.save()
+            return stream.getvalue()
+
+        data = pages(161)
+        first = read("pdf", data)
+        self.assertEqual(first["nextOffset"], 160)
+        last = read("pdf", data, offset=160)
+        self.assertIsNone(last["nextOffset"])
+        self.assertEqual([b["text"] for b in first["blocks"] + last["blocks"]],
+                         [f"Lesson {i}" for i in range(161)])
+        with self.assertRaisesRegex(ValueError, "PDF_PAGE_LIMIT"):
+            read("pdf", pages(501))
+        with self.assertRaisesRegex(ValueError, "FILE_ENCRYPTED"):
+            read("pdf", pages(1, "secret"))
+        with self.assertRaisesRegex(ValueError, "CONTENT_EMPTY"):
+            read("txt", b"   ")
+
     def test_images(self):
         with Image.open(LESSON) as page:
             for ext in sorted(IMAGES):
@@ -195,6 +219,29 @@ class Readers(unittest.TestCase):
         result = read("zip", data)
         self.assertEqual(3, result["nextOffset"])
         self.assertEqual("Lesson", read("zip", data, offset=3)["blocks"][0]["text"])
+
+    def test_sort_merge_and_noise_filter(self):
+        from service import filter_courseware_rows, format_result, sort_and_merge_rows
+        def box(x0, y0, x1, y1):
+            return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        # Same-line table cells should merge left-to-right with spacing; stacked lines stay separate.
+        rows = [
+            (box(200, 10, 280, 30), "业务规则", 0.96),
+            (box(10, 12, 70, 30), "需求", 0.98),
+            (box(10, 32, 120, 50), "SHENZHEN", 0.95),
+            (box(10, 100, 40, 120), "u", 0.25),
+            (box(50, 100, 90, 120), "   ", 0.0),
+        ]
+        filtered = filter_courseware_rows(rows, handwritten=False)
+        merged = sort_and_merge_rows(filtered)
+        result = format_result(merged)
+        self.assertEqual("需求  业务规则\nSHENZHEN", result["text"])
+        self.assertEqual(0.95, result["confidence"])
+        self.assertEqual([], result["reviewLines"])
+        # Pure illustration noise (only <=2-char low-confidence fragments) should be dropped.
+        self.assertEqual([], filter_courseware_rows([(box(0, 0, 20, 20), "门", 0.77)], handwritten=False))
+        # Single high-confidence label is preserved.
+        self.assertEqual(1, len(filter_courseware_rows([(box(0, 0, 20, 20), "是", 0.95)], handwritten=False)))
 
 
 if __name__ == "__main__":

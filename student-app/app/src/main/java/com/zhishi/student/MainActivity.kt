@@ -60,6 +60,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Expose the WebView to Chrome DevTools only for debug builds.
+        // Release builds keep the production WebView surface closed.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -74,6 +77,14 @@ class MainActivity : Activity() {
             settings.userAgentString += " ZhishiStudent/${BuildConfig.VERSION_NAME} (AndroidWebView)"
             settings.allowFileAccess = false
             settings.allowContentAccess = true
+            // 页面是响应式移动端界面，禁用双指缩放，避免误触放大后界面错位
+            overScrollMode = View.OVER_SCROLL_NEVER
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            // 禁用长按唤起链接网址/文本选择菜单，避免长按导航图标弹出网址
+            isLongClickable = false
+            setOnLongClickListener { true }
             webViewClient = StudentWebViewClient()
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(
@@ -110,25 +121,15 @@ class MainActivity : Activity() {
                 ),
             )
             setOnApplyWindowInsetsListener { _, insets ->
-                val systemBars = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
-                )
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
-                val layoutParams = browser.layoutParams as FrameLayout.LayoutParams
-                layoutParams.setMargins(
-                    systemBars.left,
-                    systemBars.top,
-                    systemBars.right,
-                    max(systemBars.bottom, imeBottom),
-                )
-                browser.layoutParams = layoutParams
-                offline.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+                applySystemBarInsets(browser, insets)
                 WindowInsets.CONSUMED
             }
         }
+        // 首帧窗口 Insets 尚未下发时也先按状态栏高度留白，避免内容短暂顶进状态栏。
+        applySystemBarInsets(browser, null)
         installOfflinePage()
         setContentView(pageContainer)
-        pageContainer.requestApplyInsets()
+        pageContainer.post { pageContainer.requestApplyInsets() }
 
         updateBars(night)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -139,6 +140,33 @@ class MainActivity : Activity() {
         if (savedInstanceState == null || browser.restoreState(savedInstanceState) == null) {
             browser.loadUrl(BuildConfig.STUDENT_WEB_URL)
         }
+    }
+
+    /**
+     * 页面始终绘制在系统状态栏/刘海下方：浏览器容器预留顶部内边距，离线页同步避让。
+     * 优先使用当前可见的 systemBars/裁切区；状态栏瞬时隐藏或 Insets 尚未回调时回退到
+     * 不可见也计算的 statusBars 与系统状态栏高度资源，保证任何时刻都不“顶到”状态栏。
+     */
+    private fun applySystemBarInsets(browser: WebView, insets: WindowInsets?) {
+        val bars = insets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val stableTop = insets?.getInsetsIgnoringVisibility(
+            WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+        )?.top ?: 0
+        val top = max(bars?.top ?: 0, max(stableTop, statusBarHeight()))
+        val bottom = insets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())?.bottom ?: 0
+        val left = bars?.left ?: 0
+        val right = bars?.right ?: 0
+        (browser.layoutParams as? FrameLayout.LayoutParams)?.let { layoutParams ->
+            layoutParams.setMargins(left, top, right, bottom)
+            browser.layoutParams = layoutParams
+        }
+        if (::offline.isInitialized) offline.setPadding(left, top, right, bottom)
+    }
+
+    /** 系统状态栏高度资源（dimen 名称由 framework 提供），仅在 Insets 尚未到达时兜底。 */
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
     private fun installOfflinePage() {
@@ -162,7 +190,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateBars(dark: Boolean) {
-        val background = Color.parseColor(if (dark) "#0F1820" else "#F0FDFC")
+        val background = Color.parseColor(if (dark) "#0F1820" else "#F2F2F7")
+        window.decorView.setBackgroundColor(background)
         pageContainer.setBackgroundColor(background)
         webView?.setBackgroundColor(background)
         val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
@@ -244,6 +273,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
+        if (::pageContainer.isInitialized) pageContainer.post { pageContainer.requestApplyInsets() }
     }
 
     override fun onStop() {

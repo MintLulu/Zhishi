@@ -10,6 +10,8 @@ test('移动端 · V2 课程归档、复述体检和成长档案',async ({page})
   const course='计算机基础测试 '+run
   const material=await openLibraryMaterialImport(page,course,'版本管理测试')
   await page.locator('input[type=file]').setInputFiles({name:title+'.md',mimeType:'text/markdown',buffer:Buffer.from('# '+title+'\n栈只能在栈顶增加或删除元素。')})
+  await expect(material.getByRole('button',{name:'应用识别文本到正文'})).toBeEnabled({timeout:30000})
+  await material.getByRole('button',{name:'应用识别文本到正文'}).click()
   await material.getByLabel('评价知识点（每行一条）').fill('怎样应用栈')
   await material.getByRole('button',{name:'导入并保存'}).click()
   await expect(material).toBeHidden()

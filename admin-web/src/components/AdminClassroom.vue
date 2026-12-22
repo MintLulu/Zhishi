@@ -201,7 +201,7 @@ onMounted(load)
       </section>
     </div>
 
-    <AdminSocial view="class" />
+    <AdminSocial :key="session.classId" view="class" />
     <ClassAiConnectionSettings v-if="!currentClassDisabled" :key="session.user?.id + ':' + session.classId" :class-id="session.classId" />
     <p v-else class="panel muted">班级已禁用，恢复后可配置</p>
   </div>
@@ -248,15 +248,15 @@ onMounted(load)
 
 <style scoped>
 .classroom-stack { display: grid; gap: 16px; }
-.classroom-layout { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 14px; align-items: start; }
+.classroom-layout { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 14px; align-items: stretch; }
 .wrap-head { flex-wrap: wrap; gap: 8px; }
 .wrap-head h2 { white-space: nowrap; }
 .class-id-line { margin: 8px 0 12px; font-size: 12.5px; word-break: break-all; }
-.readonly-name { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #f6f9fc; border: 1px solid var(--line); }
+.readonly-name { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--bg-subtle); border: 1px solid var(--separator); }
 .readonly-name strong { font-size: 15px; }
 .code-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .code-box > div:first-child { display: grid; gap: 2px; }
-.code-value { font-size: 18px; letter-spacing: .06em; color: #095c57; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.code-value { font-size: 18px; letter-spacing: .06em; color: var(--brand-deep); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .assignment-row { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .assignment-row p { margin: 7px 0; }
 @media (max-width: 820px) { .classroom-layout { grid-template-columns: minmax(0, 1fr); } }

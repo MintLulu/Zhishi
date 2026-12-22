@@ -450,7 +450,7 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
 .review-overview div{display:grid;grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:.25rem .5rem;padding:.55rem .65rem;border-radius:10px;background:var(--soft)}
 .review-overview svg{color:var(--accent)}
 .review-overview .overview-bar{grid-column:1/-1;display:block;padding:0;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
-.review-overview .overview-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent),#4bc3f2);transition:width .25s ease}
+.review-overview .overview-bar i{display:block;height:100%;border-radius:inherit;background:var(--ring-fill);transition:width .25s ease}
 .review-overview strong{font-size:1.6rem;font-weight:760;letter-spacing:-.035em;color:var(--primary)}
 .review-overview span{grid-column:1/-1;font-size:.82rem;color:var(--muted)}
 .mastered-toggle{margin-left:auto;min-height:34px;padding:7px 11px;font-size:12px}
@@ -463,7 +463,7 @@ onBeforeUnmount(()=>document.removeEventListener('click',closeMenus))
 .row-more{position:relative;margin:0}
 .row-more>summary{list-style:none;min-height:38px;padding:8px 12px;font-size:12px}
 .row-more>summary::-webkit-details-marker{display:none}
-.more-menu{position:absolute;right:0;top:calc(100% + 5px);z-index:30;display:grid;gap:2px;min-width:9.5rem;padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 12px 32px rgba(15,32,48,.18)}
+.more-menu{position:absolute;right:0;top:calc(100% + 5px);z-index:30;display:grid;gap:2px;min-width:9.5rem;padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 12px 32px rgba(0,0,0,.12)}
 .more-menu button{display:flex;align-items:center;width:100%;min-height:38px;padding:.5rem .65rem;border:0;border-radius:8px;background:transparent;color:var(--ink);font-size:13px;text-align:left}
 .more-menu button:hover{background:var(--soft);color:var(--primary)}
 .archive-title small{display:block;margin:.15rem 0}

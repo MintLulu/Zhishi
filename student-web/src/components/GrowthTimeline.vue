@@ -27,9 +27,9 @@ const label:Record<string,string>={MASTERED:'已掌握',MISSED:'遗漏',UNSURE:'
 </template>
 
 <style scoped>
-.growth h3{margin:0;color:#173956}
-ol{list-style:none;padding:0;margin:.6rem 0;border:1px solid #dce9ee;max-height:18rem;overflow:auto;border-radius:12px}
-li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;min-height:3.3rem;padding:.4rem .55rem;border-bottom:1px solid #e5edf4}
+.growth h3{margin:0;color:var(--text-primary)}
+ol{list-style:none;padding:0;margin:.6rem 0;border:1px solid var(--separator);max-height:18rem;overflow:auto;border-radius:12px}
+li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;min-height:3.3rem;padding:.4rem .55rem;border-bottom:1px solid var(--separator)}
 li:last-child{border-bottom:0}
 li strong,li small{display:block}
 li strong{font-size:.875rem}

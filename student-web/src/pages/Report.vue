@@ -93,7 +93,7 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
   <p v-if="error" class="error" role="alert">{{ error }} <button class="link" @click="load">重试</button></p>
   <p v-if="loading && !series" class="panel empty">正在统计学习记录…</p>
   <template v-if="series">
-    <section class="panel">
+    <section class="panel history-panel">
       <div class="section-head"><h2>学习历史</h2><button class="link" :disabled="historyBusy" @click="historyPageLoad(1)">{{historyBusy?'正在加载…':historyPage?'刷新':'查看记录'}}</button></div>
       <p v-if="historyError" class="error">{{historyError}}</p>
       <p v-if="historyPage && !historyRows.length" class="muted">还没有学习记录</p>
@@ -183,6 +183,8 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
 </template>
 
 <style scoped>
+/* 学习历史与下方统计卡片之间留出与其余区块一致的间距，避免两块直接贴在一起 */
+.history-panel { margin-bottom: 14px; }
 .insight-banner { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; margin-bottom: 14px; }
 .streak-card h2, .mastery-row .section-head, .panel h2 { display: flex; align-items: center; gap: 6px; }
 .streak-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
@@ -194,7 +196,7 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
   --rate: 0%;
   flex: none;
   width: 88px; height: 88px; padding: 7px; border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--rate), var(--soft) 0);
+  background: conic-gradient(var(--ring-fill) var(--rate), var(--ring-track) 0);
   display: grid; place-items: center;
 }
 .mastery-ring > div {
@@ -208,18 +210,21 @@ const ratingNames: Record<string, string> = { MISSED: '遗漏', UNSURE: '存疑'
 .mastery-row:last-child { border-bottom: 0; }
 .row-title { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
 .row-title:hover { color: var(--primary); }
-.mastery-bar { height: 7px; border-radius: 999px; background: var(--soft); overflow: hidden; }
-.mastery-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--primary), #18a596); transition: width .25s ease; }
+.mastery-bar { height: 7px; border-radius: 999px; background: var(--ring-track); overflow: hidden; }
+.mastery-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ring-fill); transition: width .25s ease; }
 .weak-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .weak-row:last-child { border-bottom: 0; }
 .weak-info { min-width: 0; }
 .weak-info strong { display: block; font-size: 13.5px; overflow-wrap: anywhere; }
 .weak-info small { display: block; margin-top: 2px; }
+/* 网页端底部两组面板左右对应等高，内容长短不一时也不出现高低错位 */
+.home-bottom { align-items: stretch; }
 @media (max-width: 760px) {
   .insight-banner { grid-template-columns: 1fr; }
   .streak-metrics { gap: 6px; }
   .streak-metrics div { padding: 9px; }
   .streak-metrics strong { font-size: 19px; }
-  .mastery-ring-card { flex-direction: column; align-items: flex-start; }
+  .mastery-ring-card { flex-direction: column; align-items: center; text-align: center; gap: 12px; }
+  .mastery-copy { justify-items: center; }
 }
 </style>

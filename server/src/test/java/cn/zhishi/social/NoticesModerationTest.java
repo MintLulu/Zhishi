@@ -17,8 +17,6 @@ import static org.mockito.Mockito.*;
 class NoticesModerationTest {
     private static final String ADMIN = "00000000-0000-0000-0000-000000000020";
     private static final String OWNER = "00000000-0000-0000-0000-000000000030";
-    private static final String POST = "00000000-0000-0000-0000-000000000040";
-    private static final String COMMENT = "00000000-0000-0000-0000-000000000050";
 
     private final Store db = mock(Store.class);
     private final Notices notices = new Notices(db);
@@ -38,20 +36,20 @@ class NoticesModerationTest {
 
     @Test
     void moderationInsertsPostNotice() {
-        notices.moderation(OWNER, POST, null, "不当内容");
-        verify(db).run(contains("'MODERATION'"), anyString(), eq(OWNER), eq(POST), isNull(), eq("你的成果已被下架"), eq("不当内容"));
+        notices.moderation(OWNER, false, "不当内容");
+        verify(db).run(contains("'MODERATION'"), anyString(), eq(OWNER), eq("你的成果已被下架"), eq("不当内容"));
     }
 
     @Test
     void moderationInsertsCommentNotice() {
-        notices.moderation(OWNER, POST, COMMENT, "不当评论");
-        verify(db).run(contains("'MODERATION'"), anyString(), eq(OWNER), eq(POST), eq(COMMENT), eq("你的评论已被下架"), eq("不当评论"));
+        notices.moderation(OWNER, true, "不当评论");
+        verify(db).run(contains("'MODERATION'"), anyString(), eq(OWNER), eq("你的评论已被下架"), eq("不当评论"));
     }
 
     @Test
     void moderationSkipsModeratorSelf() {
-        notices.moderation(ADMIN, POST, null, "自检");
-        verify(db, never()).run(anyString(), any(), any(), any(), any(), any(), any());
+        notices.moderation(ADMIN, false, "自检");
+        verifyNoInteractions(db);
     }
 
     @Test

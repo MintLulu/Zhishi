@@ -46,21 +46,21 @@ const blocks = computed(() => parseMarkdown(props.content))
 </template>
 
 <style scoped>
-.md-view { color: #1f334a; line-height: 1.72; font-size: 14px; overflow-wrap: anywhere; word-break: break-word; }
+.md-view { color: var(--text-primary); line-height: 1.72; font-size: 14px; overflow-wrap: anywhere; word-break: break-word; }
 .md-view.compact { font-size: 13.5px; line-height: 1.65; }
 .md-view > :first-child { margin-top: 0; }
 .md-view > :last-child { margin-bottom: 0; }
-.md-view h1 { font-size: 1.25em; font-weight: 750; color: #10263b; margin: .9rem 0 .45rem; padding-bottom: .3rem; border-bottom: 1px solid #e1ebf4; }
-.md-view h2 { font-size: 1.12em; font-weight: 700; color: #153657; margin: .85rem 0 .4rem; }
-.md-view h3, .md-view h4 { font-size: 1.02em; font-weight: 700; color: #1c4c73; margin: .7rem 0 .35rem; }
+.md-view h1 { font-size: 1.25em; font-weight: 750; color: var(--text-primary); margin: .9rem 0 .45rem; padding-bottom: .3rem; border-bottom: 1px solid var(--separator); }
+.md-view h2 { font-size: 1.12em; font-weight: 700; color: var(--text-primary); margin: .85rem 0 .4rem; }
+.md-view h3, .md-view h4 { font-size: 1.02em; font-weight: 700; color: var(--brand-deep-2); margin: .7rem 0 .35rem; }
 .md-p { margin: .5rem 0; white-space: pre-wrap; }
 .md-list { margin: .5rem 0; padding-left: 1.35rem; }
 .md-list li { margin: .25rem 0; }
-.md-view code { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; font-size: .88em; background: #edf4fb; color: #16497a; padding: .12rem .35rem; border-radius: 5px; }
-.md-quote { margin: .6rem 0; padding: .5rem .85rem; border-left: 3px solid #2b7bc4; background: #f3f8fd; border-radius: 0 8px 8px 0; color: #36506b; }
+.md-view code { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; font-size: .88em; background: var(--brand-soft); color: var(--brand-deep); padding: .12rem .35rem; border-radius: 5px; }
+.md-quote { margin: .6rem 0; padding: .5rem .85rem; border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 0 8px 8px 0; color: var(--text-secondary); }
 .md-quote p { margin: .2rem 0; }
-.md-code { position: relative; margin: .65rem 0; padding: .75rem .9rem; border-radius: 10px; background: #132539; color: #e4f0fb; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+.md-code { position: relative; margin: .65rem 0; padding: .75rem .9rem; border-radius: 10px; background: #1c1c1e; color: #f2f2f7; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
 .md-code code { background: transparent; color: inherit; padding: 0; font-size: inherit; }
-.md-lang { display: block; margin-bottom: .35rem; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #7db4de; }
-.md-hr { border: 0; border-top: 1px solid #dce7f0; margin: .85rem 0; }
+.md-lang { display: block; margin-bottom: .35rem; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #aadfcc; }
+.md-hr { border: 0; border-top: 1px solid var(--separator); margin: .85rem 0; }
 </style>

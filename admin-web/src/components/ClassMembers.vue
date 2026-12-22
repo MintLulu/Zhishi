@@ -91,15 +91,15 @@ function askResetStudentPwd(row: ClassMember) {
   pendingAction.value = {
     title: '重置学生密码',
     danger: true,
-    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，影响该账号所在的全部班级，当前会话全部失效。`,
+    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发初始登录口令，影响该账号所在的全部班级，当前会话全部失效。`,
     run: async () => {
       const res = await api<{ setupToken: string }>('/admin/users/' + row.id + '/password', 'PUT')
       resultDialog.value = {
         title: '学生密码重置成功',
         lines: [
           `学生账号：${row.account}（${row.displayName}）`,
-          `一次性设置口令：${res.setupToken}`,
-          '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
+          `初始登录口令：${res.setupToken}`,
+          '请通知学生：在学生端登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
         ],
       }
       await load()
@@ -171,7 +171,7 @@ onMounted(() => void load())
       <ElTableColumn label="注册时间" min-width="135">
         <template #default="{ row }">{{ row.createdAt ? dateLabel(row.createdAt) : '—' }}</template>
       </ElTableColumn>
-      <ElTableColumn label="操作" min-width="165" fixed="right">
+      <ElTableColumn label="操作" min-width="165">
         <template #default="{ row }">
           <template v-if="isManager && row.role === 'STUDENT' && !currentClassDisabled">
             <ElButton v-if="canToggleStudent" link :type="row.status === 'ACTIVE' ? 'danger' : 'primary'" @click="askToggleStudent(row)">{{ row.status === 'ACTIVE' ? '停用' : '恢复' }}</ElButton>

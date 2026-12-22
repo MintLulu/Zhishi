@@ -55,13 +55,16 @@ const createdEntry = (adminsAfterCreate.data || []).find(row => row.account === 
 check('created administrator appears in the list as TEACHER', !!createdEntry && createdEntry.role === 'TEACHER' && createdEntry.mustChangePassword === true, createdEntry)
 const teacherId = createdEntry?.id
 
-const teacherLoginBlocked = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: teacherCreated.data?.setupToken } })
-check('setup token cannot be used as a login password', teacherLoginBlocked.code === 'INVALID_CREDENTIALS' || teacherLoginBlocked.status === 401, teacherLoginBlocked)
-const teacherSetup = await request('/auth/password-setup', {
-  method: 'POST',
-  body: { account: teacherAccount, setupToken: teacherCreated.data?.setupToken, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
+const teacherLogin1 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: teacherCreated.data?.setupToken } })
+check('initial setup token works as normal login password and forces password change', teacherLogin1.code === 'OK' && teacherLogin1.data?.user?.mustChangePassword === true, teacherLogin1)
+const teacherToken1 = teacherLogin1.data?.accessToken
+const teacherSetup = await request('/auth/password', {
+  method: 'PUT', token: teacherToken1,
+  body: { newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
 })
-check('ordinary admin completes password setup without logging in', teacherSetup.code === 'OK' && teacherSetup.data?.accepted === true && !teacherSetup.data?.accessToken, teacherSetup)
+check('ordinary admin completes forced password change with two new passwords only', teacherSetup.code === 'OK' && teacherSetup.data?.loginRequired === false, teacherSetup)
+check('session survives the forced password change (no re-login required)', (await request('/users/me', { token: teacherToken1 })).code === 'OK', teacherSetup)
+check('old setup token stops working after the password change', (await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: teacherCreated.data?.setupToken } })).status === 401, teacherCreated)
 const teacherLogin2 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: NEW_PASSWORD } })
 check('ordinary admin re-signs in after the password change', teacherLogin2.code === 'OK' && teacherLogin2.data?.user?.mustChangePassword === false, teacherLogin2)
 const teacherToken = teacherLogin2.data?.accessToken
@@ -118,11 +121,14 @@ check('sessions are revoked after the reset', staleToken.status === 401 || stale
 check('reset returns a one-time setup token', typeof reset.data?.setupToken === 'string' && reset.data.setupToken.length >= 8, reset)
 const teacherLogin3 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: NEW_PASSWORD } })
 check('old password stops working after reset', teacherLogin3.code === 'INVALID_CREDENTIALS' || teacherLogin3.status === 401, teacherLogin3)
-const teacherSetup2 = await request('/auth/password-setup', {
-  method: 'POST',
-  body: { account: teacherAccount, setupToken: reset.data?.setupToken, newPassword: 'Teacher-2026-New!', confirmPassword: 'Teacher-2026-New!' },
+const teacherLogin4 = await request('/auth/login', { method: 'POST', body: { account: teacherAccount, password: reset.data?.setupToken } })
+check('reset setup token works as normal login password and forces password change', teacherLogin4.code === 'OK' && teacherLogin4.data?.user?.mustChangePassword === true, teacherLogin4)
+const teacherSetup2 = await request('/auth/password', {
+  method: 'PUT', token: teacherLogin4.data?.accessToken,
+  body: { newPassword: 'Teacher-2026-New!', confirmPassword: 'Teacher-2026-New!' },
 })
-check('ordinary admin can complete setup after reset', teacherSetup2.code === 'OK', teacherSetup2)
+check('ordinary admin can complete forced password change after reset', teacherSetup2.code === 'OK' && teacherSetup2.data?.loginRequired === false, teacherSetup2)
+check('no re-login needed after the forced change following reset', (await request('/users/me', { token: teacherLogin4.data?.accessToken })).code === 'OK', teacherSetup2)
 
 // --- audit trail (super admin only) ---
 const audit = await request('/admin/audit', { token: superToken })

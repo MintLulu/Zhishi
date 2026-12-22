@@ -1,7 +1,6 @@
 import { constants, createDecipheriv, generateKeyPairSync, privateDecrypt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { createClient } from '../../packages/web-api/index.ts'
 import { isSecureAiSettingsTransport } from '../../packages/web-api/ai-settings.ts'
 
 test.use({trace:'off',video:'off',screenshot:'off'})
@@ -323,10 +322,6 @@ test('HTTP 非回环正常入口封装完整密钥并在失败后保留待提交
 })
 
 test('HTTP 发送守卫隔离明文字段、跨源地址和已切换会话', async () => {
-  const clientSource = fileURLToPath(new URL('../../packages/web-api/index.ts', import.meta.url))
-  const bundled = await build({entryPoints:[clientSource], bundle:true, write:false, format:'esm'})
-  const clientModule = 'data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64')
-  const {createClient} = await import(clientModule) as typeof import('../../packages/web-api/index.ts')
   const originals = Object.fromEntries(['location','window','fetch','sessionStorage','crypto'].map(name =>
     [name, Object.getOwnPropertyDescriptor(globalThis,name)],
   ))

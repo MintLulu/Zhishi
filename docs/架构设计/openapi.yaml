@@ -654,12 +654,12 @@ paths:
                             confidence: {type: number, nullable: true}
                       warnings: {type: array, items: {type: string}}
                       nextOffset: {type: integer, nullable: true}
-        '400': {description: 空文件、无效模式或偏移量}
+        '400': {description: 无效模式或偏移量}
         '401': {description: 未登录}
         '403': {description: 无当前班级权限或需修改密码}
         '413': {description: 文件过大}
         '415': {description: 不支持该扩展名}
-        '422': {description: 无有效内容或文件损坏、加密、超限}
+        '422': {description: CONTENT_EMPTY、OCR_EMPTY、FILE_INVALID、FILE_ENCRYPTED、PDF_PAGE_LIMIT（超过 500 页）或 EXTRACT_LIMIT}
         '429': {description: 服务繁忙，稍后重试}
         '503': {description: 服务不可用或超时}
   /materials/ocr:
@@ -2689,7 +2689,7 @@ paths:
                     - type: object
                       required: [loginRequired]
                       properties:
-                        loginRequired: {type: boolean, enum: [true]}
+                        loginRequired: {type: boolean, enum: [false]}
                   requestId:
                     type: string
                 required:
@@ -2715,7 +2715,7 @@ paths:
           $ref: '#/components/responses/Error500'
       summary: PUT /auth/password
       operationId: putauth_password
-      description: 需要有效认证。普通改密必须验证 oldPassword；仅教师或超级管理员以默认密码登录且 mustChangePassword=true 时可省略原密码。学生改密后吊销所有会话，返回 loginRequired，必须重新登录。管理端改密后返回新会话。
+      description: 需要有效认证。普通改密必须验证 oldPassword；仅教师或超级管理员以默认密码登录且 mustChangePassword=true 时可省略原密码。改密成功后保留当前会话并吊销该账号其他设备的会话，返回 loginRequired=false，无需重新登录。管理员重置密码仍吊销全部会话。
       parameters:
       - name: X-Request-Id
         in: header
@@ -3302,8 +3302,9 @@ paths:
   /admin/admins/{id}:
     put:
       tags: [Admin]
-      summary: 更新教师账号状态或昵称
+      summary: 编辑教师资料及管理班级
       operationId: putadmin_admins_id
+      description: 仅超级管理员。displayName 和 classIds 在同一事务保存，班级校验失败时整笔回滚。classIds 省略则不修改任教关系，空数组解除有效班级关系；已禁用班级的既有关系始终冻结，不能通过本接口新增禁用班级关系。保留独立班级分配接口以兼容已有客户端。
       parameters:
       - {name: id, in: path, required: true, schema: *id001}
       requestBody:
@@ -3314,10 +3315,13 @@ paths:
               type: object
               properties:
                 displayName: {type: string, maxLength: 80}
+                classIds:
+                  type: array
+                  items: *id001
                 enabled: {type: boolean}
                 reason: {type: string, maxLength: 500}
       responses:
-        '200': {description: 更新成功。}
+        '200': {description: 教师信息和班级关系保存成功，审计记录同步写入。}
         '400': {$ref: '#/components/responses/Error400'}
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
@@ -4280,46 +4284,6 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
-  /admin/admins/{id}:
-    put:
-      tags: [Admin]
-      summary: 编辑教师资料及管理班级
-      operationId: putadmin_admins_id
-      description: 仅超级管理员。displayName 和 classIds 在同一事务保存，班级校验失败时整笔回滚。classIds 省略则不修改任教关系，空数组解除有效班级关系；已禁用班级的既有关系始终冻结，不能通过本接口新增禁用班级关系。保留独立班级分配接口以兼容已有客户端。
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                displayName:
-                  type: string
-                  maxLength: 80
-                classIds:
-                  type: array
-                  items: *id001
-                enabled:
-                  type: boolean
-                reason:
-                  type: string
-                  maxLength: 500
-      responses:
-        '200':
-          description: 教师信息和班级关系保存成功，审计记录同步写入。
-        '400':
-          $ref: '#/components/responses/Error400'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '403':
-          $ref: '#/components/responses/Error403'
-        '404':
-          $ref: '#/components/responses/Error404'
   /admin/admins/batch:
     post:
       tags:
@@ -10385,6 +10349,32 @@ paths:
                   maxLength: 500
               required:
               - reason
+  /admin/posts/{id}/restore:
+    post:
+      tags: [Circle]
+      summary: 恢复被管理员下架的成果
+      operationId: postadmin_posts_id_restore
+      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员，班级仍需允许公开发布。
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      - {name: X-Request-Id, in: header, required: false, schema: {type: string, maxLength: 128}}
+      - {name: X-Class-Id, in: header, required: false, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: 已恢复公开}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /admin/comments/{id}/hide:
     post:
       tags:
@@ -10466,6 +10456,32 @@ paths:
                   maxLength: 500
               required:
               - reason
+  /admin/comments/{id}/restore:
+    post:
+      tags: [Circle]
+      summary: 恢复被管理员下架的评论
+      operationId: postadmin_comments_id_restore
+      description: TEACHER、ADMIN；教师必须是所选班级有效教师成员，班级仍需允许公开发布。
+      parameters:
+      - {name: id, in: path, required: true, schema: *id001}
+      - {name: X-Request-Id, in: header, required: false, schema: {type: string, maxLength: 128}}
+      - {name: X-Class-Id, in: header, required: false, schema: *id001}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: 已恢复公开}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /admin/reports:
     get:
       tags:
@@ -12065,7 +12081,6 @@ components:
       description: AUTO 仅在未提供非空手动 points 时调用本地规则解析；有候选点为 AWAITING_CONFIRMATION，空结果为 PROCESSING_FAILED，须通过知识点 PUT 人工确认。非空手动 points 直接 READY 且 parseMode=MANUAL；MANUAL 无点为 AWAITING_POINTS。
       type: object
       properties:
-        courseNo: {type: string}
         id: *id001
         ownerId: *id001
         ownerDisplayName:

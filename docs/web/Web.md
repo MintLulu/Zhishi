@@ -54,7 +54,7 @@ API_PROXY_TARGET=http://127.0.0.1:18080
 课件在浏览器本地提取文字，PDF worker 随应用本地加载，无需上传原始 PDF/DOCX/PPTX 到转换服务。成功导入 PDF/DOCX/PPTX 且未填写手动知识点时，会将提取方式切换为 AUTO；已有手动知识点时保留选择，TXT/Markdown 也保持用户当前选择的提取方式。保存材料时提取出的正文仍会发送给本项目后端。
 
 - TXT/MD/Markdown 最大 1 MiB，必须是有效 UTF-8；PDF/DOCX/PPTX 最大 20 MiB。
-- PDF 最多读取前 80 页；扫描件无文字时需先在外部完成 OCR，项目不内置 OCR。
+- 旧浏览器本地解析器最多读取 PDF 前 80 页。双 Web 的材料预览使用服务端 /materials/extract，支持最多 500 页的 PDF 和扫描件 OCR。
 - Office ZIP 最多 500 条目、解压总量最多 25 MiB；旧 `.doc`、`.ppt` 需先另存为 `.docx`、`.pptx`。
 - 正文超过 16000 字符会截断并提示，建议按章节拆分；导入结果需要人工检查，不能保留原课件的完整视觉排版。
 

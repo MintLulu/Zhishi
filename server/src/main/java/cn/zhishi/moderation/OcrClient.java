@@ -96,8 +96,7 @@ public final class OcrClient {
                     : HttpResponse.BodySubscribers.replacing(new byte[0]);
             });
             if(response.statusCode()==429) throw busy();
-            if(response.statusCode()==422)
-                throw new ApiProblem(422,"EXTRACT_FAILED","没有可提取的文字，或文件已加密、损坏、超出解析限制。请检查后拆分或换图重试");
+            if(response.statusCode()==422) throw extractionError(response.body());
             if(response.statusCode()!=200) throw unavailable();
             var result=json.readValue(response.body(),Extraction.class);
             if(result==null || result.blocks()==null || result.warnings()==null
@@ -118,11 +117,30 @@ public final class OcrClient {
         }
     }
 
+    // Only expose known parser outcomes, never raw service diagnostics.
+    private ApiProblem extractionError(byte[] body) {
+        String code;
+        try {
+            code=json.readTree(body).path("detail").asText("");
+        } catch(IOException ex) {
+            code="";
+        }
+        return switch(code) {
+            case "CONTENT_EMPTY" -> new ApiProblem(422,code,"内容为空，未找到正文。请检查文件后重试");
+            case "OCR_EMPTY" -> new ApiProblem(422,code,"图片或扫描页未识别出文字，请换用清晰图片或手动输入正文");
+            case "FILE_ENCRYPTED" -> new ApiProblem(422,code,"文件已加密，请上传解密后的副本");
+            case "FILE_INVALID" -> new ApiProblem(422,code,"文件内容无法读取，请检查格式和扩展名是否一致，或重新导出文件");
+            case "PDF_PAGE_LIMIT" -> new ApiProblem(422,code,"PDF 超过 500 页，请拆分后分次上传");
+            case "EXTRACT_LIMIT" -> new ApiProblem(422,code,"内容超出解析资源限制，请拆分文档或降低图片分辨率");
+            default -> new ApiProblem(422,"EXTRACT_FAILED","文件解析失败，请重新导出文件或手动输入正文");
+        };
+    }
+
     private static ApiProblem busy() {
         return new ApiProblem(429,"OCR_BUSY","文字识别繁忙，请稍后重试");
     }
 
     private static ApiProblem unavailable() {
-        return new ApiProblem(503,"OCR_UNAVAILABLE","文字识别服务暂不可用，请稍后重试");
+        return new ApiProblem(503,"OCR_UNAVAILABLE","OCR 文字识别服务暂不可用，请稍后重试");
     }
 }

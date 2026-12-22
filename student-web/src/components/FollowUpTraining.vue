@@ -137,34 +137,34 @@ onMounted(fetchPrompts)
 .follow-up-deck {
   padding: 1rem 1.1rem;
   margin: 1rem 0;
-  border: 1px solid #d5e6ef;
-  border-radius: 15px;
-  background: linear-gradient(160deg, #f6fbfd, #ffffff 65%);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
-.follow-up-deck h3 { display: flex; align-items: center; gap: .45rem; margin: 0; color: #16495e; font-size: 16px; }
+.follow-up-deck h3 { display: flex; align-items: center; gap: .45rem; margin: 0; color: var(--text-primary); font-size: 16px; }
 .deck-lead { margin: .4rem 0 .75rem; font-size: 13px; }
 .step-strip { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
 .step-chip {
   display: inline-flex; align-items: center; gap: .3rem;
-  padding: .35rem .7rem; border: 1px solid #d3e2ef; border-radius: 999px;
-  background: #fff; color: #46607d; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  padding: .35rem .7rem; border: 1px solid var(--separator); border-radius: 999px;
+  background: var(--bg-card); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
-.step-chip.done { border-color: #9ed9d5; background: #edf9f8; color: #0e6f73; }
-.step-chip.active { border-color: #2c6fd1; background: #1c5bc1; color: #fff; box-shadow: 0 2px 8px #1c5bc12e; }
+.step-chip.done { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-deep); }
+.step-chip.active { border-color: var(--brand); background: var(--brand); color: var(--btn-primary-text); box-shadow: none; }
 .prompt-card {
-  padding: .85rem 1rem; border-radius: 12px; border: 1px solid #d7e7f5;
-  background: #f2f8ff; margin-bottom: .75rem;
+  padding: .85rem 1rem; border-radius: 12px; border: 1px solid var(--separator);
+  background: var(--brand-soft); margin-bottom: .75rem;
 }
 .prompt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .4rem; }
-.prompt-order { font-size: 11.5px; font-weight: 700; color: #365c87; letter-spacing: .02em; }
+.prompt-order { font-size: 11.5px; font-weight: 700; color: var(--brand-deep-2); letter-spacing: .02em; }
 .reason-tag {
   display: inline-flex; align-items: center; gap: .25rem;
   font-size: 11.5px; font-weight: 650; padding: 2px 8px; border-radius: 999px;
-  background: #e1f3f5; color: #0e656f;
+  background: var(--bg-card); color: var(--brand-deep);
 }
-.prompt-question { margin: 0; font-size: 14.5px; font-weight: 650; color: #132d49; line-height: 1.55; }
+.prompt-question { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--text-primary); line-height: 1.55; }
 .prompt-form label { margin-top: 0; }
 .prompt-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .65rem; }
-.notice-inline { color: #0e706e; font-weight: 600; font-size: 13px; }
+.notice-inline { color: var(--success-text); font-weight: 600; font-size: 13px; }
 .nav-btn { min-height: 34px; padding: 0 11px; font-size: 12.5px; }
 </style>

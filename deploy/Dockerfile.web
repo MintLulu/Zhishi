@@ -3,7 +3,14 @@ WORKDIR /app
 COPY student-web/package*.json student-web/
 COPY admin-web/package*.json admin-web/
 COPY packages/web-ui/package.json packages/web-ui/
-RUN npm --prefix student-web ci && npm --prefix admin-web ci
+RUN set -eu; \
+    for attempt in 1 2 3; do \
+        npm --prefix student-web ci --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=60000 \
+        && npm --prefix admin-web ci --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=60000 \
+        && break; \
+        if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+        sleep $((attempt * 10)); \
+    done
 COPY student-web student-web
 COPY admin-web admin-web
 COPY packages packages

@@ -4,18 +4,20 @@ import { ElButton, ElInput, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/dist/index.css'
 import {
   ArrowLeft, BarChart3, BookOpen, Building2, Download, ExternalLink, Flag,
-  FolderKanban, GraduationCap, Hash, KeyRound, LogOut, MessageSquare,
+  FolderKanban, GraduationCap, Hash, Heart, KeyRound, LogOut, MessageSquare,
   School, ShieldCheck, Sparkles, UserCheck, Users, UsersRound,
 } from 'lucide-vue-next'
-import { api, blob, currentClassDisabled, dateLabel, loadClasses, message, selectClass, session, type Page } from '../api/client'
+import { api, blob, currentClassDisabled, dateLabel, extractBatch, loadClasses, message, newId, selectClass, session, type Page } from '../api/client'
 import { writeClipboard } from '../clipboard'
 import type { ClassActivity, Material, Post } from '../types'
 import Dialog from '../components/Dialog.vue'
 import KnowledgePointEditor, { type EditablePoint } from '../components/KnowledgePointEditor.vue'
 import MarkdownView from '../components/MarkdownView.vue'
-import { parseCourseware } from '../courseware'
+import MaterialExtractPreview from '@zhishi/web-ui/MaterialExtractPreview.vue'
 import Media from '../components/Media.vue'
 import ActivityChart from '../components/ActivityChart.vue'
+import CircleMonitor from '../components/CircleMonitor.vue'
+import AdminCirclePostCard from '../components/AdminCirclePostCard.vue'
 import AdminSocial from '../components/AdminSocial.vue'
 import AdminClassroom from '../components/AdminClassroom.vue'
 import ClassRecords from '../components/ClassRecords.vue'
@@ -139,6 +141,12 @@ const joinCodeDraft = ref<ClassRow | null>(null)
 const joinCodeInput = ref('')
 
 const courseFilter = ref('')
+const circleQuery = ref('')
+const circleState = ref<'ALL'|'VISIBLE'|'HIDDEN'|'WITHDRAWN'|'PRIVATE'>('ALL')
+const shownPosts = computed(() => posts.value.filter(row =>
+  (!circleQuery.value || [row.author, row.text, row.course || '', row.resultCard || '', ...(row.tags || [])].some(value => value.toLowerCase().includes(circleQuery.value.toLowerCase()))) &&
+  (circleState.value === 'ALL' || (circleState.value === 'PRIVATE' ? row.visibility === 'PRIVATE' : row.state === circleState.value)),
+))
 const classFilter = ref('')
 const classStatus = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
 const shownClasses = computed(() => classRows.value.filter(row =>
@@ -181,18 +189,11 @@ const busy = ref(false)
 const versionList = ref<Material[]>()
 const editing = ref<Material | null>()
 const coursewareBusy = ref(false)
-const coursewareSummary = ref('')
-const coursewareWarning = ref('')
-let coursewareRequest = 0
-function resetCourseware() {
-  ++coursewareRequest
-  coursewareBusy.value = false
-  coursewareSummary.value = ''
-  coursewareWarning.value = ''
+const extractMode = ref<'AUTO' | 'HANDWRITING' | 'BOARD'>('AUTO')
+function handleAutoParse() {
+  if (!draft.value.points.trim()) draft.value.parseMode = 'AUTO'
 }
-watch(editing, resetCourseware, { flush: 'sync' })
 onBeforeUnmount(() => {
-  resetCourseware()
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', handleHashChange)
     window.removeEventListener('pointerdown', closeAvatarOnOutside)
@@ -208,6 +209,11 @@ const loadingPoints = ref(false)
 let pointsRequest = 0
 const draft = ref({ title: '', course: '', courseId: '', courseName: '', content: '', points: '', parseMode: 'MANUAL' })
 const post = ref<Post>()
+const postImageViewer = ref<string>()
+const postCommentDraft = ref('')
+const postInteractionBusy = ref(false)
+const postInteractionError = ref('')
+const pendingLikeIds = ref<string[]>([])
 const confirmation = ref<{ label: string; path: string; method: string; data?: object }>()
 const reason = ref('')
 
@@ -343,8 +349,8 @@ async function createAdmin() {
       copyValue: result.setupToken,
       lines: [
         `账号：${d.account}（${d.displayName}）`,
-        `一次性设置口令：${result.setupToken}`,
-        '请通知对方在登录页使用「设置初始密码」，输入该口令后自行设置登录密码。口令仅显示一次。',
+        `初始登录口令：${result.setupToken}`,
+        '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
       ],
     }
     await load('admins')
@@ -369,7 +375,7 @@ function toggleAdmin(row: AdminAccount) {
 function resetAdminPwd(row: AdminAccount) {
   askAction(
     '重置教师密码',
-    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，对方当前登录会话全部失效。`,
+    `确认重置教师「${row.displayName}（${row.account}）」的密码？将签发初始登录口令，对方当前登录会话全部失效。`,
     async () => {
       const result = await api<{ setupToken: string }>('/admin/admins/' + row.id + '/password', 'PUT')
       resultDialog.value = {
@@ -377,8 +383,8 @@ function resetAdminPwd(row: AdminAccount) {
         copyValue: result.setupToken,
         lines: [
           `教师账号：${row.account}（${row.displayName}）`,
-          `一次性设置口令：${result.setupToken}`,
-          '请通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+          `初始登录口令：${result.setupToken}`,
+          '请通知对方：在登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
         ],
       }
       await load('admins')
@@ -414,11 +420,11 @@ function batchAdmins(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE')
       const tokens = res.items.filter(item => item.success && item.setupToken)
       if (action === 'RESET_PASSWORD' && tokens.length) {
         resultDialog.value = {
-          title: '已签发一次性设置口令',
+          title: '已签发初始登录口令',
           copyValue: tokens.map(item => `${item.id}: ${item.setupToken}`).join('\n'),
           lines: [
             ...tokens.map(item => `${item.id}：${item.setupToken}`),
-            '请分别通知对方在登录页使用「设置初始密码」。口令仅显示一次。',
+            '请分别通知对方：在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
           ],
         }
       }
@@ -691,7 +697,7 @@ function changeClass(event: Event) {
 // ===== 学习材料 =====
 function edit(material: Material | null) {
   if (currentClassDisabled.value) return
-  resetCourseware()
+  extractMode.value = 'AUTO'
   editing.value = material
   modalError.value = ''
   draft.value = {
@@ -705,36 +711,12 @@ function edit(material: Material | null) {
   }
 }
 
-async function readCourseware(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  const request = ++coursewareRequest
-  coursewareBusy.value = true
-  coursewareSummary.value = ''
-  coursewareWarning.value = ''
-  modalError.value = ''
-  try {
-    const result = await parseCourseware(file)
-    if (request !== coursewareRequest || editing.value === undefined) return
-    draft.value.content = result.content
-    if (!draft.value.title) draft.value.title = result.title.slice(0, 160)
-    if (/\.(pdf|docx|pptx)$/i.test(file.name) && !draft.value.points.trim()) draft.value.parseMode = 'AUTO'
-    coursewareSummary.value = result.summary
-    coursewareWarning.value = result.warning
-  } catch (cause) {
-    if (request === coursewareRequest) modalError.value = message(cause)
-  } finally {
-    if (request === coursewareRequest) coursewareBusy.value = false
-  }
-}
-
 async function saveMaterial() {
   if (currentClassDisabled.value) return
   if (coursewareBusy.value) return
   await act(async () => {
     const current = editing.value
+    if (draft.value.content.length > 160000) throw new Error('正文超过 160000 字符，请拆分后分次导入。')
     const points = draft.value.parseMode === 'AUTO' ? [] : draft.value.points.split('\n').map(value => value.trim()).filter(Boolean)
     if (draft.value.parseMode === 'MANUAL' && !points.length) throw new Error('请至少填写一条有效知识点（每行一条）。')
     const path = current ? '/materials/' + current.id + '/versions' : '/materials'
@@ -744,7 +726,7 @@ async function saveMaterial() {
       : draft.value.courseName
         ? { courseName: draft.value.courseName }
         : current ? {} : { courseName: '未分类' }
-    await api(path, 'POST', {
+    const saved = await api<Material>(path, 'POST', {
       ...(current ? {} : { classId: session.classId, sourceType: 'TEACHER_CLASS', visibility: 'CLASS' }),
       ...course,
       title: draft.value.title, content: draft.value.content,
@@ -752,7 +734,9 @@ async function saveMaterial() {
       points,
     })
     editing.value = undefined
-    flash('材料版本已保存')
+    flash(saved.parseStatus === 'PROCESSING_FAILED'
+      ? '正文已保存，知识点提取失败。请点击“维护知识点”手动补充。'
+      : saved.parseStatus === 'AWAITING_CONFIRMATION' ? '正文已保存，请核对并确认知识点。' : '材料版本已保存')
     await load()
   })
 }
@@ -817,8 +801,35 @@ function archive(row: Material) {
   )
 }
 async function open(id: string) {
-  try { post.value = await api('/admin/posts/' + id) }
-  catch (e) { fault.value = message(e) }
+  try {
+    postInteractionError.value = ''
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + id)
+  } catch (e) { fault.value = message(e) }
+}
+async function likePost(row: Post) {
+  if (row.state !== 'VISIBLE' || row.visibility !== 'PUBLIC' || currentClassDisabled.value || pendingLikeIds.value.includes(row.id)) return
+  pendingLikeIds.value = [...pendingLikeIds.value, row.id]
+  try {
+    const result = await api<{liked:boolean;likeCount:number}>('/posts/' + row.id + '/likes', 'PUT', { enabled: !row.liked })
+    const patch = (item: Post) => item.id === row.id ? { ...item, liked: result.liked, likeCount: result.likeCount } : item
+    posts.value = posts.value.map(patch)
+    if (post.value?.id === row.id) post.value = patch(post.value)
+  } catch (e) { fault.value = message(e) }
+  finally { pendingLikeIds.value = pendingLikeIds.value.filter(id => id !== row.id) }
+}
+async function addAdminComment() {
+  const target = post.value
+  const text = postCommentDraft.value.trim()
+  if (!target || !text || target.state !== 'VISIBLE' || target.visibility !== 'PUBLIC' || currentClassDisabled.value || postInteractionBusy.value) return
+  postInteractionBusy.value = true;postInteractionError.value = ''
+  try {
+    await api('/posts/' + target.id + '/comments', 'POST', { id: newId(), text })
+    postCommentDraft.value = ''
+    post.value = await api('/admin/posts/' + target.id)
+    posts.value = posts.value.map(row => row.id === target.id ? { ...row, commentCount: post.value?.commentCount ?? row.commentCount } : row)
+  } catch (e) { postInteractionError.value = message(e) }
+  finally { postInteractionBusy.value = false }
 }
 
 function enterClass(id: string) { selectClass(id) }
@@ -904,12 +915,6 @@ onMounted(() => {
 
     <div class="admin-stage">
       <header class="workspace-topbar">
-        <div class="topbar-left">
-          <p class="eyebrow">
-            {{ inClassView ? ('班级空间 / ' + currentClassName) : '平台全局管理' }}
-          </p>
-          <h1>{{ activeNav?.label || '管理后台' }}</h1>
-        </div>
         <div class="topbar-right">
           <select
             v-if="session.user?.role === 'TEACHER' && session.classes.length"
@@ -935,6 +940,9 @@ onMounted(() => {
       </header>
 
       <main class="admin-workspace">
+        <div class="page-title admin-page-title">
+          <div><h1>{{ activeNav?.label || '管理后台' }}</h1></div>
+        </div>
         <div class="admin-content">
           <p v-if="props.error || fault" class="error" role="alert">{{ props.error || fault }} <button class="link" @click="load()">重试</button></p>
           <p v-if="props.sessionNotice || notice" class="notice" role="status">{{ props.sessionNotice || notice }}</p>
@@ -1010,10 +1018,10 @@ onMounted(() => {
               <ElTableColumn label="状态" min-width="135">
                 <template #default="{ row }">
                   <ElTag :type="row.archived ? 'info' : 'success'">{{ row.archived ? '已归档' : '开放' }}</ElTag>
-                  <ElTag v-if="needsPoints(row)" type="warning" style="margin-left: 4px">{{ row.parseStatus === 'AWAITING_CONFIRMATION' ? '待确认知识点' : '待补知识点' }}</ElTag>
+                  <ElTag v-if="needsPoints(row)" type="warning" style="margin-left: 4px">{{ row.parseStatus === 'PROCESSING_FAILED' ? '知识点提取失败，请手动补充' : row.parseStatus === 'AWAITING_CONFIRMATION' ? '待确认知识点' : '待补知识点' }}</ElTag>
                 </template>
               </ElTableColumn>
-              <ElTableColumn label="操作" min-width="260" fixed="right">
+              <ElTableColumn label="操作" min-width="260">
                 <template #default="{ row }">
                   <ElButton v-if="!currentClassDisabled" type="primary" link @click="edit(row)">编辑</ElButton>
                   <ElButton v-if="!currentClassDisabled" type="primary" link @click="openPoints(row)">维护知识点</ElButton>
@@ -1028,32 +1036,39 @@ onMounted(() => {
           <ClassRecords v-else-if="tab === 'progress'" view="progress" />
 
           <!-- ===== 班级空间：4. 学习圈子（为刘名芝预留独立模块容器） ===== -->
-          <section v-else-if="tab === 'circle'" class="panel table-panel" :data-circle-class-id="session.classId">
+          <section v-else-if="tab === 'circle'" class="circle-workspace" :data-circle-class-id="session.classId">
+            <CircleMonitor :key="session.classId" :class-id="session.classId" @open-reports="navigate('reports')" />
+            <div class="panel table-panel">
             <div class="section-head">
-              <h2>学习圈子内容管理</h2>
-              <span class="pill">共 {{ posts.length }} 条公开成果</span>
+              <div><h2>学习圈子内容管理</h2><p class="muted">查看成果详情、图片、评论和审核状态。</p></div>
+              <span class="pill">显示 {{ shownPosts.length }} / {{ posts.length }} 条</span>
             </div>
-            <ElTable :data="posts" empty-text="暂无可管理的学习圈子成果" stripe>
-              <ElTableColumn prop="author" label="发布者" min-width="115" />
-              <ElTableColumn prop="text" label="公开文案" min-width="220" show-overflow-tooltip />
-              <ElTableColumn prop="commentCount" label="评论" min-width="75" />
-              <ElTableColumn label="状态" min-width="95">
-                <template #default="{ row }">
-                  <ElTag :type="row.state === 'VISIBLE' ? 'success' : 'warning'">{{ row.state === 'VISIBLE' ? '可见' : '已下架' }}</ElTag>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="操作" min-width="140" fixed="right">
-                <template #default="{ row }">
-                  <ElButton link type="primary" @click="open(row.id)">查看</ElButton>
-                  <ElButton v-if="row.state === 'HIDDEN'" link type="success" @click="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')">恢复公开</ElButton>
-                  <ElButton v-if="row.state === 'VISIBLE' && !currentClassDisabled" link type="danger" @click="confirm('下架成果', '/admin/posts/' + row.id + '/hide')">下架</ElButton>
-                </template>
-              </ElTableColumn>
-            </ElTable>
+            <div class="filters circle-admin-filters">
+              <ElInput v-model="circleQuery" clearable placeholder="搜索发布者、正文、课程、卡片或标签" aria-label="搜索学习圈子成果" />
+              <select v-model="circleState" aria-label="筛选成果状态">
+                <option value="ALL">全部状态</option><option value="VISIBLE">公开可见</option><option value="PRIVATE">仅作者可见</option><option value="HIDDEN">已下架</option><option value="WITHDRAWN">已撤回</option>
+              </select>
+              <ElButton link type="primary" @click="circleQuery='';circleState='ALL'">清除筛选</ElButton>
+            </div>
+            <div v-if="shownPosts.length" class="circle-feed">
+              <AdminCirclePostCard
+                v-for="row in shownPosts"
+                :key="row.id"
+                :post="row"
+                :disabled="currentClassDisabled"
+                :pending="pendingLikeIds.includes(row.id)"
+                @open="open(row.id)"
+                @like="likePost(row)"
+                @hide="confirm('下架成果', '/admin/posts/' + row.id + '/hide')"
+                @restore="confirm('恢复公开', '/admin/posts/' + row.id + '/restore')"
+              />
+            </div>
+            <p v-else class="empty circle-empty">暂无符合筛选条件的成果</p>
+            </div>
           </section>
 
           <!-- ===== 班级空间：5. 举报管理 ===== -->
-          <AdminSocial v-else-if="tab === 'reports'" view="reports" @open-post="open" />
+          <AdminSocial v-else-if="tab === 'reports'" :key="session.classId + ':reports'" view="reports" @open-post="open" />
 
           <!-- ===== 班级空间：6. 班级成员（合并原成员 + 用户管理） ===== -->
           <ClassMembers v-else-if="tab === 'members'" />
@@ -1063,8 +1078,7 @@ onMounted(() => {
 
           <!-- ===== 平台全局：1. 班级管理 ===== -->
           <section v-else-if="tab === 'classes' && isSuper" class="panel table-panel">
-            <div class="section-head">
-              <h2>班级管理</h2>
+            <div class="section-head head-actions-only">
               <ElButton type="primary" @click="modalError = ''; classDraft = { name: '', joinCode: '' }">＋ 新增班级</ElButton>
             </div>
             <div class="filters">
@@ -1241,10 +1255,16 @@ onMounted(() => {
   <!-- ===== 公共业务弹窗 ===== -->
   <Dialog v-if="editing !== undefined" :title="editing ? '发布材料新版本' : '新增班级材料'" @close="editing = undefined">
     <form @submit.prevent="saveMaterial">
-      <label>课件文件<input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.pptx" :disabled="busy" @change="readCourseware" /></label>
-      <p v-if="coursewareBusy" class="muted" role="status">正在解析课件，请稍候…</p>
-      <p v-if="coursewareSummary" class="notice" role="status">{{ coursewareSummary }}</p>
-      <p v-if="coursewareWarning" class="muted" role="status">{{ coursewareWarning }}</p>
+      <MaterialExtractPreview
+        :key="editing?.id ?? 'new'"
+        v-model:content="draft.content"
+        v-model:title="draft.title"
+        v-model:mode="extractMode"
+        v-model:busy="coursewareBusy"
+        :extract="extractBatch"
+        :disabled="busy"
+        @auto-parse="handleAutoParse"
+      />
       <label>标题<input v-model.trim="draft.title" required maxlength="160" /></label>
       <label>所属课程（已有课程）
         <select v-model="draft.courseId" :disabled="!!draft.courseName">
@@ -1253,11 +1273,11 @@ onMounted(() => {
         </select>
       </label>
       <label>新建课程名称（可选）<input v-model.trim="draft.courseName" maxlength="120" :disabled="!!draft.courseId" placeholder="填写后将创建新的课程号" /></label>
-      <label>材料正文<textarea v-model.trim="draft.content" required rows="5" maxlength="16000"></textarea></label>
+      <label>材料正文<textarea v-model="draft.content" required rows="5"></textarea></label>
       <label>知识点提取方式
         <select v-model="draft.parseMode" @change="draft.parseMode === 'AUTO' && (draft.points = '')">
           <option value="MANUAL">MANUAL · 手动填写</option>
-          <option value="AUTO">AUTO · 本地提取，确认后使用</option>
+          <option value="AUTO">AUTO · 自动提取，确认后使用</option>
         </select>
       </label>
       <label v-if="draft.parseMode === 'MANUAL'">知识点（每行一条）<textarea v-model="draft.points" required rows="4"></textarea></label>
@@ -1279,19 +1299,44 @@ onMounted(() => {
     </article>
   </Dialog>
 
-  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined">
-    <p><strong>{{ post.author }}</strong> · {{ dateLabel(post.created) }} · {{ post.state === 'VISIBLE' ? '可见' : '已下架' }}</p>
-    <p class="pre">{{ post.text }}</p>
-    <div v-if="post.images.length" class="media-grid"><Media v-for="img in post.images" :key="img" :id="img" alt="成果配图" /></div>
+  <Dialog v-if="post && !confirmation" title="学习成果详情" @close="post = undefined; postImageViewer = undefined">
+    <div class="post-detail-head">
+      <div><strong>{{ post.author }}</strong><small>{{ dateLabel(post.created) }}</small></div>
+      <ElTag :type="post.state === 'VISIBLE' && post.visibility !== 'PRIVATE' ? 'success' : 'warning'">{{ post.state === 'HIDDEN' ? '已下架' : post.state === 'WITHDRAWN' ? '已撤回' : post.visibility === 'PRIVATE' ? '仅作者可见' : '公开可见' }}</ElTag>
+    </div>
+    <div class="post-detail-meta"><span v-if="post.course">课程：{{ post.course }}</span><span>评论 {{ post.commentCount }}</span><span v-if="post.likeCount !== undefined">点赞 {{ post.likeCount }}</span></div>
+    <div v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC'" class="post-detail-social">
+      <button class="link" type="button" :aria-pressed="post.liked" :disabled="postInteractionBusy || currentClassDisabled" @click="likePost(post)"><Heart :size="16" :fill="post.liked?'currentColor':'none'" /> {{ post.liked ? '已点赞' : '点赞' }} {{ post.likeCount ?? 0 }}</button>
+      <span class="muted">教师账号可以参与公开讨论，但不发布学习成果。</span>
+    </div>
+    <p v-else class="muted post-detail-boundary">私密、下架或撤回内容仅供监管查看，不开放点赞和评论。</p>
+    <div v-if="post.resultCard" class="post-result-card"><small>成果卡片</small><strong>{{ post.resultCard }}</strong></div>
+    <p class="pre post-detail-copy">{{ post.text }}</p>
+    <div v-if="post.tags?.length" class="post-tags"><ElTag v-for="tag in post.tags" :key="tag" effect="plain"># {{ tag }}</ElTag></div>
+    <div v-if="post.images.length" class="media-grid post-detail-images"><Media v-for="img in post.images" :key="img" :id="img" :interactive="true" @open="postImageViewer = img" /></div>
+    <p v-else class="muted">这条成果没有配图。</p>
+    <form v-if="post.state === 'VISIBLE' && post.visibility === 'PUBLIC' && !currentClassDisabled" class="post-comment-form" @submit.prevent="addAdminComment">
+      <label for="admin-circle-comment">参与公开讨论</label>
+      <textarea id="admin-circle-comment" v-model.trim="postCommentDraft" maxlength="1000" rows="3" placeholder="以教师身份回复这条公开成果"></textarea>
+      <p v-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
+      <button class="primary" type="submit" :disabled="postInteractionBusy || !postCommentDraft">{{ postInteractionBusy ? '发送中…' : '发表评论' }}</button>
+    </form>
+    <p v-else-if="postInteractionError" class="error" role="alert">{{ postInteractionError }}</p>
     <div v-if="post.comments?.length" class="comments-block">
-      <h3>评论（{{ post.comments.length }}）</h3>
+      <div class="section-head"><h3>评论与回复</h3><span class="pill">{{ post.comments.length }} 条</span></div>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">
-        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '可见' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '公开' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <p v-if="comment.replyAuthor" class="muted">回复 {{ comment.replyAuthor }}</p>
         <p class="pre">{{ comment.text }}</p>
         <button v-if="comment.state === 'VISIBLE'" class="link danger" @click="confirm('下架评论', '/admin/comments/' + comment.id + '/hide')">下架评论</button>
         <button v-else-if="comment.state === 'HIDDEN'" class="link" @click="confirm('恢复评论公开', '/admin/comments/' + comment.id + '/restore')">恢复公开</button>
       </article>
     </div>
+    <p v-else class="muted">这条成果还没有评论。</p>
+  </Dialog>
+
+  <Dialog v-if="postImageViewer" title="查看成果配图" @close="postImageViewer = undefined">
+    <div class="post-image-viewer"><Media :id="postImageViewer" /></div>
   </Dialog>
 
   <Dialog v-if="confirmation" :title="confirmation.label" @close="confirmation = undefined">
@@ -1306,7 +1351,7 @@ onMounted(() => {
     <form @submit.prevent="createAdmin">
       <label>账号<input v-model.trim="adminDraft.account" required maxlength="254" placeholder="如工号或拼音名" /></label>
       <label>显示名<input v-model.trim="adminDraft.displayName" required maxlength="80" placeholder="如李老师" /></label>
-      <p class="muted">创建后会显示一次性设置口令。请通知对方在登录页使用「设置初始密码」，口令仅显示一次。</p>
+      <p class="muted">创建后会显示初始登录口令。请通知对方在登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码；口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <button class="primary" :disabled="busy || !adminDraft.account || !adminDraft.displayName">创建教师</button>
     </form>

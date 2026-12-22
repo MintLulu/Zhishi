@@ -93,8 +93,8 @@ async function createStudent() {
       lines: [
         `账号：${draft.account}`,
         `昵称：${draft.displayName}`,
-        `一次性设置口令：${res.setupToken}`,
-        '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
+        `初始登录口令：${res.setupToken}`,
+        '请通知学生：在学生端登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码（输入两次新密码即可）。口令仅显示一次。',
       ],
     }
     await load()
@@ -138,15 +138,15 @@ function askResetPwd(row: GlobalStudent) {
   confirmAction.value = {
     title: '重置学生密码',
     danger: true,
-    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发一次性设置口令，影响该账号所在的全部班级，当前会话全部失效。`,
+    detail: `确认重置学生「${row.displayName}（${row.account}）」的密码？将签发初始登录口令，影响该账号所在的全部班级，当前会话全部失效。`,
     run: async () => {
       const res = await api<{ setupToken: string }>('/admin/global/students/' + row.id + '/password', 'PUT')
       resultDialog.value = {
         title: '学生密码已重置',
         lines: [
           `账号：${row.account}（${row.displayName}）`,
-          `一次性设置口令：${res.setupToken}`,
-          '请通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
+          `初始登录口令：${res.setupToken}`,
+          '请通知学生：在学生端登录页输入「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
         ],
       }
       await load()
@@ -190,10 +190,10 @@ function askBatch(action: 'ENABLE' | 'DISABLE' | 'RESET_PASSWORD' | 'DELETE') {
       const tokens = res.items.filter(item => item.success && item.setupToken)
       if (action === 'RESET_PASSWORD' && tokens.length) {
         resultDialog.value = {
-          title: '已签发一次性设置口令',
+          title: '已签发初始登录口令',
           lines: [
             ...tokens.map(item => `${item.id}：${item.setupToken}`),
-            '请分别通知学生在登录页使用「设置初始密码」。口令仅显示一次。',
+            '请分别通知学生：在学生端登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码。口令仅显示一次。',
           ],
         }
       }
@@ -266,7 +266,7 @@ onMounted(() => void load())
       <ElTableColumn label="注册时间" min-width="140">
         <template #default="{ row }">{{ dateLabel(row.createdAt) }}</template>
       </ElTableColumn>
-      <ElTableColumn label="操作" min-width="240" fixed="right">
+      <ElTableColumn label="操作" min-width="240">
         <template #default="{ row }">
           <ElButton link type="primary" @click="modalError = ''; editDraft = { id: row.id, account: row.account, displayName: row.displayName, classIds: [...(row.classIds || [])] }">编辑</ElButton>
           <ElButton link :type="row.enabled ? 'warning' : 'primary'" @click="askToggle(row)">{{ row.enabled ? '停用' : '恢复' }}</ElButton>
@@ -290,7 +290,7 @@ onMounted(() => void load())
           </label>
         </div>
       </div>
-      <p class="muted">创建后会显示一次性设置口令。请通知学生在登录页使用「设置初始密码」，口令仅显示一次。</p>
+      <p class="muted">创建后会显示初始登录口令。请通知学生在学生端登录页用「账号 + 初始登录口令」正常登录，登录后会强制设置新密码；口令仅显示一次。</p>
       <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
       <div class="dialog-actions-row">
         <button type="button" class="link" @click="createDraft = null">取消</button>

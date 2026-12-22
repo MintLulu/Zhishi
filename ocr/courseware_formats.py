@@ -17,11 +17,21 @@ IMAGES = {"png", "jpeg", "jpg", "gif", "bmp", "webp"}
 PLAIN = {"txt", "text", "md", "markdown", "csv", "json", "xml", "html", "htm"}
 DOCS = PLAIN | {"docx", "pptx", "pdf", "epub", "zip", "xls", "xlsx"}
 MB = 1024 * 1024
+MAX_PDF_PAGES = 500
+
+
+class ExtractionError(ValueError):
+    """Stable internal error code. Never forward exception text or file contents."""
+
+
+class ExtractionLimit(ExtractionError):
+    def __init__(self):
+        super().__init__("EXTRACT_LIMIT")
 
 
 def xml(raw):
     if raw.count(b"<") > 300_000:
-        raise ValueError("Too many XML elements")
+        raise ExtractionLimit()
     return ET.fromstring(raw, forbid_dtd=True)
 
 
@@ -38,7 +48,9 @@ def local_path(base, link):
 
 class Archive:
     def __init__(self, data, budget):
-        if not data.startswith(b"PK\x03\x04") or data.count(b"PK\x01\x02") > 500:
+        if data.count(b"PK\x01\x02") > 500:
+            raise ExtractionLimit()
+        if not data.startswith(b"PK\x03\x04"):
             raise ValueError("Invalid ZIP directory")
         self.z = zipfile.ZipFile(io.BytesIO(data))
         self.names = set()
@@ -47,14 +59,17 @@ class Archive:
             name = item.filename
             budget["entries"] -= 1
             budget["size"] -= item.file_size
-            if (min(budget.values()) < 0 or item.file_size > 12 * MB or item.flag_bits & 1
-                    or name in self.names or local_path("", name) != name.rstrip("/") or ".." in name.split("/")):
+            if min(budget.values()) < 0 or item.file_size > 12 * MB:
+                raise ExtractionLimit()
+            if item.flag_bits & 1:
+                raise ExtractionError("FILE_ENCRYPTED")
+            if (name in self.names or local_path("", name) != name.rstrip("/") or ".." in name.split("/")):
                 raise ValueError("Unsafe archive")
             self.names.add(name)
 
     def read(self, name):
         if self.z.getinfo(name).file_size > self.budget["reads"]:
-            raise ValueError("Archive read limit")
+            raise ExtractionLimit()
         data = self.z.read(name)
         self.budget["reads"] -= len(data)
         return data
@@ -83,7 +98,7 @@ class VisibleText(HTMLParser):
 
 def plain(ext, data):
     if len(data) > MB:
-        raise ValueError("Text too large")
+        raise ExtractionLimit()
     text = data.decode("utf-8-sig")
     if "\0" in text:
         raise ValueError("Binary text")
@@ -176,7 +191,7 @@ def sheets(archive):
                     value = text_runs(cell)
                 length += len(value)
                 if length > MB:
-                    raise ValueError("Expanded sheet too large")
+                    raise ExtractionLimit()
                 cells.append(value)
             yield f"工作表 {number}", "\t".join(cells), None
 
@@ -201,10 +216,15 @@ def render(page, scale, crop=(0, 0, 0, 0)):
 def pdf_parts(data, notes):
     if not data.startswith(b"%PDF-"):
         raise ValueError("Invalid PDF")
-    doc = pdf.PdfDocument(data)
     try:
-        if len(doc) > 80:
-            raise ValueError("Split PDFs over 80 pages")
+        doc = pdf.PdfDocument(data)
+    except pdf.PdfiumError as exc:
+        if exc.err_code in (pdf.raw.FPDF_ERR_PASSWORD, pdf.raw.FPDF_ERR_SECURITY):
+            raise ExtractionError("FILE_ENCRYPTED") from exc
+        raise
+    try:
+        if len(doc) > MAX_PDF_PAGES:
+            raise ExtractionError("PDF_PAGE_LIMIT")
         for index in range(len(doc)):
             page = doc[index]
             try:
@@ -216,26 +236,47 @@ def pdf_parts(data, notes):
                     yield label, text, None
                 w, h = page.get_size()
                 if min(w, h) < 1 or max(w, h) > 20000:
-                    raise ValueError("Invalid page size")
+                    raise ExtractionLimit()
                 scale = min(2.2, 1800/max(w, h))
                 if not any(c.isalnum() for c in text):
                     yield label, None, lambda p=page, s=scale: render(p, s)
                 else:
                     objects = page.get_objects(filter=[pdf.raw.FPDF_PAGEOBJ_IMAGE])
+                    boxes = []
+                    rotated = False
                     for ordinal, obj in enumerate(islice(objects, 33)):
                         if ordinal == 32:
                             notes.add(label + " 配图数量过多，仅检查前 32 项")
                             break
                         if page.get_rotation():
                             yield label+" · 图文", None, lambda p=page, s=scale: render(p, s)
+                            rotated = True
                             break
                         x, y, right, top = obj.get_bounds()
                         x, y, right, top = max(x, 0), max(y, 0), min(w, right), min(h, top)
                         if min(right-x, top-y) < 10:
                             continue
-                        crop = (x, y, w-right, h-top)
-                        zoom = min(3, 1800/max(w, h))
-                        yield label+" · 配图", None, lambda p=page, s=zoom, c=crop: render(p, s, c)
+                        boxes.append((x, y, right, top))
+                    if not rotated and boxes:
+                        # Skip smaller boxes already contained inside a larger composited crop.
+                        selected = []
+                        for box in sorted(boxes, key=lambda b: (b[2]-b[0])*(b[3]-b[1]), reverse=True):
+                            area = (box[2]-box[0]) * (box[3]-box[1])
+                            covered = False
+                            for outer in selected:
+                                iw = max(0, min(box[2], outer[2]) - max(box[0], outer[0]))
+                                ih = max(0, min(box[3], outer[3]) - max(box[1], outer[1]))
+                                if iw * ih >= 0.90 * area:
+                                    covered = True
+                                    break
+                            if not covered:
+                                selected.append(box)
+                        selected.sort(key=lambda b: (-b[3], b[0]))
+                        for x, y, right, top in selected:
+                            bw, bh = right - x, top - y
+                            crop = (x, y, w-right, h-top)
+                            zoom = min(4.0, 2000/max(bw, bh), (2_400_000/(bw*bh))**0.5)
+                            yield label+" · 配图", None, lambda p=page, s=zoom, c=crop: render(p, s, c)
             finally:
                 page.close()
     finally:
@@ -280,7 +321,7 @@ def parts(ext, data, budget, notes):
                         continue
                     budget["files"] -= 1
                     if budget["files"] < 0:
-                        raise ValueError("Too many files")
+                        raise ExtractionLimit()
                     try:
                         payload = archive.read(name)
                         for source, text, image in parts(kind, payload, budget, notes):
