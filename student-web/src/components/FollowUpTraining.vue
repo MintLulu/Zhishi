@@ -150,7 +150,7 @@ onMounted(fetchPrompts)
   background: var(--bg-card); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
 .step-chip.done { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-deep); }
-.step-chip.active { border-color: var(--brand); background: var(--brand); color: var(--brand-deep); box-shadow: none; }
+.step-chip.active { border-color: var(--brand); background: var(--brand); color: var(--btn-primary-text); box-shadow: none; }
 .prompt-card {
   padding: .85rem 1rem; border-radius: 12px; border: 1px solid var(--separator);
   background: var(--brand-soft); margin-bottom: .75rem;

@@ -6,17 +6,17 @@
 }
 :root[data-client=android][data-theme=dark] {
   color-scheme: dark;
-  --ui-bg: #0f1820;
-  --ui-surface: #17232c;
-  --ui-surface-subtle: #1c2e39;
-  --ui-ink: #e3f1f5;
-  --ui-muted: #a7c0ce;
-  --ui-primary: #5cd6bf;
-  --ui-primary-strong: #85e4d0;
-  --ui-primary-soft: #1c3f38;
-  --ui-line: #334954;
+  --ui-bg: #000000;
+  --ui-surface: #1c1c1e;
+  --ui-surface-subtle: #2c2c2e;
+  --ui-ink: #f2f2f7;
+  --ui-muted: #a1a1a6;
+  --ui-primary: #aadfcc;
+  --ui-primary-strong: #bfe9da;
+  --ui-primary-soft: #2c2c2e;
+  --ui-line: #38383a;
   --canvas: var(--ui-bg);
   --paper: var(--ui-surface);
-  --glass-bg: rgba(15, 24, 32, .96);
+  --glass-bg: rgba(28, 28, 30, .96);
   --glass-border: var(--ui-line);
 }

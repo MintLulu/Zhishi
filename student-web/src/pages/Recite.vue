@@ -1207,9 +1207,9 @@ onBeforeUnmount(()=>{ clearTimeout(timer); keepLocal(); window.removeEventListen
 .assessment-card.rated-missed{border-color:rgba(255,59,48,.30);background:var(--danger-bg)}
 .assessment-label{display:flex;align-items:baseline;gap:.5rem;min-width:0;flex:1 1 220px}
 .point-no{font-size:11px;font-weight:700;color:var(--text-secondary);background:var(--bg-page);padding:2px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
-.segments button.rate-mastered.chosen{background:var(--success-text);color:#fff}
-.segments button.rate-unsure.chosen{background:var(--warning-text);color:#fff}
-.segments button.rate-missed.chosen{background:var(--danger-text);color:#fff}
+.segments button.rate-mastered.chosen{background:var(--success-text);color:var(--bg-card)}
+.segments button.rate-unsure.chosen{background:var(--warning-text);color:var(--bg-card)}
+.segments button.rate-missed.chosen{background:var(--danger-text);color:var(--bg-card)}
 .weak-card-cta{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-deep)}
 .weak-targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:.5rem 0}
 .weak-targets label{margin:0}
