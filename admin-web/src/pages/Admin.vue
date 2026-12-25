@@ -1325,7 +1325,7 @@ onMounted(() => {
     <div v-if="post.comments?.length" class="comments-block">
       <div class="section-head"><h3>评论与回复</h3><span class="pill">{{ post.comments.length }} 条</span></div>
       <article v-for="comment in post.comments" :key="comment.id" class="comment-row">
-        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? '公开' : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
+        <div class="section-head"><strong>{{ comment.author }}</strong><span class="muted">{{ dateLabel(comment.created) }} · {{ comment.state === 'VISIBLE' ? (comment.visibility === 'PRIVATE' ? '仅作者可见' : '公开') : comment.state === 'HIDDEN' ? '已隐藏' : '已删除' }}</span></div>
         <p v-if="comment.replyAuthor" class="muted">回复 {{ comment.replyAuthor }}</p>
         <p class="pre">{{ comment.text }}</p>
         <button v-if="comment.state === 'VISIBLE'" class="link danger" @click="confirm('下架评论', '/admin/comments/' + comment.id + '/hide')">下架评论</button>
