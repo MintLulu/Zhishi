@@ -280,3 +280,36 @@ await api('/admin/classes', { token, status: 403 });
 console.log('Passed F1–F3, same-class privacy, revision, frozen points, weak-point derivation and extension reads');
 if (otherClass) console.log('Passed cross-class material rejection');
 else console.log('Skipped cross-class scenario: no TEST_OTHER_CLASS_JOIN_CODE');
+
+if (otherClass) {
+  const secondMembership = await api('/classes/join', {
+    token, method: 'POST', body: { joinCode: process.env.TEST_OTHER_CLASS_JOIN_CODE }
+  });
+  assert.equal(secondMembership.class.id, otherClass.classId);
+  const secondClassWeaknesses = await api('/weak-points?classId=' + otherClass.classId, { token });
+  assert.equal(secondClassWeaknesses.items.find(item => item.knowledgePointId === otherPoint.id)?.latestResult, 'MISSED');
+  console.log('Passed personal weak points across both joined classes');
+}
+
+if (process.env.TEST_TEACHER_ACCOUNT && process.env.TEST_TEACHER_PASSWORD) {
+  const teacher = await api('/auth/login', {
+    method: 'POST', body: { account: process.env.TEST_TEACHER_ACCOUNT, password: process.env.TEST_TEACHER_PASSWORD }
+  });
+  const teacherCourses = await api('/courses', { token: teacher.accessToken });
+  assert.equal(teacherCourses.some(course => course.id === material.courseId), false);
+  await api('/materials', {
+    method: 'POST', status: 404, token: teacher.accessToken,
+    body: { classId, title: 'Foreign course', content: 'Should be rejected', courseId: material.courseId }
+  });
+  const teacherMaterial = await api('/materials', {
+    method: 'POST', status: 201, token: teacher.accessToken,
+    body: { classId, title: 'Teacher course', content: 'Visible to teachers', courseName: 'Scope test course' }
+  });
+  const visibleCourses = await api('/courses', { token: teacher.accessToken });
+  assert.equal(visibleCourses.some(course => course.id === teacherMaterial.courseId), true);
+  await api('/materials', {
+    method: 'POST', status: 404, token,
+    body: { classId, title: 'Foreign teacher course', content: 'Should be rejected', courseId: teacherMaterial.courseId }
+  });
+  console.log('Passed teacher course selection scope and cross-owner course rejection');
+}
