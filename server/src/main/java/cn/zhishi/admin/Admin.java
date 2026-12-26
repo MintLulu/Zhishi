@@ -932,13 +932,20 @@ public class Admin {
             sql.append(" AND s.class_id=?");
             args.add(identifier(classTerm, "classId"));
         }
-        if (from != null && !from.isBlank()) {
-            sql.append(" AND s.created_at>=?");
-            args.add(parseDateStart(from.strip()));
+        LocalDate fromDate = null;
+        LocalDate toDate = null;
+        if (from != null && !from.isBlank()) fromDate = parseDateFilter(from.strip(), "开始日期");
+        if (to != null && !to.isBlank()) toDate = parseDateFilter(to.strip(), "结束日期");
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw bad("开始日期不能晚于结束日期");
         }
-        if (to != null && !to.isBlank()) {
+        if (fromDate != null) {
+            sql.append(" AND s.created_at>=?");
+            args.add(Timestamp.from(fromDate.atStartOfDay().toInstant(ZoneOffset.UTC)));
+        }
+        if (toDate != null) {
             sql.append(" AND s.created_at<?");
-            args.add(parseDateNextDay(to.strip()));
+            args.add(Timestamp.from(toDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)));
         }
         sql.append(" ORDER BY s.id DESC LIMIT ? OFFSET ?");
         args.add(limit);
@@ -946,19 +953,11 @@ public class Admin {
         return db.list(sql.toString(), args.toArray()).stream().map(Admin::formatTimestamps).toList();
     }
 
-    private static Timestamp parseDateStart(String value) {
+    private static LocalDate parseDateFilter(String value, String label) {
         try {
-            return Timestamp.from(LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC));
+            return LocalDate.parse(value);
         } catch (DateTimeParseException ex) {
-            throw bad("开始日期格式无效，请使用 YYYY-MM-DD");
-        }
-    }
-
-    private static Timestamp parseDateNextDay(String value) {
-        try {
-            return Timestamp.from(LocalDate.parse(value).plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC));
-        } catch (DateTimeParseException ex) {
-            throw bad("结束日期格式无效，请使用 YYYY-MM-DD");
+            throw bad(label + "格式无效，请使用 YYYY-MM-DD");
         }
     }
 

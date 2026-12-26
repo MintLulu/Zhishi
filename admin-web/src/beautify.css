@@ -495,3 +495,33 @@ label { color: var(--text-primary); }
 .primary svg, .file-pick-btn svg, .admin-workspace .el-button--primary svg { color: inherit !important; stroke: currentColor !important; }
 .primary:focus-visible, .primary:active:not(:disabled), .file-pick-btn:hover, .file-pick-btn:focus-visible { color: var(--btn-primary-text); }
 .file-pick-btn:hover { background: var(--btn-primary-hover); }
+
+/* 密码输入框：为右侧眼睛按钮留出空间，长密码不再压到图标下；隐藏浏览器自带显隐按钮 */
+.pwd-field { position: relative; }
+.pwd-field input,
+.login-page .auth-form .pwd-field input,
+.auth-form .pwd-field input { padding-right: 46px !important; box-sizing: border-box; }
+.pwd-field .pwd-eye { right: 8px; z-index: 1; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+
+/* 学习成果卡片（管理端圈子详情 / 列表）：统一使用主题变量，修复深色下浅底浅字 */
+.post-result-card {
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  border-left: 4px solid var(--brand);
+  color: var(--text-primary);
+}
+.post-result-card small { color: var(--brand-deep-2); }
+.post-result-card strong { color: var(--text-primary); }
+.result-card {
+  display: grid; gap: 6px; padding: 12px 15px; margin-top: 13px;
+  border: 1px solid var(--brand-border); border-left: 4px solid var(--brand);
+  border-radius: 10px; background: var(--brand-soft);
+  overflow-wrap: anywhere;
+}
+.result-card span { display: flex; gap: 5px; align-items: center; color: var(--brand-deep-2); font-size: 12px; font-weight: 650; }
+.result-card strong { font-size: 14px; color: var(--text-primary); }
+.circle-panel .post-card, .circle-feed .post-card { background: var(--bg-card); border-color: var(--separator); color: var(--text-primary); }
+
+/* 审计筛选日期范围错误提示 */
+.audit-filter-error { margin: 0 0 10px; }

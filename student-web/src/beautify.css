@@ -704,3 +704,11 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 999px; }
 .enrollment .panel .brand strong { color: var(--text-primary); }
 .enrollment .panel .brand small { color: var(--text-secondary); }
 .enrollment .panel .primary, .enrollment .panel .secondary { width: 100%; }
+
+/* 密码输入框：为右侧眼睛按钮预留空间，长密码不压到图标下；隐藏浏览器原生显隐按钮 */
+.pwd-field { position: relative; }
+.pwd-field input,
+.auth-form .pwd-field input,
+.auth-main .auth-form .pwd-field input { padding-right: 46px !important; box-sizing: border-box; }
+.pwd-field .pwd-eye { right: 8px; z-index: 1; }
+input::-ms-reveal, input::-ms-clear { display: none; }
