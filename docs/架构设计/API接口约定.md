@@ -128,7 +128,7 @@
 规则：
 - account 是登录标识，最大 254 字符；归一化规则为去除首尾空白并按不区分大小写方式生成 account_norm。account 究竟限定邮箱、手机号还是用户名，由产品负责人确认后在表单与校验中统一。
 - displayName 长度 1 至 80。
-- password 不得明文存储；服务端使用 Spring Security PasswordEncoder 哈希。
+- password 不得明文存储；服务端使用 Spring Security PasswordEncoder 哈希。密码规则以冻结口径为准：至少 8 个字符、UTF-8 编码不超过 72 字节，只允许数字、大小写字母与 `! ? - + * / . ^`，且不得等于默认密码 `12345678`；没有 25 字符上限。
 - 不接受 role、status、userId、passwordHash 等服务端管理字段。
 - 注册成功后创建 STUDENT 用户。是否自动登录采用统一 TokenPair 响应。
 
@@ -145,7 +145,7 @@
       "password": "用户输入的密码"
     }
 
-成功返回 TokenPair 和当前用户基本资料。账号或密码错误统一返回 401 INVALID_CREDENTIALS，不区分账号是否存在。需要限流，不得记录密码。
+成功返回 TokenPair 和当前用户基本资料。账号不存在、密码错误、账号已停用统一返回 401 INVALID_CREDENTIALS 与“账号或密码错误”，不区分账号是否存在，不单独提示停用。需要限流，不得记录密码。
 
 ### 3.3 刷新令牌
 
