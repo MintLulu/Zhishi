@@ -491,14 +491,13 @@ public class Recitations {
                 JOIN material_version v ON v.id=p.version_id JOIN material m ON m.id=v.material_id
                 LEFT JOIN reviews review ON review.owner_id=r.user_id AND review.knowledge_point_id=p.id
                 WHERE r.user_id=? AND r.state='COMPLETED' AND r.deleted=FALSE AND m.state<>'DELETED'
-                  AND (m.owner_id=r.user_id AND (? IS NULL OR (m.class_id IS NULL AND m.context_class_id IS NULL))
-                       OR COALESCE(m.class_id,m.context_class_id)=?)
+                  AND (m.owner_id=r.user_id OR COALESCE(m.class_id,m.context_class_id)=?)
                   AND (m.owner_id=r.user_id OR (m.state='ACTIVE' AND (m.class_id IS NOT NULL OR m.class_shared)))
             )
             SELECT knowledgePointId,pointText,materialId,materialTitle,versionId,version,pointIndex,reviewId,latestResult,lastAssessedAt,lastRecitationId
             FROM latest WHERE rank_no=1 AND latestResult IN ('MISSED','UNSURE')
             ORDER BY lastAssessedAt DESC,knowledgePointId
-            """,viewer().id(),classroom,classroom);
+            """,viewer().id(),classroom);
         var items=rows.stream().skip((long)(page-1)*size).limit(size).map(row->{
             row.replaceAll((key,value)->value instanceof Timestamp time?time.toInstant().toString():value);
             return row;
