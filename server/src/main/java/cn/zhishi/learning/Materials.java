@@ -135,7 +135,7 @@ public class Materials {
         if (!learner && !"CLASS".equals(visibility)) throw bad("班级材料须对班级可见");
         if (learner && classId == null && "CLASS".equals(visibility)) throw bad("请先加入或选择班级");
         String id=uuid();
-        String courseId=selectedCourse(input);
+        String courseId=selectedCourse(input,classId);
         db.run("INSERT INTO material(id,created_by,owner_id,class_id,context_class_id,course_id,title,source_type,visibility,class_shared) VALUES(?,?,?,?,?,?,?,?,?,?)",
             id,user.id(),learner?user.id():null,learner?null:classId,classId,courseId,
             str(input,"title",160,true),source,learner?"PRIVATE":"CLASS",learner && "CLASS".equals(visibility));
@@ -162,7 +162,7 @@ public class Materials {
         var previous=readable(id,false);
         String previousCourseId=(String)previous.get("courseId");
         String nextCourseId=previousCourseId;
-        if (input.containsKey("courseId") || input.containsKey("courseName")) nextCourseId=selectedCourse(input);
+        if (input.containsKey("courseId") || input.containsKey("courseName")) nextCourseId=selectedCourse(input,(String)previous.get("classId"));
         else if (input.containsKey("course") && !Objects.equals(str(input,"course",80,false),previous.get("course"))) nextCourseId=course(str(input,"course",80,false));
         if (input.containsKey("expectedVersionId") && input.containsKey("points")
                 && !"AUTO".equals(input.get("parseMode"))
@@ -380,13 +380,23 @@ public class Materials {
         throw denied();
     }
 
-    private String selectedCourse(Map<String,Object> input) {
+    private String selectedCourse(Map<String,Object> input,String classId) {
         boolean hasId=input.containsKey("courseId");
         boolean hasName=input.containsKey("courseName");
         if (hasId && hasName) throw bad("课程 ID 和新课程名称只能选择一项");
         if (hasId) {
             String id=identifier(input,"courseId");
-            return (String)db.row("SELECT id FROM course WHERE id=? AND status='ACTIVE'",id).get("id");
+            if (current().student()) {
+                return (String)db.row("SELECT id FROM course WHERE id=? AND status='ACTIVE' AND created_by=?",
+                    id,current().id()).get("id");
+            }
+            return (String)db.row("""
+                SELECT c.id FROM course c WHERE c.id=? AND c.status='ACTIVE'
+                  AND (c.created_by=? OR EXISTS (
+                    SELECT 1 FROM material m WHERE m.course_id=c.id AND m.class_id=?
+                      AND m.source_type='TEACHER_CLASS' AND m.state<>'DELETED'
+                  ))
+                """,id,current().id(),classId).get("id");
         }
         if (hasName) return createCourse(str(input,"courseName",120,true));
         return course(input.containsKey("course") ? str(input,"course",80,false) : "未分类");
