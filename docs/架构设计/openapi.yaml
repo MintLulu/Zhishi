@@ -126,8 +126,10 @@ paths:
                 password:
                   type: string
                   minLength: 8
-                  maxLength: 128
+                  maxLength: 72
+                  pattern: '^[0-9A-Za-z!?+\-*/.^]+$'
                   format: password
+                  description: 至少 8 个字符、UTF-8 编码不超过 72 字节，只允许数字、大小写字母和 ! ? - + * / . ^，且不得等于默认密码 12345678（无 25 字符上限）
       responses:
         '201':
           description: 请求成功。data 结构如下；注册成功后需使用账号密码单独登录。

@@ -127,6 +127,14 @@ const auditActor = ref('')
 const auditClassId = ref('')
 const auditFrom = ref('')
 const auditTo = ref('')
+const auditRangeError = computed(() => {
+  if (auditFrom.value && auditTo.value && auditFrom.value > auditTo.value) return '开始日期不能晚于结束日期，请重新选择日期范围'
+  return ''
+})
+function submitAudit() {
+  if (auditRangeError.value) return
+  void load('audit')
+}
 
 // 班级批量成员管理弹窗（超管）
 const classMemberModal = ref<{ classId: string; className: string; disabled: boolean; search: string; action: 'ADD' | 'REMOVE'; roleFilter: 'ALL' | 'TEACHER' | 'STUDENT'; selectedIds: string[] } | null>(null)
@@ -633,6 +641,7 @@ async function submitClassMembersBatch() {
 
 // ===== 审计导出 =====
 async function exportAuditCsv(all: boolean) {
+  if (!all && auditRangeError.value) return
   try {
     const params = new URLSearchParams()
     if (!all) {
@@ -1207,7 +1216,7 @@ onMounted(() => {
                 <ElButton type="primary" @click="exportAuditCsv(true)"><Download :size="15" /> 导出全部 CSV</ElButton>
               </div>
             </div>
-            <form class="filters audit-filters" @submit.prevent="load('audit')">
+            <form class="filters audit-filters" @submit.prevent="submitAudit">
               <ElInput v-model="auditActor" placeholder="操作人账号或昵称" clearable />
               <select v-model="auditAction" aria-label="按操作类型筛选">
                 <option value="">全部操作类型</option>
@@ -1217,10 +1226,11 @@ onMounted(() => {
                 <option value="">全部班级</option>
                 <option v-for="c in classRows" :key="c.id" :value="c.id">{{ c.name }}</option>
               </select>
-              <label class="date-field">起<input v-model="auditFrom" type="date" aria-label="开始日期" /></label>
-              <label class="date-field">止<input v-model="auditTo" type="date" aria-label="结束日期" /></label>
+              <label class="date-field">起<input v-model="auditFrom" type="date" aria-label="开始日期" :max="auditTo || undefined" :aria-invalid="!!auditRangeError" /></label>
+              <label class="date-field">止<input v-model="auditTo" type="date" aria-label="结束日期" :min="auditFrom || undefined" :aria-invalid="!!auditRangeError" /></label>
               <ElButton native-type="submit" type="primary">筛选</ElButton>
             </form>
+            <p v-if="auditRangeError" class="error audit-filter-error" role="alert">{{ auditRangeError }}</p>
             <ElTable :data="audit" empty-text="暂无审计记录" stripe>
               <ElTableColumn prop="actor" label="操作人" min-width="110" />
               <ElTableColumn label="操作" min-width="135">

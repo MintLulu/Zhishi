@@ -59,9 +59,8 @@ public class AuthService {
             db.run("INSERT INTO app_user(id,account_norm,display_name,password_hash,role,status) VALUES(?,?,?,?, 'STUDENT','ACTIVE')",
                 id, account, displayName, passwords.encode(password));
         } catch (DataIntegrityViolationException e) {
-            // Preserve non-enumerating duplicate-account behavior, but do not hide
-            // schema, connectivity, or other integrity failures as a successful request.
-            if (isDuplicateKey(e)) return Map.of("accepted", true);
+            // 账号在数据库中唯一：重复注册必须明确失败，避免前端误报“注册成功”。
+            if (isDuplicateKey(e)) throw ApiSupport.conflict("ACCOUNT_EXISTS", "该账号已被注册，请直接登录或更换账号");
             throw e;
         }
         return Map.of("accepted", true);
